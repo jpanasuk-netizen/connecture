@@ -394,3 +394,10 @@ connecture/
     └── components/             ConnectorGrid, AuthDialog, MusePanel, MuseTranscript,
                                 ThunderbirdPanel
 ```
+
+## Support
+
+Connecture is a personal project, free to use, and nothing in it is gated behind a payment.
+If it saves you time and you would like to chip in:
+
+**[Donate via PayPal →](https://paypal.me/jeremypanasuk649)**

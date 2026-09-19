@@ -1,0 +1,13 @@
+# GitHub renders this as a "Sponsor" button on the repository page.
+#
+# `custom` is the supported key for a payment provider GitHub has no direct
+# integration for, and it accepts up to four https URLs.
+#
+# This is a PayPal.Me handle rather than the /donate/ button endpoint on
+# purpose: /donate/ serves a client-rendered app that spins when it cannot
+# resolve a recipient, and the value it needs (`hosted_button_id`, or `business`
+# for a personal account) is generated inside the account and cannot be derived
+# from an email address. paypal.me answers server-side, so the link is
+# verifiable -- it returns 200 for a live handle and 404 "nothing was found"
+# otherwise. Verified live on 2026-09-19.
+custom: ["https://paypal.me/jeremypanasuk649"]
