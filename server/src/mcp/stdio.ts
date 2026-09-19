@@ -1,0 +1,63 @@
+#!/usr/bin/env node
+/**
+ * stdio MCP transport for connecture.
+ *
+ * This is what an `.mcp.json` entry spawns:
+ *   { "connecture": { "command": "node", "args": ["<path>/dist/mcp/stdio.js"] } }
+ *
+ * One JSON-RPC frame per line on stdin; one per line on stdout.
+ * Nothing else may ever be written to stdout — it is the protocol channel.
+ * Diagnostics go to stderr.
+ */
+import { createMcpServer } from './server.js';
+
+const server = createMcpServer();
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+
+process.stdin.on('data', (chunk: string) => {
+  buffer += chunk;
+  let idx: number;
+  while ((idx = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, idx).trim();
+    buffer = buffer.slice(idx + 1);
+    if (!line) continue;
+    void dispatch(line);
+  }
+});
+
+process.stdin.on('end', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));
+process.on('SIGINT', () => process.exit(0));
+
+async function dispatch(line: string): Promise<void> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    write({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32700, message: 'parse error' },
+    });
+    return;
+  }
+  try {
+    const response = await server.handle(parsed);
+    if (response) write(response);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    process.stderr.write(`connecture-mcp: ${message}\n`);
+    const id = (parsed as { id?: number | string })?.id ?? null;
+    write({ jsonrpc: '2.0', id, error: { code: -32603, message } });
+  }
+}
+
+function write(frame: unknown): void {
+  process.stdout.write(JSON.stringify(frame) + '\n');
+}
+
+process.stderr.write(
+  `connecture-mcp ${server.serverInfo.version} ready (protocol ${server.protocolVersion})\n`,
+);

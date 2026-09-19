@@ -1,0 +1,6 @@
+{
+  "connecture": {
+    "command": "node",
+    "args": ["/home/jpanasuk/connecture/server/dist/mcp/stdio.js"]
+  }
+}

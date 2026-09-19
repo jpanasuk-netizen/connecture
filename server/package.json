@@ -1,0 +1,33 @@
+{
+  "name": "connecture-server",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "connecture-mcp": "dist/mcp/stdio.js"
+  },
+  "scripts": {
+    "dev": "PORT=8765 tsx watch src/index.ts",
+    "mcp": "tsx src/mcp/stdio.ts",
+    "verify:mcp": "node scripts/verify-mcp-mount.mjs",
+    "verify:mcp:stdio": "node scripts/verify-mcp-mount.mjs --stdio",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify:thunderbird": "tsx scripts/verify-thunderbird.ts"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.2.1",
+    "nodemailer": "^10.0.10"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "tsx": "^4.23.13",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.1"
+  }
+}

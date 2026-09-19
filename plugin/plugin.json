@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "connecture",
+  "version": "0.1.0",
+  "description": "Connecture connector hub — exposes agent, knowledge, and platform connectors (Muse, Obsidian, Cloudflare, and more) as MCP tools.",
+  "author": {
+    "name": "Jeremy Panasuk"
+  },
+  "license": "MIT",
+  "keywords": ["mcp", "connectors", "muse", "agents", "hub"]
+}

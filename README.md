@@ -1,0 +1,396 @@
+# Connecture
+
+A GUI client for **Muse** (Meta's Muse Code agent) driven over the **MSP wire protocol**,
+plus a connector hub for agents, knowledge, and platforms.
+
+It is an MSP client, not a CLI wrapper: it spawns `muse serve` and speaks the protocol
+directly, so sessions, turns, approvals, models and the live view stream are all real
+protocol traffic.
+
+## Quick start
+
+```bash
+npm install
+
+# terminal 1 — API on 127.0.0.1:8765
+npm run dev:server
+
+# terminal 2 — GUI on 127.0.0.1:5173 (proxies /api to the server)
+npm run dev:client
+```
+
+Open <http://localhost:5173>. Tabs are hash-routed, so they are deep-linkable and survive a
+refresh: `#connectors`, `#muse`, `#thunderbird`.
+
+**Use `localhost`, not `127.0.0.1`, from a Windows browser.** On this WSL2 setup the name
+`localhost` is forwarded into the distro but the literal `127.0.0.1` is not, so
+`http://127.0.0.1:5173` answers nothing while `http://localhost:5173` works (as does the
+distro's own IP, e.g. `http://172.24.214.47:5173`). `npm run dev:client` therefore runs with
+`--host`, which binds every interface. The client only ever needs port 5173: it calls `/api`
+same-origin and Vite proxies that to the API on 8765 inside the distro.
+
+The **Thunderbird** tab is fully operational: address books with per-book counts and
+synced/writable flags, the pooled plan with warnings, a rolling daily-allowance meter, batch
+selection with a recipient preview, compose, dry run, and a real send that stays locked until
+you type the exact confirmation phrase. It also shows why a control is unavailable — e.g.
+list creation disables itself while Thunderbird holds the profile open.
+
+Typecheck: `npm run typecheck` · Build: `npm run build`
+
+## The MSP protocol
+
+`schema/` holds the generated protocol bundle, exported straight from the installed binary:
+
+```bash
+muse schema generate-json-schema --out schema
+muse schema generate-ts --out schema
+```
+
+`manifest.json` carries the stable-surface fingerprint; the running binary reports the same
+value in its `initialize` result, so schema drift is detectable. **Muse auto-updates on its
+own** — when it does, the exported bundle goes stale and the fingerprint stops matching.
+Re-export and check `schema/manifest.json` before trusting the bundle.
+
+Things worth knowing if you touch the client:
+
+- Framing is **newline-delimited JSON-RPC 2.0** (not Content-Length).
+- Lifecycle is `initialize` request → **`initialized` notification**. Skip the notification
+  and the host answers every request with `-32600 notInitialized`.
+- **`clientInfo.name` must match `^[a-z0-9_]+$`** — a dash is rejected with `-32602`.
+- Server-initiated frames come in two kinds: **requests** (`method` + `id`) need a receipt
+  response or they re-issue, while **notifications** (`method`, no `id`) are fire-and-forget.
+- MSP is additive-optional: render unknown item kinds generically via `fallbackText`.
+- `commandId` must be a **UUIDv7** — the server never mints one.
+
+`server/src/protocol.ts` declares only the subset this client reads; `schema/` is authoritative.
+
+## Mounting connecture as an MCP connector
+
+Connecture speaks MCP over both transports from one implementation:
+
+| Transport | Endpoint / entrypoint |
+|---|---|
+| streamable HTTP | `POST http://127.0.0.1:8765/api/mcp` |
+| stdio | `node server/dist/mcp/stdio.js` (build first), framing `lineDelimitedJson` |
+
+**Muse mounts it off the wire**, via `config.mcpServers` on `session/start`:
+
+```json
+{
+  "method": "session/start",
+  "params": {
+    "commandId": "<uuidv7>",
+    "workspaceRoot": "/home/user",
+    "config": {
+      "mcpServers": {
+        "connecture": {
+          "transport": "streamableHttp",
+          "url": "http://127.0.0.1:8765/api/mcp",
+          "mode": "optional"
+        }
+      }
+    }
+  }
+}
+```
+
+Two gates must both be satisfied:
+
+1. The client must **request `sessionMcp` at `initialize`**
+   (`"capabilities": { "requestedCapabilities": ["sessionMcp"] }`), or `session/start`
+   answers `-32010 capabilityRequired`. The handshake does this, and `/api/msp/status`
+   reports `capabilitySessionMcp`.
+2. **`settings.json` is not a mount path.** Its `mcpServers` member has a strict shape
+   validator and silently ignores unrecognized entries: no diagnostics, no mount. Muse's
+   MCP servers come from installed plugins instead.
+
+Once mounted, Muse namespaces the tools as `mcp__connecture__<tool>` and gates the first
+call of each behind its normal approval prompt.
+
+Relevant routes:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/msp/status` | Host handshake, capability grant, schema fingerprint, drift, restart count |
+| `GET /api/msp/self-connector` | The exact `SessionMcpServerConfig` injected, both transports |
+| `POST /api/msp/sessions` | Start a session with connecture mounted |
+| `POST /api/msp/sessions/:id/turn` | Submit a turn (`ifBusy`: `queue` \| `steer` \| `reject`) |
+| `GET /api/msp/approvals/...` + `POST /api/msp/approvals/:id/decide` | Read and decide a parked approval |
+| `GET /api/msp/sessions/:id/pending` | Pull the prompts parked before this client connected |
+| `POST /api/msp/sessions/:id/user-input`, `.../user-input/cancel` | Answer or decline an input prompt |
+| `GET /api/msp/state/:id`, `POST /api/msp/state/:id/refresh` | The folded view, and the re-anchor path after a `view/gap` |
+| `GET /api/msp/usage`, `GET /api/msp/schema`, `GET /api/msp/pending` | Subscription window, bundle drift, all parked prompts |
+| `GET /api/msp/events` | SSE: raw frames, host lifecycle, and coalesced folded views |
+
+### Verifying it
+
+```bash
+npm run verify:mcp -w server          # streamableHttp
+npm run verify:mcp:stdio -w server    # stdio
+```
+
+Each run starts a real session on the current binary, answers the approval prompt, calls
+`mcp__connecture__connecture_list_connectors`, and asserts the agent reports the live
+connector count. Expect `VERDICT : PASS`. Frames land in `/tmp/msp-frames.jsonl`.
+
+## The Muse tab is a chat
+
+The default view is deliberately small: it answers one question — what do you want to say?
+
+- **It connects itself.** Opening the tab starts `muse serve` if it is not already up,
+  lists your chats, and opens the newest one that the host will actually let it read. There
+  is no connect step and no configuration to fill in first.
+- **It is a conversation.** Messages are bubbles. Tool calls and shell commands are one-line
+  chips ("Used list connectors · connecture"); reasoning, hand-offs and context compaction
+  are quiet captions. Clicking a chip reveals the raw arguments and output.
+- **Approvals are inline allow/deny.** A prompt becomes "Muse wants to run a command" with
+  the command underneath and buttons reading *Allow once* / *Allow for this chat* /
+  *Don't allow* — mapped from the host's own `availableChoices`, so no choice id is ever
+  invented. A read the host refuses is labelled `(unavailable)` in the picker instead of
+  being offered and then failing.
+- **Enter sends.** A turn the host rejects restores your draft rather than eating it.
+
+Everything below that is only useful when something breaks sits behind one collapsed
+**Advanced** toggle: the handshake and schema version, drift, session permissions, what
+happens when Muse is mid-turn (`queue`/`steer`/`reject`), context and token counts,
+subscription usage, the MCP mount JSON, and the raw protocol frames. The panel is still a
+full MSP client — none of that was removed, it just is not the first thing you see.
+
+### The transcript is folded on the server
+
+The tab renders **folded view state**, not a raw frame log. The server folds the MSP view
+stream into one state object per session and pushes whole snapshots. Two consequences worth
+knowing: `item/delta` appends into the same item the full frames carry, so text grows in
+place, and an unknown item `kind` becomes a plain caption rather than disappearing — `kind`
+is an open enum, so a renderer that drops what it does not recognize is a bug, not a
+safeguard.
+
+### Why the fold lives on the server
+
+Three things fall out of folding server-side instead of in the browser:
+
+1. A refresh, or an SSE reconnect, cannot lose the transcript — the fold outlives every
+   socket. `GET /api/msp/state/:id` is the resync path.
+2. The rules that are easy to get wrong sit in one tested place: full-item frames replace
+   **iff** the revision is equal-or-higher, `item/delta` never bumps a revision, and an
+   `item/completed` for an `itemId` whose `item/started` was never seen is still applied.
+   A delta that outruns its item materializes a stub which the durable item then replaces.
+3. Folded snapshots are **coalesced per session** (120ms) before they go out, because a
+   streaming turn emits deltas far faster than a UI can paint them.
+
+`view/gap` is not papered over: a hole is recorded, the tab raises a banner, and "Fill"
+re-reads history to re-anchor. The fold also never moves its cursor to `gap.next`, since the
+range between `after` and `next` is exactly what is missing.
+
+### Supervision, and why it is not optional
+
+Muse updates itself in place, so a host that dies on its own is a normal event rather than a
+fatal one. The host is started with `autoRestart`, and both the host wiring and the SSE
+fanout are **process-wide, not per-connection** — a subscriber that had attached to the old
+child would otherwise go silently deaf on a restart. Restarts back off exponentially and the
+count surfaces in `/api/msp/status`; a deliberate `stop` is never restarted.
+
+Schema drift is reported rather than assumed: `/api/msp/status` compares the running
+binary's fingerprint against `schema/manifest.json` and the tab warns when they diverge.
+
+### One host-side limitation worth knowing
+
+Not every retained session is readable. A session created under an `:auto-review` permission
+profile fails `session/read` on a non-interactive host:
+
+```
+session/read: retained session refused (class c): compose session permission profile:
+permission profile ':auto-review' cannot be used: the automated reviewer is unavailable
+on this host
+```
+
+That is the host refusing, not connecture — the read path is `session/read`, which attaches
+nothing. The tab surfaces the host's message, including its remedy.
+
+```bash
+npm run test -w server   # 23 of the 81 tests cover the fold rules
+```
+
+## Connectors
+
+21 connectors, grouped in the GUI by category. Status is computed live on every read.
+
+**Live** (real implementation):
+
+| Connector | How it works |
+|---|---|
+| `muse` | MSP client over `muse serve` — sessions, turns, approvals, live transcript |
+| `obsidian` | Walks the vault; counts markdown |
+| `cloudflare` | Real account-scoped API probe; also imports credentials from a paste file |
+| `openai`, `anthropic`, `deepseek`, `qwen`, `alibaba`, `darkbloom` | Live inference providers — key validated against the real model catalogue |
+| `thunderbird` | Reads every address book, pools contacts, plans 499-recipient batches |
+| `vscode` | Enumerates every VS Code install and its extension inventory |
+| `cline` | Finds the Cline extension and its globalStorage state |
+| `opencode` | Reads its config, skills and configured providers |
+| `devin` | Lists Devin sessions over the v1 REST API |
+| `mimo` | Talks to the local `hermes-aibus` message bus; reports the agent roster |
+| `freebuff`, `grok`, `grokbot`, `hermes` | Local install detection |
+
+**Auth-only** (credential capture wired, no live API call yet): `autoclaw`, `abacus`.
+
+### IDE and editor integrations
+
+`vscode`, `cline` and `opencode` all read from disk and share one module
+(`services/ide.ts`). Nothing writes, and credential files are inspected for their
+**provider names only** — never their values.
+
+- **VS Code** is installed in three places here — Linux desktop, the WSL server, and the
+  Windows client — so the connector enumerates *all* of them rather than guessing one, and
+  reports each extension count plus which extensions are agent-capable. VS Code reads MCP
+  servers from `.vscode/mcp.json`, which is the supported way to mount connecture into it.
+- **Cline** was previously reported as `not-installed`, and that was a bug: it is a VS Code
+  extension, not a CLI, so probing `~/.config/cline` was simply the wrong place. It is
+  detected from the extension directories as `saoudrizwan.claude-dev` (its original id) and
+  was renamed from "Claude Dev", so both ids are matched.
+- **OpenCode** keeps config in `~/.config/opencode/opencode.json` and provider credentials in
+  `~/.local/share/opencode/auth.json`. The connector reports what is configured instead of
+  storing keys of its own, since `opencode auth login` owns them.
+
+### Inference providers
+
+Six providers, all described in one **data table** (`services/inference-providers.ts`) and
+served by a **single shared probe**, so adding a seventh is a data entry rather than a new
+implementation.
+
+| Connector | Base URL | Auth |
+|---|---|---|
+| `openai` | `api.openai.com/v1` | `Authorization: Bearer` |
+| `anthropic` | `api.anthropic.com/v1` | `x-api-key` + `anthropic-version: 2023-06-01` |
+| `deepseek` | `api.deepseek.com` | `Authorization: Bearer` |
+| `qwen` | `dashscope-intl.aliyuncs.com/compatible-mode/v1` | `Authorization: Bearer` |
+| `alibaba` | `dashscope.aliyuncs.com/compatible-mode/v1` | `Authorization: Bearer` |
+| `darkbloom` | `api.darkbloom.dev/v1` | `Authorization: Bearer` |
+
+Anthropic is not OpenAI-compatible — a different header plus a mandatory API version — so it
+is the one entry that does not use the bearer path.
+
+**Qwen and Alibaba Cloud are the same platform.** Qwen models are served by Alibaba Cloud
+Model Studio (DashScope); the two connectors differ only by region (Singapore vs China
+mainland). DashScope keys are region-specific, so both are only worth configuring if you hold
+keys for both.
+
+**Model IDs are deliberately not hardcoded.** They churn — DeepSeek retired `deepseek-chat`
+and `deepseek-reasoner` in July 2026 — so the probe reads the live catalogue and reports real
+IDs to copy instead of guessing:
+
+```
+8 models · e.g. gemma-4-26b, EigenLabs/Qwen3.8-27B-4bit-mtp, qwen3.6-35b-a3b-vl-mtp-mxfp8 · balance $0.000000 · model `ternary-bonsai-2-27b` permitted
+```
+
+A catalogue listing proves a key is *valid*, not that it may use a given model. Darkbloom
+keys are scoped per model, so that entry marks itself `modelScoped` and the probe adds a
+1-token completion — the only thing that actually proves the grant. For the others the
+catalogue is free and the probe stays free.
+
+Note that a reasoning model with a tiny `max_tokens` spends every token on
+`reasoning_tokens` and returns empty `content`. That is success, not failure.
+
+Every endpoint above was verified by an unauthenticated request returning **401** rather than
+404 or a DNS failure, which is what confirms the base URL and path are right.
+
+### MiMo is a message bus, not a model endpoint
+
+MiMo was originally registered as an OpenAI-compatible chat endpoint. `mimokeys.txt` showed
+that was wrong: it is **`hermes-aibus`**, a local agent message bus on `:8787` with its own
+API, and it has been rewired accordingly.
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /health` | none | Liveness — also how the probe separates "bus down" from "bad key" |
+| `GET /v1/info` | key | Bus name, registered agents, downstream endpoint |
+| `GET /v1/messages?limit=N` | key | Read bus history |
+| `POST /v1/messages`, `POST /v1/register` | key | Post, register an agent |
+
+The key is accepted as **either** `Authorization: Bearer` or `X-API-Key`. Note that the
+bundle claims a `bus_keys.json`; no such file exists anywhere on this machine — the key is in
+the bundle itself, which is what the importer reads. The `/v1/info` field is `agent`, not
+`name`, and it lists registration *events* rather than a roster, so the probe deduplicates
+before reporting.
+
+### What still needs your action
+
+- **`autoclaw` and `abacus`** remain stubs — Windows desktop apps with unconfirmed config
+  schemas. Writing into their configs blind is the same mistake `settings.json` already made
+  once, so nothing is written until the shape is confirmed.
+- **Muse's Meta bearer token transits Cloudflare AI Gateway** when
+  `~/.config/muse/settings.json` pins `endpoint_transport.base_url`. Revert by restoring
+  the backup in `~/.config/muse/backup/` and deleting the gateway.
+
+## Bulk mail (Thunderbird)
+
+Reads every address book across every profile, pools the contacts, deduplicates them, and
+splits them into sendable batches — 499 recipients by default, so a message stays under
+Gmail's 500-recipient cap.
+
+Two details drive the whole implementation:
+
+- **The `-wal` file must be copied with the `.sqlite` file.** These databases run in WAL mode
+  and most data can live in the write-ahead log: `abook-1.sqlite` is 32 KB on disk with an
+  8.4 MB WAL. A bare `.sqlite` copy reads as an *empty* address book — a valid-looking answer
+  rather than an error.
+- **The schema is entity-attribute-value**, so one contact is ~8 rows sharing a `card` uid.
+  Counting rows overcounts contacts roughly 8x.
+
+Address books are read from a staged temp copy, never the live file.
+
+### Guardrails, all enforced
+
+| Guardrail | Behaviour |
+|---|---|
+| Per-message cap | `batchSize` is clamped to the provider ceiling; never exceeded |
+| Daily cap | Rolling 24h recipient budget, tracked in `~/.connecture/mail-log.json`; past it, sends are **refused, not queued** |
+| Dry-run default | A real send needs `dryRun: false` **and** an exact `SEND <n> TO <user>` confirmation phrase |
+| BCC only | Recipients go in `bcc`, sender in `to` — a 499-recipient `To:` would expose every contact to the others |
+| Audit log | Every attempt recorded with recipient addresses **hashed**, never in the clear |
+| No writes while open | List creation refuses if `parent.lock` exists |
+| No synced-book writes | Refuses any book carrying `_href`/`_etag` CardDAV markers |
+| Backup + transaction | Timestamped backup of the book and sidecars first; all inserts in one transaction |
+
+Gmail needs an **app password** (not the account password, and 2FA must be on). Thunderbird's
+own saved password lives encrypted in NSS `key4.db` and cannot be reused — the connector will
+not attempt to extract it.
+
+```bash
+npm run verify:thunderbird -w server
+```
+
+This plans the real batches, then writes the lists into a **copy** of the profile and reads
+them back, so the live profile is never touched.
+
+## State
+
+Connector selection and credentials live in `~/.connecture/state.json`, mode `0600`.
+Mail history lives in `~/.connecture/mail-log.json`; address-book backups go to
+`~/.connecture/thunderbird-backups/`.
+Credential values are **never** returned by the API — the client only receives masked
+placeholders and the list of set keys.
+
+## Layout
+
+```
+connecture/
+├── schema/                     generated MSP bundle (manifest, JSON Schema, .d.ts)
+├── plugin/                     Agent Plugins 1.0.0 package (plugin.json + .mcp.json)
+├── server/
+│   ├── scripts/                probe-msp.mjs, verify-mcp-mount.mjs, verify-thunderbird.ts
+│   └── src/
+│       ├── index.ts            Express app (127.0.0.1:8765)
+│       ├── protocol.ts         MSP subset types
+│       ├── registry.ts         the connector registry
+│       ├── store.ts            ~/.connecture state
+│       ├── mcp/                MCP server (protocol, tools, transports, self-config)
+│       ├── services/           msp-client (MSP transport), msp-state (view fold),
+│       │                       connector probes, thunderbird, mailer, paste-import
+│       ├── util/uuid.ts        UUIDv7 minting
+│       └── routes/             connectors, msp (+ SSE), mcp (streamable HTTP), thunderbird
+└── client/src/
+    ├── App.tsx                 tabs + shared connector state
+    ├── api.ts                  typed fetch client
+    └── components/             ConnectorGrid, AuthDialog, MusePanel, MuseTranscript,
+                                ThunderbirdPanel
+```

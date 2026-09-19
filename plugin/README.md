@@ -1,0 +1,100 @@
+# connecture (plugin)
+
+Agent Plugins 1.0.0 plugin that exposes the Connecture connector hub over MCP.
+
+## Tool surface
+
+| Tool | What it does |
+|---|---|
+| `connecture_list_connectors` | Every connector with live status |
+| `connecture_enabled_connectors` | Only the ones switched on |
+| `connecture_test_connector` | Live probe by id (real MSP handshake for `muse`, token check for `cloudflare`) |
+| `connecture_muse_sessions` | Recent Muse sessions |
+
+## Transports
+
+**stdio** — what `.mcp.json` spawns. Build first, then it points at `server/dist/mcp/stdio.js`:
+
+```bash
+npm run build -w server
+```
+
+**streamable HTTP** — same server, one endpoint:
+
+```
+POST http://127.0.0.1:8765/api/mcp
+```
+
+Start it with `npm run dev:server`.
+
+## Mounting it
+
+### Muse — via the wire, not `settings.json`
+
+Muse's `settings.json` has a **strict shape validator** for `mcpServers` and silently
+ignores entries outside it — writing one there produces no diagnostics *and* no mount.
+Muse's MCP servers come from installed plugins. The path that works is the MSP wire:
+
+```json
+{
+  "method": "session/start",
+  "params": {
+    "commandId": "<uuidv7>",
+    "workspaceRoot": "/home/user",
+    "config": {
+      "mcpServers": {
+        "connecture": {
+          "transport": "streamableHttp",
+          "url": "http://127.0.0.1:8765/api/mcp",
+          "mode": "optional"
+        }
+      }
+    }
+  }
+}
+```
+
+Two requirements, both easy to miss:
+
+1. **Request the `sessionMcp` capability at `initialize`**, or `session/start` answers
+   `-32010 capabilityRequired`:
+   `"capabilities": { "requestedCapabilities": ["sessionMcp"] }`
+2. **`clientInfo.name` must match `^[a-z0-9_]+$`.** A dash is rejected with `-32602`.
+
+Connecture does both itself, so `POST /api/msp/sessions` mounts this connector for you,
+and `GET /api/msp/self-connector` shows the exact config it injects.
+
+Once mounted, Muse namespaces the tools as `mcp__connecture__<tool>` and gates each first
+call behind its normal approval prompt.
+
+`server/scripts/verify-mcp-mount.mjs` proves the whole path end to end:
+
+```bash
+npm run verify:mcp -w server          # streamableHttp
+npm run verify:mcp:stdio -w server    # stdio
+```
+
+It starts a real session, answers the approval prompt, calls
+`mcp__connecture__connecture_list_connectors`, and asserts the agent reports the live
+connector count. Expect `VERDICT : PASS`.
+
+### Grok / other `.mcp.json` hosts
+
+Plugins carry a `.mcp.json` at their root, mapping server name to a command:
+
+```json
+{
+  "connecture": { "command": "node", "args": ["/home/jpanasuk/connecture/server/dist/mcp/stdio.js"] }
+}
+```
+
+### AutoClaw / MiMo
+
+Both ship MCP runtimes (AutoClaw's `openclaw` has `mcp-stdio`, `mcp-http`, and a loopback
+runtime; MiMo's `extensions.json` declares `mcpKeys` placements). Point them at the HTTP
+endpoint above; their own config schemas have not been confirmed, so nothing is written
+into their config on your behalf.
+
+## Requirements
+
+The `muse` probe spawns `muse serve`, so `~/.local/bin/muse` must be on PATH. Other probes are filesystem-only.
