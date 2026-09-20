@@ -8,8 +8,9 @@ import { MusePanel } from './components/MusePanel';
 import { ThunderbirdPanel } from './components/ThunderbirdPanel';
 import { SetupPanel } from './components/SetupPanel';
 import { BusPanel } from './components/BusPanel';
+import { InboxPanel } from './components/InboxPanel';
 
-const TABS = ['connectors', 'setup', 'muse', 'bus', 'thunderbird'] as const;
+const TABS = ['connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 function isTab(value: string): value is Tab {
@@ -184,6 +185,8 @@ export function App() {
           <MusePanel />
         ) : tab === 'bus' ? (
           <BusPanel />
+        ) : tab === 'inbox' ? (
+          <InboxPanel />
         ) : (
           <ThunderbirdPanel onConfigure={() => openThunderbirdSettings()} />
         )}

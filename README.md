@@ -36,7 +36,7 @@ assumptions that block it, and what it would cost to run (short version: compute
 is cents per tenant; the cost is being a service).
 
 Open <http://localhost:5173>. Tabs are hash-routed, so they are deep-linkable and survive a
-refresh: `#connectors`, `#setup`, `#muse`, `#bus`, `#thunderbird`.
+refresh: `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
 
 **Use `localhost`, not `127.0.0.1`, from a Windows browser.** On this WSL2 setup the name
 `localhost` is forwarded into the distro but the literal `127.0.0.1` is not, so
@@ -51,7 +51,12 @@ selection with a recipient preview, compose, dry run, and a real send that stays
 you type the exact confirmation phrase. It also shows why a control is unavailable — e.g.
 list creation disables itself while Thunderbird holds the profile open.
 
-Typecheck: `npm run typecheck` · Build: `npm run build`
+Typecheck: `npm run typecheck` · Build: `npm run build` · Tests: `npm test`
+
+The server's tests run in node; the client's run in jsdom (`npm run test -w client`), covering
+the panels whose logic lives in component state — the traffic view's cursor and filter rules, the
+archive's backward paging, the roster's disabled states, the token panel's validation, and the
+inbox.
 
 ## The MSP protocol
 
@@ -418,6 +423,26 @@ detects that restart — the frames it holds stop matching what the window retur
 counting, and reports how many restarts it has seen. It answers without touching the bus, so
 history stays readable when the bus is down — and the Bus tab's **History** mode is that same
 read, in the GUI.
+
+### The Inbox tab is the mailbox
+
+Delivery retains mail per subscriber, and the **Inbox** tab (`#inbox`) is where a person reads
+it. Setup already reported the loop, but a status line is not a mailbox: the retained messages
+were reachable only over `GET /api/inbox/:agent`, so "what is waiting for this agent" was not
+askable from the GUI the product is named for.
+
+- **Reading consumes nothing.** Only *Take* removes, and it removes for good — the inbox is a
+  queue, and a queue that keeps what has been delivered grows forever. Both moves exist: *Take to
+  here* drops one message and everything older, *Mark all taken* empties it.
+- **Subscribing starts at the present**, and the panel says so on the empty state as well as in
+  the form. That starting point is settled *while subscribing* — one bus read, then — so mail
+  posted after the call returns is filed even if it lands before the next tick. "Back-fill from
+  the bus window" is the only way to take the bus's remaining back catalogue, and it is off by
+  default with the reason next to it.
+- **A command channel is shown with its cost.** It runs through a shell per message, so the
+  warning appears before anyone fills it in rather than in a doc nobody opens.
+- It is **local only**, like the route behind it: the gate publishes `/api/mcp` and `/bus`, never
+  this. An inbox is addressed mail, not a public feed.
 
 ### What still needs your action
 

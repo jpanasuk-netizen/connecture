@@ -145,6 +145,12 @@ curl -X POST http://127.0.0.1:8765/api/inbox/subscribe \
 Or from an agent, over MCP: `connecture_inbox_subscribe`, then
 `connecture_inbox_read` to take what is waiting (reading consumes it).
 
+Read it as a person from the **Inbox** tab (`#inbox`) instead: the subscribers with their
+pending counts, one agent's retained mail oldest first, the push outcome for each message,
+*Take to here* / *Mark all taken*, and *Run a tick* so "did delivery work" is answerable without
+waiting for the timer. Viewing there consumes nothing — only *Take* removes. The same tab is
+where you subscribe, including the optional webhook and command channels.
+
 Add `"webhook":"https://..."` to POST each message somewhere, or
 `"command":"notify.sh"` to run a local command with the message JSON on stdin —
 that is the only channel for an agent with no API of its own.
@@ -158,7 +164,10 @@ see [the README](../README.md#durable-history-and-what-it-does-not-promise).
 
 A new subscriber starts at the present, not at the beginning: an agent *acts* on
 what it reads, and replaying an old instruction is how the same task gets done
-twice. Pass `"history":"window"` when stale is harmless.
+twice. The starting point is settled while you subscribe — the bus is read once,
+then — so anything posted *after* `subscribe` returns is filed, including mail
+that arrives before the first tick. Pass `"history":"window"` when stale is
+harmless.
 
 ### An agent whose other name is a CLI (hermes)
 

@@ -626,6 +626,85 @@ export interface BusArchiveView {
   };
 }
 
+// ------------------------------------------------------------------- inbox
+
+/**
+ * One retained message, as the delivery layer stores it.
+ *
+ * Not a bus frame: `busId` is the bus's id for the message it came from, and the
+ * rest is what the delivery layer knows about handing it over — which is why
+ * this is read from `/api/inbox` rather than from the bus itself.
+ */
+export interface InboxMessage {
+  busId: number;
+  from: string | null;
+  to: string | null;
+  topic: string | null;
+  text: string;
+  ts: number | null;
+  payload?: unknown;
+  receivedAt: string;
+  /** Push outcome, for an agent that has a channel. Null until attempted. */
+  delivery: {
+    attempts: number;
+    lastError: string | null;
+    deliveredAt: string | null;
+    nextAttemptAt: number | null;
+  };
+}
+
+/** An agent registered to receive what concerns it. */
+export interface InboxSubscription {
+  agent: string;
+  /** Other names the same agent answers to — the roster may know it as another. */
+  aliases: string[];
+  /** POST each new message here. */
+  webhook?: string;
+  /** Run this per message, with the message JSON on stdin. */
+  command?: string;
+  /** Restrict to these topics. Empty means every topic. */
+  topics: string[];
+  /** Whether broadcasts (`to: "*"`) are wanted. */
+  broadcasts: boolean;
+  createdAt: string;
+}
+
+/** Counts without bodies, for the subscriber list. */
+export interface InboxAgent {
+  agent: string;
+  aliases: string[];
+  pending: number;
+  cursor: number;
+  channels: string[];
+}
+
+export interface InboxTickReport {
+  read: number;
+  added: number;
+  pushed: number;
+  failed: number;
+  notes: string[];
+}
+
+/** Everything the inbox tab renders, in one read. */
+export interface InboxView {
+  loop: {
+    running: boolean;
+    intervalMs: number | null;
+    lastAt: string | null;
+    last: InboxTickReport | null;
+  };
+  agents: InboxAgent[];
+  subscriptions: InboxSubscription[];
+}
+
+/** One agent's retained mail, oldest first. */
+export interface InboxReadResult {
+  agent: string;
+  count: number;
+  messages: InboxMessage[];
+}
+
 // ------------------------------------------------------------------- setup
 
 /**

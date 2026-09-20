@@ -3,6 +3,10 @@ import type {
   BusRetiredName,
   BusRoster,
   BusWindow,
+  InboxReadResult,
+  InboxSubscription,
+  InboxTickReport,
+  InboxView,
   ConnectorView,
   MintedToken,
   TokenScope,
@@ -256,6 +260,69 @@ export const api = {
     json<{ ok: boolean; name: string; roster: BusRetiredName[] }>(
       `/bus/agents/${encodeURIComponent(name)}/retire`,
       { method: 'DELETE' },
+    ),
+
+  // ------------------------------------------------------------------- inbox
+
+  /**
+   * The delivery loop, who is subscribed, and how much is waiting.
+   *
+   * Local only: the gate publishes `/api/mcp` and `/bus`, never this. An inbox
+   * is addressed mail, not a public feed.
+   */
+  inbox: () => json<InboxView>('/inbox'),
+
+  /** One agent's retained mail, oldest first. */
+  inboxRead: (agent: string, opts?: { limit?: number; since?: number }) => {
+    const query = new URLSearchParams();
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    if (opts?.since !== undefined) query.set('since', String(opts.since));
+    const suffix = query.toString();
+    return json<InboxReadResult>(
+      `/inbox/${encodeURIComponent(agent)}${suffix === '' ? '' : `?${suffix}`}`,
+    );
+  },
+
+  /**
+   * Register an agent to receive what concerns it.
+   *
+   * `history: 'window'` opts into the bus's remaining back catalogue; omitting
+   * it starts at the present. That default is deliberate: an agent acts on what
+   * it reads, and replaying an old instruction is how a task gets done twice.
+   */
+  inboxSubscribe: (payload: {
+    agent: string;
+    aliases?: string[];
+    topics?: string[];
+    webhook?: string;
+    command?: string;
+    broadcasts?: boolean;
+    history?: 'window' | 'none';
+  }) =>
+    json<{ subscription: InboxSubscription; cursor: number | null }>('/inbox/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  inboxUnsubscribe: (agent: string) =>
+    json<{ ok: boolean; agent: string }>(`/inbox/subscribe/${encodeURIComponent(agent)}`, {
+      method: 'DELETE',
+    }),
+
+  /**
+   * Run one tick now, so "did delivery work" is answerable without waiting.
+   */
+  inboxTick: () => json<InboxTickReport>('/inbox/tick', { method: 'POST' }),
+
+  /**
+   * Drop what has been taken. Without `upTo` the whole inbox is cleared; with it,
+   * everything up to and including that bus id. A queue that keeps what has been
+   * delivered is a queue that grows forever.
+   */
+  inboxAck: (agent: string, upTo?: number) =>
+    json<{ ok: boolean; agent: string; removed: number; remaining: number }>(
+      `/inbox/${encodeURIComponent(agent)}/ack`,
+      { method: 'POST', body: JSON.stringify({ upTo }) },
     ),
 
   // ------------------------------------------------------------------- setup
