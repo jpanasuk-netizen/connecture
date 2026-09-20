@@ -94,6 +94,19 @@ export class Store {
   }
 
   /**
+   * Drop one connector's state, including its stored credentials.
+   *
+   * Used when an added connector is deleted, so removing it also removes the
+   * secret it was holding rather than leaving it behind in state.json.
+   */
+  remove(id: string): boolean {
+    if (!(id in this.data.connectors)) return false;
+    delete this.data.connectors[id];
+    this.persist();
+    return true;
+  }
+
+  /**
    * Drop state for connectors that are no longer in the registry, so removing a
    * connector does not leave an orphaned entry behind in state.json.
    * Returns the ids that were removed.

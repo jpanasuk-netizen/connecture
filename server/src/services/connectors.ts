@@ -10,7 +10,8 @@ import {
   type InferenceProvider,
 } from './inference-providers.js';
 import { store } from '../store.js';
-import type { ConnectorDef, ConnectorStatus, ConnectorView } from '../types.js';
+import { authFieldsFor, credentialFields, customStore } from '../custom.js';
+import type { ConnectorDef, ConnectorStatus, ConnectorView, CustomConnectorDef } from '../types.js';
 
 /** Auth kinds that cannot be 'ready' until the user supplies something. */
 const NEEDS_INPUT = new Set(['apiKey', 'oauth', 'localPath']);
@@ -85,21 +86,162 @@ export function toView(def: ConnectorDef): ConnectorView {
     status,
     detected,
     implemented: IMPLEMENTED.has(def.id),
+    kind: 'builtin',
   };
 }
 
+// ------------------------------------------------- connectors added at runtime
+
+/**
+ * What a connector contributes, once it has been probed.
+ *
+ * Held here rather than fetched inside `toView`, which must stay synchronous
+ * and network-free: it runs for every connector on every list request.
+ */
+const inventoryCache = new Map<
+  string,
+  { tools?: string[]; operations?: string[]; specTitle?: string; specVersion?: string }
+>();
+
+export function setInventory(
+  id: string,
+  inventory: { tools?: string[]; operations?: string[]; specTitle?: string; specVersion?: string },
+): void {
+  inventoryCache.set(id, inventory);
+}
+
+export function clearInventory(id?: string): void {
+  if (id) inventoryCache.delete(id);
+  else inventoryCache.clear();
+}
+
+/**
+ * Status for an added connector.
+ *
+ * `not-installed` never applies: the user pointed at something that already
+ * exists, so the only question is whether the credentials it needs are stored.
+ */
+function customStatus(def: CustomConnectorDef): { status: ConnectorStatus; detected?: string } {
+  const credentials = store.get(def.id).credentials;
+  const missing = credentialFields(def).filter((f) => !credentials[f.key]);
+  const detected =
+    def.kind === 'mcp'
+      ? (def.mcp?.url ?? def.mcp?.command)
+      : def.api?.baseUrl;
+  return missing.length > 0 ? { status: 'needs-auth', detected } : { status: 'ready', detected };
+}
+
+/** Project an added connector into the same view shape as a builtin. */
+export function customToView(def: CustomConnectorDef): ConnectorView {
+  const { status, detected } = customStatus(def);
+  const state = store.get(def.id);
+  const fields = authFieldsFor(def);
+
+  return {
+    id: def.id,
+    name: def.name,
+    category: def.category,
+    description: def.description,
+    // Added connectors are reached over the network (or spawned on demand),
+    // so there is no filesystem probe that could make this 'not-installed'.
+    discovery: 'remote',
+    capabilities: def.kind === 'mcp' ? ['mcp', 'tools'] : ['rest', 'openapi'],
+    auth: {
+      kind: fields.length > 0 ? 'apiKey' : 'none',
+      fields,
+      note:
+        def.kind === 'mcp'
+          ? 'MCP server you supplied. It is mounted into Muse sessions when enabled.'
+          : 'OpenAPI service you supplied. Each operation becomes a tool.',
+    },
+    state: {
+      ...state,
+      // Same rule as builtins: only which keys are set, never the values.
+      credentials: Object.fromEntries(
+        Object.entries(state.credentials).map(([k, v]) => [k, v ? '••••••••' : '']),
+      ),
+    },
+    status,
+    detected,
+    implemented: true,
+    kind: def.kind,
+    custom: def,
+    ...(inventoryCache.has(def.id) ? { inventory: inventoryCache.get(def.id) } : {}),
+  };
+}
+
+/** Every connector: the builtin registry, then anything added at runtime. */
 export function listConnectors(): ConnectorView[] {
-  return CONNECTORS.map(toView);
+  return [...CONNECTORS.map(toView), ...customStore.list().map(customToView)];
 }
 
 export function getConnector(id: string): ConnectorView | undefined {
   const def = CONNECTOR_BY_ID.get(id);
-  return def ? toView(def) : undefined;
+  if (def) return toView(def);
+  const custom = customStore.get(id);
+  return custom ? customToView(custom) : undefined;
+}
+
+/** Whether an id refers to any connector at all, builtin or added. */
+export function connectorExists(id: string): boolean {
+  return CONNECTOR_BY_ID.has(id) || customStore.has(id);
 }
 
 export interface ProbeResult {
   ok: boolean;
   message: string;
+}
+
+/**
+ * Probe an added connector for real: complete an MCP handshake, or fetch and
+ * parse the OpenAPI document. Either one proves the endpoint and the stored
+ * credentials, which is the only thing worth reporting.
+ */
+async function probeCustom(def: CustomConnectorDef): Promise<ProbeResult> {
+  if (def.kind === 'mcp') {
+    const { handshake } = await import('./mcp-connector.js');
+    try {
+      // refresh: a probe is exactly when the user wants the truth, not a cache.
+      const hs = await handshake(def, { refresh: true });
+      const names = hs.tools.map((t) => t.name);
+      setInventory(def.id, { tools: names });
+      const bits = [`${hs.serverInfo.name} ${hs.serverInfo.version}`];
+      bits.push(
+        hs.toolsUnavailable
+          ? 'server exposes no tools'
+          : `${names.length} tool(s)${names.length > 0 ? `: ${names.slice(0, 6).join(', ')}` : ''}`,
+      );
+      bits.push(`protocol ${hs.protocolVersion}`);
+      return { ok: true, message: bits.join(' · ') };
+    } catch (err) {
+      clearInventory(def.id);
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  const { specInventory } = await import('./api-connector.js');
+  try {
+    const inventory = await specInventory(def, { refresh: true });
+    setInventory(def.id, {
+      operations: inventory.operations,
+      specTitle: inventory.specTitle,
+      specVersion: inventory.specVersion,
+    });
+    const ops = inventory.operations;
+    return {
+      ok: true,
+      message: [
+        inventory.specTitle,
+        `${ops.length} operation(s)${ops.length > 0 ? `: ${ops.slice(0, 5).join(', ')}` : ''}`,
+        inventory.fetchedFrom ? `spec at ${inventory.fetchedFrom}` : 'pasted spec',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    };
+  } catch (err) {
+    clearInventory(def.id);
+    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 function countMarkdown(dir: string, budget = 2000): { files: number; dirs: number } {
@@ -230,6 +372,9 @@ async function probeInference(provider: InferenceProvider): Promise<ProbeResult>
  * only report whether their credentials are present.
  */
 export async function testConnector(id: string): Promise<ProbeResult> {
+  const added = customStore.get(id);
+  if (added) return probeCustom(added);
+
   const def = CONNECTOR_BY_ID.get(id);
   if (!def) return { ok: false, message: `unknown connector: ${id}` };
 

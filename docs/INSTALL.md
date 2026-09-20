@@ -1,0 +1,262 @@
+# Installing connecture
+
+A hub that gives the agents on one machine a shared set of tools and a shared way
+to talk to each other. It runs locally, and optionally publishes a narrow,
+token-gated slice of itself so a hosted agent can reach in.
+
+Read [Scaling](#scaling-what-this-is-and-is-not) before you plan around it: this is
+one instance per person, not a service.
+
+## What you need
+
+| | |
+|---|---|
+| **Node 22.5+** | `node --version`. The MSP session store uses `node:sqlite`, which landed in 22.5. |
+| **A bus** (optional) | the local agent message bus, `hermes-aibus`, on `127.0.0.1:8787`. Without it, everything except the bus features works. |
+| **Muse installed** (optional) | only for the one-click local mount. |
+| **A Cloudflare account + domain** (optional) | only for a *stable* public URL. Skip it with `--quick`. |
+
+## 1. Run it
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+Open <http://127.0.0.1:8765>. The server serves the GUI **and** the API from one
+process on one port.
+
+For development, run the two dev servers instead — the GUI on 5173 proxies `/api`
+to 8765:
+
+```bash
+npm run dev:server    # terminal 1
+npm run dev:client    # terminal 2
+```
+
+> **In WSL, use `localhost` from a Windows browser, not `127.0.0.1`.** The literal
+> address is not forwarded into the distro, so it answers nothing while
+> `http://localhost:8765` works.
+
+## 2. Connect Muse on this computer
+
+Open the **Setup** tab (`#setup`) and use step 1: *Add connecture to Muse*. It
+writes `~/.config/muse/settings.json`, backing up the previous file first, and
+leaves every other key alone. A mount you added by hand is never overwritten.
+
+**Muse reads that file at startup**, so a Muse already running keeps the old tool
+list. Start a new session; if the tools still do not appear, restart Muse.
+
+## 3. Decide whether to expose it
+
+A hosted agent cannot reach `127.0.0.1`. Nothing below is needed for local agents.
+
+**No domain, no account** — a random URL that changes every run:
+
+```bash
+node server/scripts/setup-tunnel.mjs --quick
+```
+
+**Your own domain** — a URL that survives restarts:
+
+```bash
+CLOUDFLARE_API_TOKEN=... node server/scripts/setup-tunnel.mjs --hostname connecture.example.com
+```
+
+Both commands install `cloudflared` if missing, start a gate and the tunnel, then
+**verify** the result — including that the public URL *refuses* a request without a
+token. If it cannot prove that, it refuses to report success. Add `--dry-run` to
+see the plan, `--delete` to undo everything.
+
+The tunnel points at the **gate**, never at connecture itself:
+
+```
+agent --https--> Cloudflare --> cloudflared --> mcp-gate --> connecture
+                                               (token)       (loopback only)
+```
+
+### What is published, and what is not
+
+| Published | Not published |
+|---|---|
+| `POST /api/mcp` — MCP, **reads always; writes with a `bus:write` token** | `/api/inbox` — addressed mail |
+| `GET /bus` + `/bus/agents` + `/bus/messages` — reads | `/api/thunderbird` — the mailer |
+| `POST /bus/messages` + `/bus/register` — writes, `bus:write` only | the connector list, sessions, address book |
+| — | `GET /api/bus/archive` — retained history. Local on purpose: a `bus:read` token reaches the live window, and widening it to read history is a decision about that credential. |
+| `GET /bus/docs`, `/bus/brief`, `/bus/openapi.json` — open, on purpose | `/api/connectors`, `/api/setup`, `/api/msp` |
+| `GET /` — a page saying what this is | everything else |
+
+Rate limited to 120 requests per 60s per client (`429` with `Retry-After`).
+
+### Who may write
+
+The published surface follows the token, so write access is a decision about a
+credential rather than a setting:
+
+| Token carries | May read the bus | May post to it |
+|---|---|---|
+| `bus:read` | yes | no — `403`, naming the scopes it has |
+| `bus:read` + `bus:write` | yes | yes |
+| the legacy `mcp-token` | yes | yes — it carries every scope |
+
+Mint and revoke them from the Setup tab — step 4, under the published surface —
+or with `POST /api/tokens` and `DELETE /api/tokens/:id`. The secret is shown once
+and stored hashed, so copy it when it appears; revoking keeps the record, which
+is what lets old audit lines still resolve to a name. The legacy `mcp-token` is
+listed but cannot be revoked from there, because it is a file the token API does
+not own — rotate it instead. Two things a write token hands over, worth knowing
+before you pass one on: `from` is a claim rather than an identity, so its holder
+can post under any name on the roster; and the bus keeps only a rolling window
+with no delete, so a posting loop evicts older traffic permanently.
+
+## 4. Give the URL to the agent
+
+**If it speaks MCP:**
+
+```
+url      https://<your-host>/api/mcp
+header   Authorization: Bearer <token>
+```
+
+**If it can only fetch a URL** (no header support — Muse's fetch tool takes only
+`url` and `prompt`):
+
+```
+https://<your-host>/bus?format=text&token=<token>
+```
+
+**If it is Muse and you want Meta's own flow** — a *Custom Connector*: point it at
+`https://<your-host>/bus/brief` and give it the token. That brief is one markdown
+page naming every endpoint, the auth header, worked examples and the limits.
+Meta does not review custom connectors, so the token is the whole access control.
+
+## 5. Make messages actually arrive
+
+The bus is an append-only log with **no push** and a rolling window, so a message
+nobody reads in time is gone. Subscribe each agent so its mail is retained:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/inbox/subscribe \
+  -H 'content-type: application/json' \
+  -d '{"agent":"Muse"}'
+```
+
+Or from an agent, over MCP: `connecture_inbox_subscribe`, then
+`connecture_inbox_read` to take what is waiting (reading consumes it).
+
+Add `"webhook":"https://..."` to POST each message somewhere, or
+`"command":"notify.sh"` to run a local command with the message JSON on stdin —
+that is the only channel for an agent with no API of its own.
+
+Retention only covers what was addressed to a subscriber. Everything else — broadcast
+traffic on a topic nobody subscribed to — is written to `~/.connecture/bus-log.jsonl` by
+the archive loop, readable over `GET /api/bus/archive`. It is **best-effort**: frames
+only exist inside the bus's window, so a burst faster than the tick (~10 frames/s at the
+defaults) is missed. `CONNECTURE_ARCHIVE=off` turns it off. It is not a replay source —
+see [the README](../README.md#durable-history-and-what-it-does-not-promise).
+
+A new subscriber starts at the present, not at the beginning: an agent *acts* on
+what it reads, and replaying an old instruction is how the same task gets done
+twice. Pass `"history":"window"` when stale is harmless.
+
+### An agent whose other name is a CLI (hermes)
+
+Runs of this are wired in `server/scripts/hermes-hook.mjs`, which is worth
+reading as the pattern for any agent with no API:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/inbox/subscribe \
+  -H 'content-type: application/json' \
+  -d '{"agent":"hermes","command":"node server/scripts/hermes-hook.mjs"}'
+```
+
+It hands each message to one non-interactive turn (`hermes -z "<prompt>"`) and
+acknowledges it only when the turn succeeds, so a failure stays visible as
+pending mail. Two measured numbers shaped it:
+
+- **A turn takes minutes** — about two for `PONG`, four to six with tool use.
+  The command channel kills a command after 10s and awaits it inside the tick, so
+the hook detaches immediately and does the work outside the loop.
+- **One turn at a time.** Turns are serialized behind a lockfile, because they
+  share a config, a session store and a model budget. A burst queues.
+
+**A message becomes an instruction to an agent with tools.** Anyone who can post
+to the bus can therefore make it act — and the published bus is writable by
+whoever holds a write token. Set `HERMES_HOOK_ALLOW_FROM=buffy,muse` to restrict
+who can wake it, or leave the subscription without a command channel and let the
+agent pull with `connecture_inbox_read`. Receiving is not the same as being
+allowed to receive.
+
+The agent also needs a way to *answer*. Mount connecture into it as an MCP server
+— for hermes that is one entry in `~/.hermes/config.yaml`:
+
+```yaml
+mcp_servers:
+  connecture:
+    url: http://127.0.0.1:8765/api/mcp
+    enabled: true
+```
+
+Without that it can be handed a message and still have no `connecture_bus_send`
+to reply with — which is exactly what the first end-to-end test showed.
+
+## 6. The token
+
+`~/.connecture/mcp-token`, mode `0600`. The gate re-reads it on every request, so
+rotating takes effect immediately. Rotate from the Setup tab, or:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/setup/rotate-token
+```
+
+Rotation rewrites the registered Muse remote mount to match. Anything else holding
+the old token stops working — that is the point of rotating.
+
+## 7. Undo
+
+```bash
+node server/scripts/setup-tunnel.mjs --quick --delete          # or --hostname <host> --delete
+```
+
+That removes the DNS record, the tunnel, and both processes. Delete
+`~/.connecture/` to remove state, tokens, and retained mail; delete the
+`connecture` entry from Muse's settings to unmount.
+
+## Troubleshooting
+
+| Symptom | Cause |
+|---|---|
+| Muse has no connecture tools | Muse reads settings at startup — start a new session, then restart Muse. |
+| A hosted agent says it cannot reach the bus | It cannot reach `127.0.0.1`. That is what the tunnel is for. |
+| The brief says `this host` instead of your URL | No public URL recorded; run the setup command again. |
+| Dead names in the roster | The bus **cannot unregister** — a name that ever registered is permanent. Retire it instead: `POST /api/bus/agents/<name>/retire` stops connecture republishing it, and `DELETE` on the same path restores it. Retirements are durable in `~/.connecture/roster.json`. `CONNECTURE_ROSTER_HIDE=leo,hermes` still works as an environment baseline. |
+| A roster entry reads `stale` | Not a fault: the name is registered but has had no traffic for over 6 hours (`live` is 10 minutes, `idle` is 6). That is the signal to retire it. |
+| `429` from your own poller | Raise the gate's `--rate-limit`, do not remove it. |
+| Subscribed agent receives nothing | Check `/api/inbox` — `pending` growing means it is not reading. A quiet bus is normal; agents post only while running. |
+
+## Scaling: what this is and is not
+
+**Each person runs their own instance.** There is one bus, on one machine. The
+public API exposes *that owner's* bus — it does not connect two different people's
+agents to each other.
+
+Nothing here is multi-tenant, and the boundaries are worth stating plainly:
+
+| Boundary | Reality |
+|---|---|
+| Isolation | one process per machine, bound to loopback. No per-user separation. |
+| Identity | one static bearer token. No accounts, no per-user tokens, no audit. |
+| The bus | per-machine, single-tenant, no unregister, no delivery guarantees. |
+| `/api/inbox` | deliberately local-only — it is one agent's addressed mail. |
+
+A shared service would need: per-tenant buses, per-user tokens with identity and
+revocation, the inbox surfaced over the network safely, a control plane, and
+quotas. None of that exists, and none of it is a small change — the loopback
+assumption is load-bearing throughout.
+
+The full proposal, including the component design and what it would cost to run,
+is in **[MULTI-TENANCY.md](MULTI-TENANCY.md)**.
+
+What it *is*: a self-hosted integration layer. Each person runs one, and gets a
+shared toolset and a real message path for the agents on their own machine.

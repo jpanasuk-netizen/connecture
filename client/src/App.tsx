@@ -3,10 +3,13 @@ import { api } from './api';
 import type { ConnectorView } from './types';
 import { ConnectorGrid } from './components/ConnectorGrid';
 import { AuthDialog } from './components/AuthDialog';
+import { AddConnectorDialog } from './components/AddConnectorDialog';
 import { MusePanel } from './components/MusePanel';
 import { ThunderbirdPanel } from './components/ThunderbirdPanel';
+import { SetupPanel } from './components/SetupPanel';
+import { BusPanel } from './components/BusPanel';
 
-const TABS = ['connectors', 'muse', 'thunderbird'] as const;
+const TABS = ['connectors', 'setup', 'muse', 'bus', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 function isTab(value: string): value is Tab {
@@ -23,6 +26,8 @@ export function App() {
   const [tab, setTab] = useState<Tab>(tabFromHash);
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [dialogFor, setDialogFor] = useState<ConnectorView | null>(null);
+  /** `undefined` = closed, `null` = adding, a connector = editing it. */
+  const [addingOpen, setAddingOpen] = useState<ConnectorView | null | undefined>(undefined);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -56,7 +61,10 @@ export function App() {
   };
 
   const replace = (updated: ConnectorView) => {
-    setConnectors((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    setConnectors((prev) => {
+      const known = prev.some((c) => c.id === updated.id);
+      return known ? prev.map((c) => (c.id === updated.id ? updated : c)) : [...prev, updated];
+    });
   };
 
   const onToggle = async (id: string, enabled: boolean) => {
@@ -166,10 +174,16 @@ export function App() {
             busyId={busyId}
             onToggle={onToggle}
             onConfigure={setDialogFor}
+            onEdit={(c) => setAddingOpen(c)}
+            onAdd={() => setAddingOpen(null)}
             onTest={onTest}
           />
+        ) : tab === 'setup' ? (
+          <SetupPanel onOpenConnectors={() => selectTab('connectors')} />
         ) : tab === 'muse' ? (
           <MusePanel />
+        ) : tab === 'bus' ? (
+          <BusPanel />
         ) : (
           <ThunderbirdPanel onConfigure={() => openThunderbirdSettings()} />
         )}
@@ -181,6 +195,18 @@ export function App() {
           onClose={() => setDialogFor(null)}
           onSave={onSave}
           onImport={dialogConnector.auth.pasteImportPath ? onImport : undefined}
+        />
+      )}
+
+      {addingOpen !== undefined && (
+        <AddConnectorDialog
+          existing={addingOpen}
+          onClose={() => {
+            setAddingOpen(undefined);
+            // A removal happens inside the dialog, so re-read rather than guess.
+            void load();
+          }}
+          onSaved={replace}
         />
       )}
     </div>

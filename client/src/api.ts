@@ -1,5 +1,14 @@
 import type {
+  BusArchiveView,
+  BusRetiredName,
+  BusRoster,
+  BusWindow,
   ConnectorView,
+  MintedToken,
+  TokenScope,
+  TokensView,
+  CustomConnectorDef,
+  SpecPreview,
   MuseApproval,
   MuseDrift,
   MuseModel,
@@ -7,9 +16,12 @@ import type {
   MuseSession,
   MuseStatus,
   MuseSubscriptionUsage,
+  MuseInstallResult,
   MuseTurnResult,
+  RotateTokenResult,
   MuseUserInput,
   MuseView,
+  SetupView,
   TbDiscovery,
   TbListResult,
   TbPlan,
@@ -55,6 +67,39 @@ export const api = {
     json<{ result: { ok: boolean; message: string }; connector: ConnectorView }>(
       `/connectors/${id}/test`,
       { method: 'POST' },
+    ),
+
+  // ------------------------------------------- connectors added at runtime
+
+  /** Add an existing MCP server or an API documented by OpenAPI. */
+  createConnector: (
+    payload: Partial<CustomConnectorDef> & { enabled?: boolean },
+  ) =>
+    json<{ connector: ConnectorView }>('/connectors', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateConnector: (id: string, patch: Partial<CustomConnectorDef>) =>
+    json<{ connector: ConnectorView; droppedCredentials: string[] }>(`/connectors/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+
+  removeConnector: (id: string) =>
+    json<{ removed: string }>(`/connectors/${id}`, { method: 'DELETE' }),
+
+  /** Read a spec and report its operations, without storing anything. */
+  previewSpec: (payload: { baseUrl?: string; specUrl?: string; spec?: unknown }) =>
+    json<SpecPreview>('/connectors/preview', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  /** What an added API connector exposes, from its cached spec. */
+  connectorSpec: (id: string, refresh = false) =>
+    json<{ specTitle: string; operations: string[]; fetchedFrom: string | null; tried: string[] }>(
+      `/connectors/${id}/spec${refresh ? '?refresh=1' : ''}`,
     ),
 
   // ------------------------------------------------------------------- muse
@@ -138,6 +183,103 @@ export const api = {
 
   museSelfConnector: () => json<MuseSelfConnector>('/msp/self-connector'),
 
+  // ------------------------------------------------------------------ tokens
+
+  /** Named, scoped, revocable credentials. Local only — the gate serves none of this. */
+  tokens: () => json<TokensView>('/tokens'),
+
+  /**
+   * Mint a token. The secret comes back once and is stored hashed, so this is
+   * the only chance to copy it; there is no endpoint that reveals it again.
+   */
+  createToken: (payload: { name: string; scopes?: TokenScope[]; agent?: string }) =>
+    json<MintedToken>('/tokens', { method: 'POST', body: JSON.stringify(payload) }),
+
+  /** Revoke by id. The record is kept so audit lines still resolve to a name. */
+  revokeToken: (id: string) =>
+    json<{ ok: boolean; id: string; tokens: TokensView['tokens'] }>(
+      `/tokens/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
+
+  // --------------------------------------------------------------------- bus
+
+  /** The roster, with a liveness read per name and the names held back. */
+  busRoster: () => json<BusRoster>('/bus/agents'),
+
+  /**
+   * A window of bus traffic, oldest first.
+   *
+   * `since` is the cursor: pass the highest id already seen and only newer
+   * frames come back. The bus caps the window at 50. A frame with no id cannot
+   * be proven new, so it is dropped once a cursor is set — which is why the
+   * traffic view reads a full window before it starts polling.
+   */
+  busMessages: (opts?: { limit?: number; since?: number; topic?: string; from?: string }) => {
+    const query = new URLSearchParams();
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    if (opts?.since !== undefined) query.set('since', String(opts.since));
+    if (opts?.topic !== undefined) query.set('topic', opts.topic);
+    if (opts?.from !== undefined) query.set('from', opts.from);
+    const suffix = query.toString();
+    return json<BusWindow>(`/bus/messages${suffix === '' ? '' : `?${suffix}`}`);
+  },
+
+  /**
+   * Retained history, oldest first — frames the live window has already dropped.
+   *
+   * `since` reads forward and `until` reads backward, both on the archive's own
+   * `seq`. History is browsed from the newest end, so `until` is what pages.
+   */
+  busArchive: (opts?: { since?: number; until?: number; limit?: number }) => {
+    const query = new URLSearchParams();
+    if (opts?.since !== undefined) query.set('since', String(opts.since));
+    if (opts?.until !== undefined) query.set('until', String(opts.until));
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    const suffix = query.toString();
+    return json<BusArchiveView>(`/bus/archive${suffix === '' ? '' : `?${suffix}`}`);
+  },
+
+  /**
+   * Stop republishing a bus name. Not an unregister — the bus cannot forget one —
+   * and reversible with `unretireBusAgent`. Local only: the gate publishes no
+   * write beyond posting and registering, so this is never reachable remotely.
+   */
+  retireBusAgent: (name: string, note?: string) =>
+    json<{ ok: boolean; retired: BusRetiredName; roster: BusRetiredName[] }>(
+      `/bus/agents/${encodeURIComponent(name)}/retire`,
+      { method: 'POST', body: JSON.stringify({ note }) },
+    ),
+
+  /** Put a retired name back on the published roster. */
+  unretireBusAgent: (name: string) =>
+    json<{ ok: boolean; name: string; roster: BusRetiredName[] }>(
+      `/bus/agents/${encodeURIComponent(name)}/retire`,
+      { method: 'DELETE' },
+    ),
+
+  // ------------------------------------------------------------------- setup
+
+  /** What is actually configured on this machine, for the setup page. */
+  setup: () => json<SetupView>('/setup'),
+
+  /** Register connecture in Muse's settings file. Idempotent. */
+  installMuseMount: () => json<MuseInstallResult>('/setup/muse', { method: 'POST' }),
+
+  /**
+   * Register the published endpoint as a second MCP server. The token is read
+   * server-side, so it is never sent to the browser.
+   */
+  installMuseRemote: () => json<MuseInstallResult>('/setup/muse-remote', { method: 'POST' }),
+
+  /**
+   * Replace the published token and re-point the remote mount at it.
+   *
+   * The only call that returns a secret, because a person has to paste it into a
+   * hosted agent this machine cannot reach. Shown once, never in GET /setup.
+   */
+  rotateToken: () => json<RotateTokenResult>('/setup/rotate-token', { method: 'POST' }),
+
   // ------------------------------------------------------------- thunderbird
 
   thunderbirdDiscovery: () => json<TbDiscovery>('/thunderbird/discovery'),
@@ -145,11 +287,12 @@ export const api = {
   thunderbirdPlan: (batchSize?: number) =>
     json<TbPlan>(`/thunderbird/plan${batchSize ? `?batchSize=${batchSize}` : ''}`),
 
-  thunderbirdCreateLists: (book?: string) =>
+  thunderbirdCreateLists: (book?: string, allowWhileRunning = false) =>
     json<TbListResult>('/thunderbird/lists', {
       method: 'POST',
       // The server requires an explicit confirmation to write to a profile.
-      body: JSON.stringify({ confirm: true, book }),
+      // `allowWhileRunning` is what makes the "write anyway" button possible.
+      body: JSON.stringify({ confirm: true, book, allowWhileRunning }),
     }),
 
   thunderbirdSend: (payload: {
@@ -166,4 +309,11 @@ export const api = {
 
   thunderbirdVerifySmtp: () =>
     json<{ ok: boolean; message: string }>('/thunderbird/verify-smtp', { method: 'POST' }),
+
+  /** One message, to the account owner only — never to a batch of contacts. */
+  thunderbirdSendTest: (subject?: string, body?: string) =>
+    json<{ ok: boolean; to: string; message: string; messageId?: string; logPath: string }>(
+      '/thunderbird/send-test',
+      { method: 'POST', body: JSON.stringify({ confirm: true, subject, body }) },
+    ),
 };

@@ -19,7 +19,7 @@ export const CONNECTORS: ConnectorDef[] = [
     name: 'Muse',
     category: 'agent',
     description:
-      'Meta Muse Code agent. Driven over the MSP wire protocol (muse serve), which is what makes this an IDE-class client rather than a wrapper.',
+      'Meta Muse Code agent. connecture talks to it directly, so the Muse tab is a real client rather than a wrapper around a command line.',
     discovery: 'binary',
     probes: ['.local/bin/muse', '.config/muse/auth.json'],
     capabilities: ['sessions', 'turns', 'approvals', 'models', 'streaming view', 'subagents', 'goals'],

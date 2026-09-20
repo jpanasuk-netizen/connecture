@@ -11,7 +11,13 @@ protocol traffic.
 
 ```bash
 npm install
+npm run build
+npm start          # GUI and API together on 127.0.0.1:8765
+```
 
+For development, run the two dev servers instead:
+
+```bash
 # terminal 1 — API on 127.0.0.1:8765
 npm run dev:server
 
@@ -19,8 +25,18 @@ npm run dev:server
 npm run dev:client
 ```
 
+Setting it up for real, and giving a hosted agent access? See
+**[docs/INSTALL.md](docs/INSTALL.md)** — it covers connecting Muse, publishing a
+token-gated endpoint with or without a domain, delivery, token rotation, and what
+this does *not* scale to.
+
+Wondering what it would take to host this for other people? See
+**[docs/MULTI-TENANCY.md](docs/MULTI-TENANCY.md)** — a bus per tenant, the
+assumptions that block it, and what it would cost to run (short version: compute
+is cents per tenant; the cost is being a service).
+
 Open <http://localhost:5173>. Tabs are hash-routed, so they are deep-linkable and survive a
-refresh: `#connectors`, `#muse`, `#thunderbird`.
+refresh: `#connectors`, `#setup`, `#muse`, `#bus`, `#thunderbird`.
 
 **Use `localhost`, not `127.0.0.1`, from a Windows browser.** On this WSL2 setup the name
 `localhost` is forwarded into the distro but the literal `127.0.0.1` is not, so
@@ -121,6 +137,27 @@ Relevant routes:
 | `GET /api/msp/state/:id`, `POST /api/msp/state/:id/refresh` | The folded view, and the re-anchor path after a `view/gap` |
 | `GET /api/msp/usage`, `GET /api/msp/schema`, `GET /api/msp/pending` | Subscription window, bundle drift, all parked prompts |
 | `GET /api/msp/events` | SSE: raw frames, host lifecycle, and coalesced folded views |
+
+### Who may call it, and who did
+
+A published surface is only access control if the credentials are per caller. Named tokens are
+minted and revoked in the **Setup** tab (step 4, under the published surface) — the same
+`POST /api/tokens` the docs describe, now reachable without a terminal. Each token carries
+scopes (`bus:read`, `bus:write`, `mcp`, `inbox`), optionally binds to one agent for inbox access,
+and can be revoked on its own.
+
+Two properties are the whole point, and the UI says both rather than assuming them:
+
+- **The secret is shown once.** It is stored hashed, so no call reveals it again — revoke and
+  re-mint instead. The copy button is there because a token you failed to copy is a token you
+  have to invalidate.
+- **Revoking keeps the record.** The name survives, which is what lets old audit lines still
+  resolve to something readable. The recent-call list is written by the gate, since the gate is
+  what actually sees the traffic.
+
+The legacy `mcp-token` is listed alongside, with no revoke button: it is a file the token API
+does not own, so the honest options are to rotate it (`POST /api/setup/rotate-token`) or delete
+it. Offering a button that silently did nothing would be worse than showing why it cannot.
 
 ### Verifying it
 
@@ -311,6 +348,76 @@ bundle claims a `bus_keys.json`; no such file exists anywhere on this machine �
 the bundle itself, which is what the importer reads. The `/v1/info` field is `agent`, not
 `name`, and it lists registration *events* rather than a roster, so the probe deduplicates
 before reporting.
+
+Those endpoints are exposed as **tools**, not only as a health check, so a mount can
+genuinely reach the other agents:
+
+| Tool | Does |
+|---|---|
+| `connecture_bus_agents` | Who is registered, with a `live`/`idle`/`stale` read per name |
+| `connecture_bus_read` | Recent messages, oldest first |
+| `connecture_bus_send` | Post a message; `to: "*"` broadcasts |
+| `connecture_bus_register` | Announce an agent on the roster |
+
+Without those four, the connector could truthfully report that the bus was up while giving
+the agent no way to say anything on it — the crew was visible and unreachable. They read the
+same stored credentials the connector's probe uses, so one setup serves both, and a failure
+names the fix rather than the symptom: "no bus listening at …" for a refused connection,
+"the bus rejected the stored key" for a 401.
+
+The roster is kept clean rather than dumped. The bus records every registration and can never
+forget one — `DELETE` answers `501` — so a name someone tried and abandoned is permanent, and a
+flat list misreads as "these are all live agents". Each name is therefore marked from the `ts`
+the bus stamps on every frame: `live` (seen in the last 10 minutes), `idle` (within 6 hours),
+or `stale` (older). When a name is genuinely gone, retire it:
+
+```bash
+curl -X POST   http://127.0.0.1:8765/api/bus/agents/leo/retire   # stop republishing it
+curl -X DELETE http://127.0.0.1:8765/api/bus/agents/leo/retire   # put it back
+```
+
+Retirements persist in `~/.connecture/roster.json` — durable and reversible, which the
+`CONNECTURE_ROSTER_HIDE` variable was not. A retired name is still *reported*, under `retired`
+with its reason, so the roster never pretends the bus holds fewer agents than it does. Nothing
+is deleted at the bus, because nothing can be: this is a local control over what connecture
+republishes, and the gate publishes no write beyond posting and registering, so a hosted agent
+cannot reach it.
+
+The **Bus** tab (`#bus`) is where a person watches it, in two modes. **Live** is the bus's
+window, newest first, polled on the documented cursor because the bus has no push, with
+`from`/`topic` filters, payload expansion, and a pause so reading a busy bus is not a race
+against the next tick. Its filter runs in the browser rather than in the query on purpose —
+the cursor has to advance past *every* frame, not just the ones a filter matches, or a narrow
+filter would stall the cursor and the view would quietly stop updating. **History** is the
+archive instead: frames that scrolled past before you opened the tab, so opening it late is no
+longer the same as seeing nothing. History is not polled, and it pages backwards with `until`.
+Both render frames through one `MessageRow`, so a frame cannot look like two different things
+depending on which view you are in.
+
+### Durable history, and what it does not promise
+
+The bus keeps a rolling window of about 50 frames, has no delete, and offers no backfill, so a
+frame nobody read in time is gone. Delivery retains what was *addressed to a subscriber*; what
+that misses is everything else. `~/.connecture/bus-log.jsonl` is the rest of it, written by a
+capture loop that re-reads the window on a timer and stores what it has not already seen.
+
+Two caveats are in the code as well as here, because both are real:
+
+- **Best-effort.** A frame only exists inside the window, so capture can only ever see what the
+  window still holds. With the window at 50 and a 5s tick, up to 10 frames a second are kept with
+  nothing lost; a faster sustained burst is simply missed. `CONNECTURE_ARCHIVE=off` stops the loop.
+- **Not a feed.** Nothing in it is re-delivered, and new subscribers still start at the present —
+  an agent *acts* on what it reads, and replaying an old instruction is how the same task gets
+  done twice. This is for answering "what happened", never for replaying it.
+
+Read it with `GET /api/bus/archive?since=<seq>`, local only (the gate answers `404`, so a
+`bus:read` token does not silently gain retained history). `since` is the archive's own counter,
+not the bus's `id`: the bus numbers frames with what appears to be an in-memory counter that
+restarts with it, and a cursor built on those would go dead after every restart. The archive
+detects that restart — the frames it holds stop matching what the window returns — keeps
+counting, and reports how many restarts it has seen. It answers without touching the bus, so
+history stays readable when the bus is down — and the Bus tab's **History** mode is that same
+read, in the GUI.
 
 ### What still needs your action
 

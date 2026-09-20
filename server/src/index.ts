@@ -1,11 +1,21 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import { connectorsRouter } from './routes/connectors.js';
 import { mspRouter } from './routes/msp.js';
 import { mcpRouter } from './routes/mcp.js';
 import { thunderbirdRouter } from './routes/thunderbird.js';
+import { setupRouter } from './routes/setup.js';
+import { busRouter } from './routes/bus.js';
+import { inboxRouter } from './routes/inbox.js';
+import { tokensRouter } from './routes/tokens.js';
+import { delivery } from './services/delivery.js';
+import { DEFAULT_INTERVAL_MS as DEFAULT_ARCHIVE_MS, archive } from './services/bus-archive.js';
 import { store } from './store.js';
 import { CONNECTORS } from './registry.js';
+import { customStore } from './custom.js';
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 8765);
@@ -19,11 +29,34 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api/connectors', connectorsRouter);
 app.use('/api/msp', mspRouter);
-// MCP over streamable HTTP. Hosts mount this by name, and Muse takes it from
-// `config.mcpServers` on session/start (not from settings.json, which ignores
-// entries outside its own strict shape).
+// MCP over streamable HTTP. Hosts mount this by name. Sessions we start get it
+// from `config.mcpServers` on session/start; a Muse the user launched themselves
+// has to have it in its own settings file instead — see routes/setup.ts.
 app.use('/api/mcp', mcpRouter);
 app.use('/api/thunderbird', thunderbirdRouter);
+app.use('/api/setup', setupRouter);
+// Read-only bus view, for agents that can fetch a URL but cannot mount MCP.
+app.use('/api/bus', busRouter);
+// Delivery: subscriptions, retained mail, and manual ticks. Local only — the
+// gate publishes neither this nor anything else that shows one agent's inbox.
+app.use('/api/inbox', inboxRouter);
+// Token management and audit. Local only, for the reason in routes/tokens.ts.
+app.use('/api/tokens', tokensRouter);
+
+// Serve the built GUI from this process when it exists, so a deployment is one
+// command and one port instead of two dev servers. Absent in development, where
+// Vite serves the client and proxies /api here — hence the existence check
+// rather than an unconditional mount.
+const clientDist = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'client', 'dist');
+if (existsSync(join(clientDist, 'index.html'))) {
+  app.use(express.static(clientDist));
+  // Anything not under /api is the app. Registered after the routers, so it can
+  // only ever catch what they did not — a fallback that cannot shadow the API.
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+    res.sendFile(join(clientDist, 'index.html'));
+  });
+}
 
 // Express 5 forwards async rejections here automatically.
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -32,13 +65,41 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(500).json({ error: message });
 });
 
-// Keep state.json in step with the registry.
-const pruned = store.prune(CONNECTORS.map((c) => c.id));
+// Keep state.json in step with the registry. Connectors added at runtime count
+// as known: pruning against the builtin registry alone would delete every added
+// connector's credentials on each boot.
+const knownIds = [...CONNECTORS.map((c) => c.id), ...customStore.ids()];
+const pruned = store.prune(knownIds);
 if (pruned.length > 0) {
   console.log(`pruned stale connector state: ${pruned.join(', ')}`);
 }
 
+// The bus has no push, so something has to look for new messages. With nobody
+// subscribed a tick returns before reading the bus, so this is free when unused.
+// Set CONNECTURE_DELIVERY_MS=0 to turn it off entirely.
+const DELIVERY_MS = Number(process.env.CONNECTURE_DELIVERY_MS ?? 5_000);
+delivery.start(Number.isFinite(DELIVERY_MS) ? DELIVERY_MS : 5_000);
+
+// Durable history. Unlike delivery this does not return early when nothing is
+// subscribed: the bus's window is the only place a frame ever exists, so
+// capturing only while someone happens to be watching would not be history. This
+// is therefore the one place connecture reads the bus while idle.
+const ARCHIVE_SETTING = (process.env.CONNECTURE_ARCHIVE ?? '').toLowerCase();
+const ARCHIVE_MS = Number(process.env.CONNECTURE_ARCHIVE_MS ?? DEFAULT_ARCHIVE_MS);
+const ARCHIVE_ON = !['off', '0', 'false'].includes(ARCHIVE_SETTING);
+if (ARCHIVE_ON) archive.start(Number.isFinite(ARCHIVE_MS) ? ARCHIVE_MS : DEFAULT_ARCHIVE_MS);
+
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`connecture server on http://127.0.0.1:${PORT}`);
   console.log(`state: ${store.location}`);
+  console.log(
+    DELIVERY_MS > 0
+      ? `delivery: polling every ${DELIVERY_MS}ms (${delivery.list().length} subscribed)`
+      : 'delivery: polling disabled',
+  );
+  console.log(
+    ARCHIVE_ON
+      ? `archive: capturing every ${ARCHIVE_MS}ms (${archive.status().kept} frame(s) kept)`
+      : 'archive: capture disabled',
+  );
 });

@@ -30,6 +30,7 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
   const [writingLists, setWritingLists] = useState(false);
   const [smtpCheck, setSmtpCheck] = useState<{ ok: boolean; message: string } | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [testing, setTesting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -119,20 +120,47 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
   };
 
   const createLists = async () => {
+    // Thunderbird being open is a risk, not a prohibition: it keeps address
+    // books in memory and can flush over these rows. Passing this through is
+    // what turns the button into an explicit "write anyway".
+    const writeAnyway = running;
     setWritingLists(true);
     setError(null);
     setNotice(null);
     try {
-      const res = await api.thunderbirdCreateLists(localBook?.file);
+      const res = await api.thunderbirdCreateLists(localBook?.file, writeAnyway);
       setListResult(res);
       setNotice(
-        `Created ${res.listsCreated.length} list(s) in ${res.book} (${res.cardsCreated} cards added, ${res.cardsReused} reused). Backup: ${res.backupPath}`,
+        [
+          `Created ${res.listsCreated.length} list(s) in ${res.book} (${res.cardsCreated} cards added, ${res.cardsReused} reused). Backup: ${res.backupPath}`,
+          ...(res.warnings ?? []),
+        ].join('\n'),
       );
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setWritingLists(false);
+    }
+  };
+
+  /** One message to the owner, so sending can be proven without mailing contacts. */
+  const sendTest = async () => {
+    setTesting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.thunderbirdSendTest();
+      setSmtpCheck({ ok: res.ok, message: res.message });
+      if (res.ok) {
+        setNotice(`${res.message}. Check the inbox for ${res.to} — no contacts were included.`);
+      } else {
+        setError(res.message);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -167,7 +195,7 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
             }`}
           >
             <span className={`h-1.5 w-1.5 rounded-full ${running ? 'bg-amber-400' : 'bg-emerald-400'}`} />
-            {running ? 'Thunderbird open — list writes blocked' : 'Thunderbird closed'}
+            {running ? 'Thunderbird open — writes may be overwritten' : 'Thunderbird closed'}
           </span>
           <button
             type="button"
@@ -218,6 +246,15 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
             >
               {verifying ? 'Checking…' : 'Verify SMTP'}
             </button>
+            <button
+              type="button"
+              onClick={sendTest}
+              disabled={testing || !sending_?.configured}
+              className="rounded-md border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800 disabled:opacity-40"
+              title="Sends one message to your own address. No contacts are included."
+            >
+              {testing ? 'Sending…' : 'Email me a test'}
+            </button>
             {smtpCheck && (
               <span className={`text-[11px] ${smtpCheck.ok ? 'text-emerald-400' : 'text-amber-400'}`}>
                 {smtpCheck.ok ? 'ok' : 'failed'}
@@ -229,7 +266,39 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
           )}
           {sending_ && !sending_.configured && (
             <p className="mt-2 text-[11px] text-zinc-500">
-              A Gmail <strong>app password</strong> is required to send. Add it under Gmail settings.
+              {sending_.missing.length > 0
+                ? `Still needed: ${sending_.missing.join(', ')} — add it under Gmail settings.`
+                : 'Add the missing setting under Gmail settings.'}
+              {sending_.missing.some((m) => m.includes('app')) && (
+                <>
+                  {' '}
+                  Google app passwords are 16 letters from{' '}
+                  <a
+                    href="https://myaccount.google.com/apppasswords"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-violet-300 underline"
+                  >
+                    myaccount.google.com/apppasswords
+                  </a>{' '}
+                  (2-step verification required) — not your account password.
+                </>
+              )}
+            </p>
+          )}
+          {sending_?.configured && sending_.appPasswordLooksRight === false && (
+            <p className="mt-2 text-[11px] break-words text-amber-300">
+              That password is not shaped like a Google app password (16 letters), so Gmail will
+              reject the login. Create one at{' '}
+              <a
+                href="https://myaccount.google.com/apppasswords"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                myaccount.google.com/apppasswords
+              </a>
+              .
             </p>
           )}
         </div>
@@ -329,14 +398,20 @@ export function ThunderbirdPanel({ onConfigure }: Props) {
           <button
             type="button"
             onClick={createLists}
-            disabled={writingLists || running || !localBook}
-            className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-40"
+            disabled={writingLists || !localBook}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40 ${
+              running ? 'bg-amber-600 hover:bg-amber-500' : 'bg-violet-600 hover:bg-violet-500'
+            }`}
           >
-            {writingLists ? 'Writing…' : `Create mailing lists in ${localBook?.file ?? 'local book'}`}
+            {writingLists
+              ? 'Writing…'
+              : running
+                ? `Write anyway into ${localBook?.file ?? 'local book'}`
+                : `Create mailing lists in ${localBook?.file ?? 'local book'}`}
           </button>
-          <span className="text-[11px] text-zinc-500">
+          <span className={`text-[11px] ${running ? 'text-amber-300' : 'text-zinc-500'}`}>
             {running
-              ? 'Close Thunderbird first — it holds the profile open.'
+              ? 'Thunderbird is open. It can flush its own copy of the book over these rows — restart it before relying on the lists, and re-check them afterwards. A backup is still taken first.'
               : !localBook
                 ? 'No local (non-synced) book to write into.'
                 : 'A timestamped backup is taken before anything is written.'}

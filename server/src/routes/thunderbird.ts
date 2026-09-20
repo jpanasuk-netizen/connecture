@@ -7,7 +7,15 @@ import {
   writeMailingLists,
   type ThunderbirdDiscovery,
 } from '../services/thunderbird.js';
-import { confirmationPhrase, recipientsSentToday, sendBatch, verifySmtp } from '../services/mailer.js';
+import {
+  confirmationPhrase,
+  looksLikeAppPassword,
+  missingMailSettings,
+  recipientsSentToday,
+  sendBatch,
+  sendTestEmail,
+  verifySmtp,
+} from '../services/mailer.js';
 
 export const thunderbirdRouter: Router = Router();
 
@@ -49,8 +57,12 @@ thunderbirdRouter.get('/discovery', async (req, res) => {
         warnings: plan.warnings,
       },
       sending: {
-        configured: Boolean(cfg.user && cfg.appPassword),
+        configured: missingMailSettings(cfg).length === 0,
         user: cfg.user || null,
+        // Named individually: "an app password is required" is wrong when the
+        // password is set and the address is what is actually missing.
+        missing: missingMailSettings(cfg),
+        appPasswordLooksRight: cfg.appPassword ? looksLikeAppPassword(cfg.appPassword) : null,
         batchSize: cfg.batchSize,
         dailyCap: cfg.dailyCap,
         usedLast24h: recipientsSentToday(),
@@ -83,8 +95,32 @@ thunderbirdRouter.post('/verify-smtp', async (_req, res) => {
 });
 
 /**
+ * Send a single message to the account owner.
+ *
+ * The only honest way to answer "does sending work?" without putting real
+ * contacts on the wire, so it is deliberately separate from `/send`, which only
+ * ever mails a planned batch.
+ */
+thunderbirdRouter.post('/send-test', async (req, res) => {
+  const body = (req.body ?? {}) as { subject?: string; body?: string; confirm?: boolean };
+  if (body.confirm !== true) {
+    res.status(400).json({ error: 'set confirm: true to send a test message to yourself' });
+    return;
+  }
+  res.json(
+    await sendTestEmail(config(), {
+      ...(body.subject ? { subject: body.subject } : {}),
+      ...(body.body ? { body: body.body } : {}),
+    }),
+  );
+});
+
+/**
  * Create real Thunderbird mailing lists from the planned batches.
- * Requires Thunderbird to be closed; refuses on synced books.
+ *
+ * Refuses on synced books, and refuses while Thunderbird is open unless the
+ * caller sets `allowWhileRunning` — the write is then attempted, the backup
+ * still taken, and the response says to restart Thunderbird before trusting it.
  */
 thunderbirdRouter.post('/lists', async (req, res) => {
   try {
@@ -92,6 +128,7 @@ thunderbirdRouter.post('/lists', async (req, res) => {
       profilePath?: string;
       book?: string;
       confirm?: boolean;
+      allowWhileRunning?: boolean;
     };
     if (body.confirm !== true) {
       res.status(400).json({ error: 'set confirm: true to create lists' });
@@ -121,6 +158,7 @@ thunderbirdRouter.post('/lists', async (req, res) => {
 
     const result = await writeMailingLists(target.path, groups, {
       book: body.book,
+      allowWhileRunning: body.allowWhileRunning === true,
     });
     res.json({ ok: true, profile: target.name, ...result });
   } catch (err) {
@@ -152,6 +190,19 @@ thunderbirdRouter.post('/send', async (req, res) => {
     const discovery = await discoverThunderbird();
     const { contacts } = await collectContacts(discovery);
     const cfg = config();
+
+    // Refuse before doing any work: a real send with no sending address would
+    // be handed a confirmation phrase ending in "TO " with nothing after it.
+    if (!dryRun) {
+      const missing = missingMailSettings(cfg);
+      if (missing.length > 0) {
+        res.status(400).json({
+          error: `cannot send yet — set these on the Thunderbird connector: ${missing.join(', ')}`,
+          missing,
+        });
+        return;
+      }
+    }
     const plan = planBatches(contacts, { batchSize: cfg.batchSize });
 
     const batch = plan.batches.find((b) => b.index === Number(body.batchIndex ?? 1));
@@ -175,7 +226,11 @@ thunderbirdRouter.post('/send', async (req, res) => {
       result,
       ...(result.dryRun
         ? {
-            hint: `to actually send, post again with dryRun:false and confirm:"${confirmationPhrase(batch.count, cfg.user || '{user}')}"`,
+            // Only quote a phrase when there is an address to build it from;
+            // otherwise point at the setting that is actually missing.
+            hint: cfg.user
+              ? `to actually send, post again with dryRun:false and confirm:"${confirmationPhrase(batch.count, cfg.user)}"`
+              : 'dry run only — set GMAIL_USER (the sending address) on the Thunderbird connector before a real send',
           }
         : {}),
     });

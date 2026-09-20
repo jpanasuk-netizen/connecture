@@ -8,7 +8,14 @@ import {
   type JsonRpcResponse,
   type McpServerInfo,
 } from './protocol.js';
-import { TOOLS, callTool, isKnownTool } from './tools.js';
+import {
+  isToolAllowed,
+  publicInstructions,
+  restrictTools,
+  scopeRefusal,
+  type ToolScope,
+} from './scope.js';
+import { callTool, isKnownTool, listTools } from './tools.js';
 
 const SERVER_INFO: McpServerInfo = {
   name: 'connecture',
@@ -24,10 +31,28 @@ const SERVER_INFO: McpServerInfo = {
  * responsible for framing: newline-delimited JSON over stdio, or one HTTP
  * request per frame.
  */
+export interface HandleOptions {
+  /**
+   * False when this request came from a connecture proxy, which stops the
+   * tool list from re-exporting other MCP servers and looping.
+   */
+  allowProxy?: boolean;
+  /**
+   * 'public' restricts the surface to what a published endpoint may call.
+   * Absent means 'full', which only a loopback caller can ask for.
+   */
+  scope?: ToolScope;
+  /**
+   * The presenting token's scopes, which decide whether the published surface
+   * includes writes. Null means unknown, which reads as read-only.
+   */
+  scopes?: string[] | null;
+}
+
 export function createMcpServer() {
   let initialized = false;
 
-  async function handle(msg: unknown): Promise<JsonRpcResponse | null> {
+  async function handle(msg: unknown, opts: HandleOptions = {}): Promise<JsonRpcResponse | null> {
     if (!msg || typeof msg !== 'object') {
       return fail(null, MCP_ERROR.invalidRequest, 'not a JSON-RPC object');
     }
@@ -46,12 +71,18 @@ export function createMcpServer() {
       case 'initialize': {
         initialized = true;
         const params = (req.params ?? {}) as Record<string, unknown>;
+        const scope = opts.scope ?? 'full';
+        const scopes = opts.scopes ?? null;
         return ok(id as number | string, {
           protocolVersion: negotiateVersion(params.protocolVersion),
+          // The list is derived from the live connector set, so it can change
+          // between sessions; hosts re-list rather than rely on a push.
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
           instructions:
-            'Connecture exposes the configured connector hub. Use connecture_list_connectors first to discover what is available.',
+            scope === 'public'
+              ? publicInstructions(scopes)
+              : 'Connecture exposes the configured connector hub. Use connecture_list_connectors first to discover what is available.',
         });
       }
 
@@ -62,8 +93,16 @@ export function createMcpServer() {
       case 'ping':
         return ok(id as number | string, {});
 
-      case 'tools/list':
-        return ok(id as number | string, { tools: TOOLS });
+      case 'tools/list': {
+        // Built from the live connector set: an operation per OpenAPI endpoint
+        // and a proxied entry per tool on every mounted MCP server. The scope
+        // filter runs last, so a published caller never even sees the names of
+        // tools it cannot call.
+        const { tools } = await listTools(opts);
+        return ok(id as number | string, {
+          tools: restrictTools(tools, opts.scope ?? 'full', opts.scopes ?? null),
+        });
+      }
 
       case 'tools/call': {
         if (!initialized) {
@@ -72,14 +111,20 @@ export function createMcpServer() {
         const params = (req.params ?? {}) as Record<string, unknown>;
         const name = typeof params.name === 'string' ? params.name : '';
         if (!name) return fail(id, MCP_ERROR.invalidParams, 'tools/call requires a name');
-        if (!isKnownTool(name)) {
+        // Scope is checked before existence, so a published caller gets told the
+        // tool exists but is not available here, rather than "unknown tool" —
+        // which reads like a typo and invites guessing.
+        if (!isToolAllowed(name, opts.scope ?? 'full', opts.scopes ?? null)) {
+          return fail(id, MCP_ERROR.invalidParams, scopeRefusal(name, opts.scopes ?? null));
+        }
+        if (!(await isKnownTool(name, opts))) {
           return fail(id, MCP_ERROR.invalidParams, `unknown tool: ${name}`);
         }
         const args =
           params.arguments && typeof params.arguments === 'object'
             ? (params.arguments as Record<string, unknown>)
             : {};
-        const result = await callTool(name, args);
+        const result = await callTool(name, args, opts);
         return ok(id as number | string, result);
       }
 

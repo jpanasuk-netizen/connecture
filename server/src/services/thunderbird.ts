@@ -487,31 +487,51 @@ export interface ListWriteResult {
   listsCreated: { name: string; members: number }[];
   cardsCreated: number;
   cardsReused: number;
+  /** Things the caller should know about this particular write. */
+  warnings: string[];
 }
 
 function backupsRoot(): string {
-  return process.env.CONNECTURE_TB_BACKUPS ?? join(homedir(), '.connecture', 'thunderbird-backups');
+  // Same base directory as everything else, so CONNECTURE_HOME relocates the
+  // backups too rather than leaving them behind in the default location.
+  const base = process.env.CONNECTURE_HOME ?? join(homedir(), '.connecture');
+  return process.env.CONNECTURE_TB_BACKUPS ?? join(base, 'thunderbird-backups');
 }
 
 /**
  * Create mailing lists (and the contact cards they need) in a local book.
  *
  * Safety properties, all deliberate:
- *  - refuses if Thunderbird has the profile open (`parent.lock`)
+ *  - refuses if Thunderbird has the profile open, unless the caller explicitly
+ *    accepts the risk with `allowWhileRunning`
  *  - refuses to write to a CardDAV-synced book
  *  - takes a full timestamped backup of the book and its sidecars first
  *  - performs every insert inside one transaction, so a failure rolls back
+ *
+ * `allowWhileRunning` exists because the alternative was "close your mail
+ * client first", and a user who wants the lists now should be able to get them.
+ * The risk is real and specific: Thunderbird keeps address books in memory and
+ * writes them back, so rows added underneath it can disappear when it next
+ * flushes that book. The backup is what makes the attempt recoverable, and the
+ * caller is told to restart Thunderbird before trusting the result.
  */
 export async function writeMailingLists(
   profilePath: string,
   groups: { name: string; nickName?: string; description?: string; recipients: TbContact[] }[],
-  opts: { book?: string } = {},
+  opts: { book?: string; allowWhileRunning?: boolean } = {},
 ): Promise<ListWriteResult> {
   const book = opts.book ?? WRITE_TARGET_BOOK;
+  const warnings: string[] = [];
 
   if (isProfileRunning(profilePath)) {
-    throw new Error(
-      'Thunderbird is running (parent.lock present). Close it fully, then retry — writing to an open profile can be overwritten or corrupted.',
+    if (!opts.allowWhileRunning) {
+      throw new Error(
+        'Thunderbird is running (parent.lock present). Close it fully, then retry — or pass allowWhileRunning to write anyway.',
+      );
+    }
+    warnings.push(
+      'Thunderbird was open during this write. It holds address books in memory and can flush over' +
+        ' these rows, so restart Thunderbird before relying on the lists — and re-check them afterwards.',
     );
   }
 
@@ -601,5 +621,9 @@ export async function writeMailingLists(
     db.close();
   }
 
-  return { book, backupPath, listsCreated: created, cardsCreated, cardsReused };
+  warnings.push(
+    `Restart Thunderbird to see ${created.length} new list${created.length === 1 ? '' : 's'} in ${book}.`,
+  );
+
+  return { book, backupPath, listsCreated: created, cardsCreated, cardsReused, warnings };
 }

@@ -18,10 +18,16 @@ export function stdioEntrypoint(): string {
 /**
  * The real-shaped `SessionMcpServerConfig` for connecture itself.
  *
- * This is the sanctioned mount path (MSP ADR 32760 D1): `mcpServers` is a
- * config member of `session/start` and `session/resume`. It is deliberately
- * NOT written into Muse's `settings.json` — that surface has a strict shape
- * validator and silently ignores entries it does not recognize.
+ * This is the sanctioned mount path for sessions *we* start (MSP ADR 32760 D1):
+ * `mcpServers` is a config member of `session/start` and `session/resume`.
+ *
+ * It only reaches sessions launched through `/api/msp/sessions`. A Muse the
+ * user started themselves never sees it, and so gets no connecture tools —
+ * that mount has to live in `$XDG_CONFIG_HOME/muse/settings.json` under the
+ * `mcpServers` key, which Muse's own docs name as the place to add servers.
+ * An earlier version of this comment claimed that file silently ignores
+ * unknown entries; it does not, and believing so is why the bus tools were
+ * unreachable from the user's own Muse.
  *
  * `mode: 'optional'` is the right posture for a local convenience connector:
  * if connecture is not running, sessions still start.

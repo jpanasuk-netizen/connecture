@@ -11,6 +11,7 @@ import {
   stdioEntrypoint,
   stdioEntrypointReady,
 } from '../mcp/self-config.js';
+import { enabledSessionMcpServers } from '../services/mcp-connector.js';
 import type {
   ApprovalDecideResult,
   ApprovalMode,
@@ -336,6 +337,12 @@ mspRouter.post('/sessions', async (req, res) => {
       modelId?: string;
       mcpServers?: Record<string, SessionMcpServerConfig>;
       mountConnecture?: boolean;
+      /**
+       * Mount enabled MCP connectors natively as well as through connecture.
+       * Off by default: their tools already arrive via the connecture mount,
+       * and a native mount hands that session the stored token.
+       */
+      mountAddedMcp?: boolean;
     };
 
     const transport = body.transport === 'stdio' ? 'stdio' : 'streamableHttp';
@@ -351,10 +358,13 @@ mspRouter.post('/sessions', async (req, res) => {
     }
 
     // Caller-supplied servers win; connecture is mounted unless opted out.
+    const enabledAdded = enabledSessionMcpServers();
+    const added = body.mountAddedMcp ? enabledAdded : {};
     const mcpServers: Record<string, SessionMcpServerConfig> = {
       ...(body.mountConnecture === false
         ? {}
         : { [CONNECTURE_MCP_NAME]: connectureMcpServer({ port: PORT, transport }) }),
+      ...added,
       ...(body.mcpServers ?? {}),
     };
 
@@ -369,7 +379,14 @@ mspRouter.post('/sessions', async (req, res) => {
       mspState.seedSession(result.session);
       mspState.seed(result.session.sessionId, null, result.viewCursor);
     }
-    res.json({ ok: true, mounted: Object.keys(mcpServers), session: result?.session ?? result });
+    res.json({
+      ok: true,
+      mounted: Object.keys(mcpServers),
+      // Their tools are reachable through the connecture mount whether or not
+      // they were mounted natively, so say so rather than imply otherwise.
+      proxiedThroughConnecture: Object.keys(enabledAdded),
+      session: result?.session ?? result,
+    });
   } catch (err) {
     res.status(502).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
   }

@@ -26,10 +26,21 @@ interface Props {
   busyId: string | null;
   onToggle: (id: string, enabled: boolean) => void;
   onConfigure: (connector: ConnectorView) => void;
+  /** Edit the definition of something the user added, rather than its secrets. */
+  onEdit: (connector: ConnectorView) => void;
+  onAdd: () => void;
   onTest: (id: string) => void;
 }
 
-export function ConnectorGrid({ connectors, busyId, onToggle, onConfigure, onTest }: Props) {
+export function ConnectorGrid({
+  connectors,
+  busyId,
+  onToggle,
+  onConfigure,
+  onEdit,
+  onAdd,
+  onTest,
+}: Props) {
   const grouped = CATEGORY_ORDER.map((category) => ({
     category,
     items: connectors.filter((c) => c.category === category),
@@ -39,11 +50,20 @@ export function ConnectorGrid({ connectors, busyId, onToggle, onConfigure, onTes
 
   return (
     <div className="space-y-8">
-      <div className="flex items-baseline justify-between">
-        <h2 className="text-lg font-semibold tracking-tight">Connections</h2>
-        <span className="text-sm text-zinc-400">
-          {selected} of {connectors.length} selected
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-lg font-semibold tracking-tight">Connections</h2>
+          <span className="text-sm text-zinc-400">
+            {selected} of {connectors.length} selected
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={onAdd}
+          className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500"
+        >
+          Add a connection
+        </button>
       </div>
 
       {grouped.map(({ category, items }) => (
@@ -67,7 +87,11 @@ export function ConnectorGrid({ connectors, busyId, onToggle, onConfigure, onTes
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <h4 className="truncate font-medium">{c.name}</h4>
-                        {c.implemented ? (
+                        {c.kind !== 'builtin' ? (
+                          <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300">
+                            {c.kind === 'api' ? 'your API' : 'your MCP'}
+                          </span>
+                        ) : c.implemented ? (
                           <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] font-medium text-violet-300">
                             live
                           </span>
@@ -102,6 +126,17 @@ export function ConnectorGrid({ connectors, busyId, onToggle, onConfigure, onTes
                     </p>
                   )}
 
+                  {c.inventory && (
+                    <p className="text-[11px] text-zinc-500">
+                      {c.inventory.tools
+                        ? `${c.inventory.tools.length} tool${c.inventory.tools.length === 1 ? '' : 's'}`
+                        : c.inventory.operations
+                          ? `${c.inventory.operations.length} request${c.inventory.operations.length === 1 ? '' : 's'}`
+                          : null}
+                      {c.inventory.specTitle ? ` · ${c.inventory.specTitle}` : ''}
+                    </p>
+                  )}
+
                   {c.capabilities.length > 0 && c.capabilities[0] !== 'unknown' && (
                     <div className="flex flex-wrap gap-1">
                       {c.capabilities.slice(0, 4).map((cap) => (
@@ -118,14 +153,16 @@ export function ConnectorGrid({ connectors, busyId, onToggle, onConfigure, onTes
                   <footer className="mt-auto flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => onConfigure(c)}
+                      onClick={() => (c.kind === 'builtin' ? onConfigure(c) : onEdit(c))}
                       className="rounded-md bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 hover:bg-zinc-700"
                     >
-                      {c.auth.kind === 'oauth'
-                        ? 'Sign in'
-                        : c.auth.kind === 'apiKey' || c.auth.kind === 'localPath'
-                          ? 'Configure'
-                          : 'Details'}
+                      {c.kind !== 'builtin'
+                        ? 'Edit'
+                        : c.auth.kind === 'oauth'
+                          ? 'Sign in'
+                          : c.auth.kind === 'apiKey' || c.auth.kind === 'localPath'
+                            ? 'Configure'
+                            : 'Details'}
                     </button>
                     <button
                       type="button"

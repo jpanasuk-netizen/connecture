@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createMcpServer } from '../mcp/server.js';
+import { scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
+import { PROXY_HEADER } from '../services/mcp-connector.js';
 
 export const mcpRouter: Router = Router();
 
@@ -36,10 +38,25 @@ mcpRouter.post('/', async (req, res) => {
   const sessionId = incoming ?? randomUUID();
   res.setHeader(SESSION_HEADER, sessionId);
 
+  // A request carrying this header came from connecture proxying for another
+  // host. Re-exporting other MCP servers here would let a connector pointed
+  // back at us recurse until the process runs out of memory, so it stops here.
+  const fromProxy = req.header(PROXY_HEADER) === '1';
+  if (fromProxy) console.log('[mcp] proxied request: not re-exporting other MCP servers');
+
+  // The gate marks everything it forwards as published, which narrows the tool
+  // surface. A direct loopback caller sends no such header and keeps the full
+  // set — see mcp/scope.ts for why that direction is the safe one.
+  const scope = scopeFromHeaders((name) => req.header(name));
+  // The token's own privileges ride along, so the published surface matches the
+  // credential that presented itself: a read-only token cannot even see the
+  // write tools, while a bus:write token gets them.
+  const scopes = scopesFromHeaders((name) => req.header(name));
+
   const responses: unknown[] = [];
   for (const frame of frames) {
     try {
-      const response = await server.handle(frame);
+      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes });
       if (response) responses.push(response);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
