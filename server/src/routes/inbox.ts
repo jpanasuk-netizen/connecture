@@ -31,7 +31,7 @@ inboxRouter.get('/', (_req, res) => {
  * starts at the present, because an agent acts on what it reads and replaying
  * an old instruction is how a task gets done twice.
  */
-inboxRouter.post('/subscribe', (req, res) => {
+inboxRouter.post('/subscribe', async (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const agent = typeof body.agent === 'string' ? body.agent : '';
   if (agent.trim() === '') {
@@ -65,6 +65,10 @@ inboxRouter.post('/subscribe', (req, res) => {
       ...(body.broadcasts !== undefined ? { broadcasts: body.broadcasts !== false } : {}),
       history,
     });
+    // Establish the starting point before answering, so anything posted after
+    // this response is filed. Without it the first tick primed at the newest id
+    // and dropped whatever arrived in between — up to a full tick interval.
+    await delivery.primeFromBus(subscription.agent);
     res.json({ subscription, cursor: delivery.pending().find((a) => a.agent === subscription.agent)?.cursor ?? null });
   } catch (err) {
     fail(res, 400, err instanceof Error ? err.message : String(err));

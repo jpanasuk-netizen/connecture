@@ -255,6 +255,7 @@ describe('Delivery', () => {
       runFailures: 0,
       now: 1_000_000,
       readCalls: 0,
+      readFailures: 0,
     };
     let window: never[] = [];
     const d = new Delivery({
@@ -262,6 +263,10 @@ describe('Delivery', () => {
       deps: {
         read: async () => {
           calls.readCalls += 1;
+          if (calls.readFailures > 0) {
+            calls.readFailures -= 1;
+            throw new Error('bus down');
+          }
           return window;
         },
         post: async (url, body) => {
@@ -281,7 +286,16 @@ describe('Delivery', () => {
         now: () => calls.now,
       },
     });
-    return { d, calls, setBusWindow: (messages: unknown[]) => { window = messages as never[]; } };
+    return {
+      d,
+      calls,
+      setBusWindow: (messages: unknown[]) => {
+        window = messages as never[];
+      },
+      failReads: (times: number) => {
+        calls.readFailures = times;
+      },
+    };
   }
 
   it('does not read the bus at all when nobody is subscribed', async () => {
@@ -429,6 +443,55 @@ describe('Delivery', () => {
     ]);
     await h.d.tick();
     expect(h.d.inbox('Muse').map((m) => m.busId)).toEqual([11]);
+  });
+
+  it('primeFromBus settles a first subscriber at the present, so nothing in between is lost', async () => {
+    // The bug this covers: with nobody subscribed, `tick` returns before reading
+    // the bus, so `lastSeenMaxId` is null and `subscribe` cannot prime. The first
+    // subscriber was therefore unprimed, and its first tick primed at the newest
+    // id — silently dropping everything posted between signing up and that tick.
+    const h = harness();
+    h.setBusWindow([{ id: 10, to: '*', from: 'Buffy' }]);
+    h.d.subscribe({ agent: 'hermes' });
+
+    expect(await h.d.primeFromBus('hermes')).toBe(10);
+
+    // Posted immediately after subscribing, before any tick: this is the mail
+    // that used to be lost.
+    h.setBusWindow([
+      { id: 10, to: '*', from: 'Buffy' },
+      { id: 11, to: 'hermes', from: 'Buffy', text: 'right after signing up' },
+    ]);
+    const report = await h.d.tick();
+    expect(report.notes.join(' ')).not.toContain('primed');
+    expect(h.d.inbox('hermes').map((m) => m.text)).toEqual(['right after signing up']);
+  });
+
+  it('primeFromBus leaves an existing cursor alone', async () => {
+    const h = harness();
+    h.setBusWindow([{ id: 9, to: '*', from: 'Buffy' }]);
+    h.d.subscribe({ agent: 'Muse', cursor: 4 });
+    // Re-priming must not jump a subscriber past mail it has not read yet.
+    h.setBusWindow([{ id: 20, to: '*', from: 'Buffy' }]);
+    expect(await h.d.primeFromBus('Muse')).toBe(4);
+    expect(h.d.pending()[0].cursor).toBe(4);
+  });
+
+  it('primeFromBus hands the job back to the tick when the bus cannot be read', async () => {
+    const h = harness();
+    h.failReads(1);
+    h.d.subscribe({ agent: 'hermes' });
+    expect(await h.d.primeFromBus('hermes')).toBeNull();
+
+    // Still unprimed, so the tick establishes the starting point as it always did.
+    h.setBusWindow([{ id: 7, to: '*', from: 'Buffy' }]);
+    const report = await h.d.tick();
+    expect(report.notes.join(' ')).toContain('hermes primed at bus id 7');
+  });
+
+  it('primeFromBus knows nothing about a name that is not subscribed', async () => {
+    const h = harness();
+    expect(await h.d.primeFromBus('nobody')).toBeNull();
   });
 
   it('retains messages the bus window would otherwise drop', async () => {

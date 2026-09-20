@@ -570,6 +570,12 @@ export class Delivery {
    * start: signing up is not the same as asking for history. The exception is
    * explicit — pass `history: 'window'` to be given the back catalogue.
    *
+   * When the first read has not happened yet there is no end to start at, so the
+   * result is left unprimed and the caller is expected to follow up with
+   * `primeFromBus(agent)`. That is deliberate rather than incidental: priming is
+   * the one part of this that needs the bus, and doing it here would make every
+   * caller of a synchronous method pay for an await.
+   *
    * Re-subscribing keeps the cursor, the primed flag, and the retained mail, so
    * changing a webhook does not resurrect a pile of already-read messages.
    */
@@ -614,13 +620,56 @@ export class Delivery {
       // read, so nothing posted between then and now is skipped.
       this.data.agents[agent] = { cursor: this.lastSeenMaxId, primed: true, messages: [] };
     } else {
-      // Subscribed before the first read ever completed. The next tick sets the
-      // starting point; anything posted in between is the one gap, and it lasts
-      // at most one tick.
+      // No read has completed yet, so there is no "present" to start at from
+      // here. The caller follows up with `primeFromBus`, and a tick primes it if
+      // that could not reach the bus — leaving it unprimed only until then.
       this.data.agents[agent] = { cursor: 0, primed: false, messages: [] };
     }
     this.persist();
     return subscription;
+  }
+
+  /**
+   * Establish a brand-new subscriber's starting point from the bus, now.
+   *
+   * `subscribe` cannot do this for itself: it is synchronous, and the starting
+   * point is whatever the bus's newest frame is at this instant. Leaving it to
+   * the next tick was the earlier behaviour, and it lost real mail. A subscriber
+   * was left `primed: false` whenever no read had completed yet — which is
+   * *always* the case for the first subscriber, because the tick returns before
+   * reading the bus when nobody is subscribed — so its first tick primed at the
+   * newest id and silently dropped everything posted between signing up and that
+   * tick. Up to a full tick interval of mail, gone.
+   *
+   * Priming here makes the promise literal: anything posted *after* `subscribe`
+   * returns is filed. Best effort by design — a bus that cannot be read leaves
+   * the subscriber unprimed for the tick to prime, which is the old behaviour
+   * and the right one when there is genuinely nothing to read.
+   */
+  async primeFromBus(agent: string): Promise<number | null> {
+    const key = this.stateKey(agent);
+    const state = key === null ? undefined : this.data.agents[key];
+    if (!state) return null;
+    // Already primed: re-subscribing must not move an existing cursor.
+    if (state.primed) return state.cursor;
+
+    let window: BusMessage[];
+    try {
+      window = await this.deps.read(READ_WINDOW);
+    } catch {
+      return null;
+    }
+
+    const maxId = window.reduce((highest, message) => {
+      const id = busId(message);
+      return id === null ? highest : Math.max(highest, id);
+    }, 0);
+    if (maxId > 0) this.lastSeenMaxId = maxId;
+    state.cursor = maxId;
+    state.primed = true;
+    this.data.agents[key as string] = state;
+    this.persist();
+    return maxId;
   }
 
   /**

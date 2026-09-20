@@ -602,6 +602,9 @@ async function runBuiltin(
         ...(args.broadcasts !== undefined ? { broadcasts: args.broadcasts !== false } : {}),
         history: args.history === 'window' ? 'window' : 'none',
       });
+      // Same as the HTTP route: settle the starting point now, so a message the
+      // agent posts or receives immediately after subscribing is not skipped.
+      await delivery.primeFromBus(subscription.agent);
       return text({
         ok: true,
         subscription,
