@@ -1,20 +1,20 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 /**
- * Stayple — the company layer.
+ * Stayple â€” the company layer.
  *
  * Stolen shamelessly from Paperclip's shape: any agent harness (Hermes,
- * OpenClaw, Claude Code, Codex, Grok, Muse, local, …) joins as an EMPLOYEE of
+ * OpenClaw, Claude Code, Codex, Grok, Muse, local, â€¦) joins as an EMPLOYEE of
  * one company and gets real work done. The harness is just an employee badge;
  * the work is tickets with owners, gates, and evidence.
  *
  * Design commitments:
  *   1. **Evidence before Done.** A ticket cannot close without `evidence`.
  *   2. **Human gates.** Spend / send / public post tickets stay blocked until a
- *      human unblocks them — the house charter, not an afterthought.
+ *      human unblocks them â€” the house charter, not an afterthought.
  *   3. **Harness is a badge, not a fork.** One employee model for every wire.
  *   4. **State lives beside connecture**, not in the repo: `~/.connecture/stayple.json`.
  */
@@ -103,7 +103,7 @@ function emptyState(): StaypleState {
 
 /**
  * First boot: hire the house that already exists, so Stayple is useful the
- * moment it opens — a new user is not staring at an empty org chart.
+ * moment it opens â€” a new user is not staring at an empty org chart.
  */
 function seedHouse(): StaypleState {
   const s = emptyState();
@@ -199,8 +199,8 @@ export const stayple = {
       id: randomUUID(),
       name,
       harness: input.harness,
-      role: input.role.trim() || 'Contributor',
-      department: input.department.trim() || 'Ops',
+      role: (input.role ?? ).trim() || 'Contributor',
+      department: (input.department ?? ).trim() || 'Ops',
       busName: input.busName ?? null,
       status: 'active',
       hiredAt: now(),
@@ -266,7 +266,7 @@ export const stayple = {
     t.status = assigneeId ? 'assigned' : 'open';
     t.updatedAt = now();
     const who = s.employees.find((e) => e.id === assigneeId)?.name ?? 'nobody';
-    log(s, 'assign', `${t.title} → ${who}`);
+    log(s, 'assign', `${t.title} â†’ ${who}`);
     save(s);
     return t;
   },
@@ -276,20 +276,20 @@ export const stayple = {
     const t = s.tickets.find((x) => x.id === id);
     if (!t) throw new Error('no such ticket');
     if (status === 'done') {
-      throw new Error('use complete() — Done needs evidence');
+      throw new Error('use complete() â€” Done needs evidence');
     }
     if (t.gate === 'human' && status === 'in_progress') {
       // Still allowed to research; the gate blocks the irreversible act.
     }
     t.status = status;
     t.updatedAt = now();
-    log(s, 'status', `${t.title} → ${status}`);
+    log(s, 'status', `${t.title} â†’ ${status}`);
     save(s);
     return t;
   },
 
   /**
-   * Close a ticket. Refuses without evidence — the house rule that a claim
+   * Close a ticket. Refuses without evidence â€” the house rule that a claim
    * without a receipt is not Done.
    */
   complete(id: string, evidence: string, { humanApproved }: { humanApproved?: boolean } = {}): Ticket {
@@ -299,12 +299,12 @@ export const stayple = {
     const ev = (evidence ?? '').trim();
     if (!ev) throw new Error('evidence required before Done');
     if (t.gate === 'human' && !humanApproved) {
-      throw new Error('this ticket is human-gated (spend/send/public post) — set humanApproved after Jeremy says yes');
+      throw new Error('this ticket is human-gated (spend/send/public post) â€” set humanApproved after Jeremy says yes');
     }
     t.status = 'done';
     t.evidence = ev;
     t.updatedAt = now();
-    log(s, 'done', `${t.title} · ${ev.slice(0, 80)}`);
+    log(s, 'done', `${t.title} Â· ${ev.slice(0, 80)}`);
     save(s);
     return t;
   },
