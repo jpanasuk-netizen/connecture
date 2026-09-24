@@ -920,3 +920,50 @@ export interface MuseHostEvent {
   attempt?: number;
   error?: string;
 }
+
+
+// ---------------------------------------------------------------- stayple
+
+export type StaypleHarness =
+  | 'hermes'
+  | 'openclaw'
+  | 'claude-code'
+  | 'codex'
+  | 'grok'
+  | 'muse'
+  | 'mimo'
+  | 'local'
+  | 'custom';
+
+export interface StaypleEmployee {
+  id: string;
+  name: string;
+  harness: StaypleHarness;
+  role: string;
+  department: string;
+  busName: string | null;
+  status: 'active' | 'parked' | 'retired';
+  hiredAt: string;
+  notes: string;
+}
+
+export interface StaypleTicket {
+  id: string;
+  title: string;
+  brief: string;
+  department: string;
+  assigneeId: string | null;
+  status: 'open' | 'assigned' | 'in_progress' | 'review' | 'done' | 'blocked';
+  gate: 'none' | 'human';
+  evidence: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StaypleView {
+  company: { name: string; motto: string; foundedAt: string; departments: string[] };
+  employees: StaypleEmployee[];
+  tickets: StaypleTicket[];
+  log: { at: string; kind: string; detail: string }[];
+  counts: { employees: number; parked: number; open: number; done: number; gated: number };
+}

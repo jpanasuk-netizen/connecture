@@ -34,6 +34,9 @@ import type {
   TbListResult,
   TbPlan,
   TbSendResult,
+  StaypleView,
+  StaypleEmployee,
+  StaypleTicket,
 } from './types';
 
 const BASE = '/api';
@@ -417,4 +420,48 @@ export const api = {
       '/thunderbird/send-test',
       { method: 'POST', body: JSON.stringify({ confirm: true, subject, body }) },
     ),
+
+  // ---------------------------------------------------------------- stayple
+
+  /** Company + employees + tickets + counts. */
+  stayple: () => json<StaypleView>('/stayple'),
+
+  staypleHire: (payload: {
+    name: string;
+    harness: string;
+    role?: string;
+    department?: string;
+    busName?: string | null;
+    notes?: string;
+  }) => json<{ employee: StaypleEmployee }>('/stayple/employees', { method: 'POST', body: JSON.stringify(payload) }),
+
+  stayplePark: (id: string, why?: string) =>
+    json<{ employee: StaypleEmployee }>(`/stayple/employees/${id}/park`, { method: 'POST', body: JSON.stringify({ why }) }),
+
+  staypleRehire: (id: string) =>
+    json<{ employee: StaypleEmployee }>(`/stayple/employees/${id}/rehire`, { method: 'POST', body: JSON.stringify({}) }),
+
+  staypleOpenTicket: (payload: {
+    title: string;
+    brief?: string;
+    department?: string;
+    assigneeId?: string | null;
+    gate?: 'none' | 'human';
+  }) => json<{ ticket: StaypleTicket }>('/stayple/tickets', { method: 'POST', body: JSON.stringify(payload) }),
+
+  staypleAssign: (id: string, assigneeId: string | null) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId }) }),
+
+  staypleStatus: (id: string, status: string) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
+
+  staypleComplete: (id: string, evidence: string, humanApproved?: boolean) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/complete`, {
+      method: 'POST',
+      body: JSON.stringify({ evidence, humanApproved }),
+    }),
+
+  staypleUnblock: (id: string, by?: string) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/unblock`, { method: 'POST', body: JSON.stringify({ by }) }),
+
 };

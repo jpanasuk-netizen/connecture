@@ -12,6 +12,7 @@ import { busRouter } from './routes/bus.js';
 import { inboxRouter } from './routes/inbox.js';
 import { tokensRouter } from './routes/tokens.js';
 import { systemRouter } from './routes/system.js';
+import { staypleRouter } from './routes/stayple.js';
 import { delivery } from './services/delivery.js';
 import { DEFAULT_INTERVAL_MS as DEFAULT_ARCHIVE_MS, archive } from './services/bus-archive.js';
 import { store } from './store.js';
@@ -62,6 +63,9 @@ app.use('/api/tokens', tokensRouter);
 // and never published: this is the surface that can start and stop processes, so
 // no token may reach it. See routes/system.ts.
 app.use('/api/system', systemRouter);
+// Stayple — the company. Local only, same rule as /system: hire/fire/complete
+// never go through the publish gate.
+app.use('/api/stayple', staypleRouter);
 
 // Serve the built GUI from this process when it exists, so a deployment is one
 // command and one port instead of two dev servers. Absent in development, where

@@ -16,7 +16,8 @@
     "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
     "test": "npm run test -w server && npm run test -w client",
     "start:prod": "NODE_ENV=production npm start",
-    "ship": "npm run typecheck && npm test && npm run build"
+    "ship": "npm run typecheck && npm test && npm run build",
+    "doctor": "node server/scripts/doctor.mjs"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

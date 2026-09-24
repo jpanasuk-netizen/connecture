@@ -9,11 +9,12 @@ import { ThunderbirdPanel } from './components/ThunderbirdPanel';
 import { SetupPanel } from './components/SetupPanel';
 import { BusPanel } from './components/BusPanel';
 import { InboxPanel } from './components/InboxPanel';
+import { StayplePanel } from './components/StayplePanel';
 import { StatusPanel } from './components/StatusPanel';
 
 // Status first, and the landing tab: "is anything wrong" is the question a
 // person actually arrives with, and every other tab assumes the answer is no.
-const TABS = ['status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+const TABS = ['stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 function isTab(value: string): value is Tab {
@@ -173,7 +174,8 @@ export function App() {
         {!loaded ? (
           <p className="text-sm text-zinc-500">Loading connectors…</p>
         ) : tab === 'status' ? (
-          <StatusPanel />
+          {route === 'stayple' && <StayplePanel />}
+        <StatusPanel />
         ) : tab === 'connectors' ? (
           <ConnectorGrid
             connectors={connectors}
