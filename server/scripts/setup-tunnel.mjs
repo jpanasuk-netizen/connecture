@@ -55,6 +55,7 @@ const API = 'https://api.cloudflare.com/client/v4';
  * being told it up front.
  */
 let HOSTNAME = (flag('hostname', '') || '').trim().toLowerCase();
+const MUSE_HOSTNAME = (flag('muse-hostname', '') || '').trim().toLowerCase();
 const TUNNEL_NAME = flag('name', 'connecture');
 const PORT = Number(flag('port', process.env.PORT ?? '8765'));
 const GATE_PORT = Number(flag('gate-port', '8790'));
@@ -80,7 +81,7 @@ if (!HOSTNAME && !DELETE && !QUICK) {
   say('usage:');
   say('  node setup-tunnel.mjs --hostname <name.zone>    own domain, stable URL, needs Cloudflare API access');
   say('  node setup-tunnel.mjs --quick                   no account, random URL, changes every run');
-  say('  either, plus: [--dry-run] [--delete] [--port 8765] [--gate-port 8790]');
+  say('  either, plus: [--dry-run] [--delete] [--port 8765] [--gate-port 8790] [--muse-hostname muse.example.com]');
   process.exit(2);
 }
 
@@ -211,15 +212,15 @@ async function connectorToken(tunnelId) {
   return res.json.result;
 }
 
-async function setIngress(tunnelId, hostname) {
+async function setIngress(tunnelId, hostname, extraHostname = '') {
   if (DRY_RUN) return;
+  const ingress = [{ hostname, service: `http://127.0.0.1:${GATE_PORT}` }];
+  if (extraHostname && extraHostname !== hostname) {
+    ingress.push({ hostname: extraHostname, service: `http://127.0.0.1:${GATE_PORT}` });
+  }
+  ingress.push({ service: 'http_status:404' });
   const res = await cf('PUT', `/accounts/${creds.accountId}/cfd_tunnel/${tunnelId}/configurations`, {
-    config: {
-      ingress: [
-        { hostname, service: `http://127.0.0.1:${GATE_PORT}` },
-        { service: 'http_status:404' },
-      ],
-    },
+    config: { ingress },
   });
   if (res.status !== 200) die(cfError('setting tunnel ingress', res));
 }
@@ -378,12 +379,19 @@ if (!QUICK) {
   created ? ok(DRY_RUN ? `would create tunnel "${TUNNEL_NAME}"` : `created tunnel "${TUNNEL_NAME}"`) : ok(`reusing tunnel "${TUNNEL_NAME}"`);
   info(`id ${tunnel.id}`);
   tunnelId = tunnel.id;
-  await setIngress(tunnel.id, HOSTNAME);
-  if (!DRY_RUN) ok(`ingress ${HOSTNAME} -> http://127.0.0.1:${GATE_PORT}`);
+  await setIngress(tunnel.id, HOSTNAME, MUSE_HOSTNAME);
+  if (!DRY_RUN) {
+    ok(`ingress ${HOSTNAME} -> http://127.0.0.1:${GATE_PORT}`);
+    if (MUSE_HOSTNAME) ok(`ingress ${MUSE_HOSTNAME} -> http://127.0.0.1:${GATE_PORT}`);
+  }
 
   step('DNS');
   const dns = await ensureDns(zone, HOSTNAME, tunnel.id);
   ok(`${dns.action}: ${HOSTNAME} CNAME -> ${tunnel.id}.cfargotunnel.com (proxied)`);
+  if (MUSE_HOSTNAME) {
+    const museDns = await ensureDns(zone, MUSE_HOSTNAME, tunnel.id);
+    ok(`${museDns.action}: ${MUSE_HOSTNAME} CNAME -> ${tunnel.id}.cfargotunnel.com (proxied)`);
+  }
 }
 
 step('cloudflared');
@@ -399,7 +407,10 @@ if (DRY_RUN) {
       ? `Would run:  ${CLOUDFLARED} tunnel --url http://127.0.0.1:${GATE_PORT}`
       : `Would run:  ${CLOUDFLARED} tunnel run --token <connector token>`,
   );
-  say(`Would run:  node ${GATE} --port ${GATE_PORT} --upstream http://127.0.0.1:${PORT}`);
+  say(
+    `Would run:  node ${GATE} --port ${GATE_PORT} --upstream http://127.0.0.1:${PORT}` +
+      (MUSE_HOSTNAME ? ` --muse-web-hostname ${MUSE_HOSTNAME} --muse-web-origin https://muse.ai --muse-web-auth-origin https://auth.muse.ai` : ''),
+  );
   process.exit(0);
 }
 
@@ -415,7 +426,15 @@ mkdirSync(tunnelDir, { recursive: true });
 const gateLog = join(tunnelDir, 'gate.log');
 const cfdLog = join(tunnelDir, 'cloudflared.log');
 
-const gatePid = startDetached(process.execPath, [GATE, '--port', String(GATE_PORT), '--upstream', `http://127.0.0.1:${PORT}`], gateLog);
+const gateArgs = [GATE, '--port', String(GATE_PORT), '--upstream', `http://127.0.0.1:${PORT}`];
+if (MUSE_HOSTNAME) {
+  gateArgs.push(
+    '--muse-web-hostname', MUSE_HOSTNAME,
+    '--muse-web-origin', 'https://muse.ai',
+    '--muse-web-auth-origin', 'https://auth.muse.ai',
+  );
+}
+const gatePid = startDetached(process.execPath, gateArgs, gateLog);
 writeFileSync(join(tunnelDir, 'gate.pid'), `${gatePid}\n`);
 ok(`gate pid ${gatePid} -> ${gateLog}`);
 
@@ -449,6 +468,10 @@ if (QUICK) {
 // Recorded so the setup page can offer the remote mount without an env var.
 writeFileSync(join(tunnelDir, 'public-url'), `https://${HOSTNAME}\n`);
 info(`recorded https://${HOSTNAME} for the setup page`);
+if (MUSE_HOSTNAME) {
+  writeFileSync(join(tunnelDir, 'muse-public-url'), `https://${MUSE_HOSTNAME}\n`);
+  info(`recorded https://${MUSE_HOSTNAME} for the Muse web app proxy`);
+}
 
 // ---------------------------------------------------------------- verifying
 
@@ -527,8 +550,9 @@ publicTools
   : warn('could not complete an authenticated call through the public URL');
 
 // The public surface follows the token. This one is the legacy mcp-token,
-// which carries every scope, so it is offered the two reads and the two bus
-// writes — and still nothing that reads the owner's own data.
+// which carries every scope, so it is offered the two bus reads, the two bus
+// writes, and the three vault tools — and still nothing that reads the address
+// book, the sessions or the connector list, which no scope reaches.
 const OWNER_ONLY_TOOLS = [
   'connecture_thunderbird_plan',
   'connecture_muse_sessions',
@@ -547,6 +571,18 @@ if (publicTools) {
     ? ok('and offers the bus writes, because this token carries bus:write')
     : warn(
         `this token was not offered the write tools (${writes.length}/2) — check that the gate forwards x-connecture-scopes`,
+      );
+  // The vault tools are owner data that this token is allowed to reach, which
+  // makes them the one assertion that proves a scope can widen the surface
+  // rather than only narrow it. A token without the vault scopes is checked in
+  // the unit tests, where a second credential can be minted and revoked.
+  const vault = ['connecture_vault_read', 'connecture_vault_write', 'connecture_vault_edit'].filter(
+    (name) => publicTools.includes(name),
+  );
+  vault.length === 3
+    ? ok('and offers the vault tools, because this token carries the vault scopes')
+    : warn(
+        `the vault tools were not offered (${vault.length}/3) — check that the gate forwards x-connecture-scopes`,
       );
 }
 
@@ -736,6 +772,7 @@ stillPrivate
 
 step('Done');
 say(`  Public MCP URL   https://${HOSTNAME}/api/mcp`);
+if (MUSE_HOSTNAME) say(`  Public Muse URL  https://${MUSE_HOSTNAME}`);
 say(`  Token            ${token}`);
 say(`  Token file       ${tokenFile}`);
 say('');

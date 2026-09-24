@@ -9,8 +9,11 @@ import { ThunderbirdPanel } from './components/ThunderbirdPanel';
 import { SetupPanel } from './components/SetupPanel';
 import { BusPanel } from './components/BusPanel';
 import { InboxPanel } from './components/InboxPanel';
+import { StatusPanel } from './components/StatusPanel';
 
-const TABS = ['connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+// Status first, and the landing tab: "is anything wrong" is the question a
+// person actually arrives with, and every other tab assumes the answer is no.
+const TABS = ['status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 function isTab(value: string): value is Tab {
@@ -20,7 +23,7 @@ function isTab(value: string): value is Tab {
 /** Tab lives in the URL hash, so a refresh keeps you put and tabs are shareable. */
 function tabFromHash(): Tab {
   const raw = window.location.hash.replace(/^#/, '');
-  return isTab(raw) ? raw : 'connectors';
+  return isTab(raw) ? raw : 'status';
 }
 
 export function App() {
@@ -133,7 +136,7 @@ export function App() {
             )}
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500">
-            Chat with Muse, and connect the tools you already use
+            FreeBuff · chat with Muse, and connect the tools you already use
           </p>
         </div>
         <nav className="flex gap-1 rounded-lg border border-zinc-800 p-1">
@@ -169,6 +172,8 @@ export function App() {
       <main className="flex-1">
         {!loaded ? (
           <p className="text-sm text-zinc-500">Loading connectors…</p>
+        ) : tab === 'status' ? (
+          <StatusPanel />
         ) : tab === 'connectors' ? (
           <ConnectorGrid
             connectors={connectors}

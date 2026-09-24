@@ -56,7 +56,10 @@ describe('connectorBrief', () => {
   });
 
   it('explains that the MCP surface follows the token scopes', () => {
-    expect(brief).toContain('\`bus:read\` + \`bus:write\`');
+    // One row per scope, because the surface is the union of what the token
+    // carries rather than a read/write pair.
+    expect(brief).toContain('| \`bus:read\` |');
+    expect(brief).toContain('| \`vault:read\` |');
     expect(brief).toContain('connecture_bus_send');
   });
 

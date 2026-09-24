@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createMcpServer } from './server.js';
 import {
   DEFAULT_PUBLIC_TOOLS,
+  PUBLIC_VAULT_TOOLS,
   PUBLIC_WRITE_TOOLS,
   SCOPE_HEADER,
   SCOPES_HEADER,
@@ -200,6 +201,76 @@ describe('isToolAllowed', () => {
  * The policy is only real if the server applies it, so these drive the actual
  * MCP handler rather than the helpers.
  */
+/**
+ * The vault is the owner's own writing, so the rule that matters is not "is it
+ * published" but "which of the three vault acts does this credential reach".
+ * Reading is not writing, and writing a new note is not rewriting an old one.
+ */
+describe('the vault scopes', () => {
+  it('is absent from the default published surface', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    for (const name of PUBLIC_VAULT_TOOLS) {
+      expect(publicAllowlist()).not.toContain(name);
+    }
+    expect(publicAllowlist(null)).toEqual(DEFAULT_PUBLIC_TOOLS);
+  });
+
+  it('offers each vault tool to the scope that names it, and to no other', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publicAllowlist(['vault:read'])).toEqual(['connecture_vault_read']);
+    expect(publicAllowlist(['vault:write'])).toEqual(['connecture_vault_write']);
+    expect(publicAllowlist(['vault:edit'])).toEqual(['connecture_vault_edit']);
+  });
+
+  it('never widens one vault act into another', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publicAllowlist(['vault:read'])).not.toContain('connecture_vault_write');
+    expect(publicAllowlist(['vault:read'])).not.toContain('connecture_vault_edit');
+    expect(publicAllowlist(['vault:write'])).not.toContain('connecture_vault_edit');
+    // Nor into the bus, or vice versa.
+    expect(publicAllowlist(['vault:write'])).not.toContain('connecture_bus_read');
+    expect(publicAllowlist(['bus:read'])).not.toContain('connecture_vault_read');
+  });
+
+  it('adds the vault set alongside the bus set for a token carrying both', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publicAllowlist(['bus:read', 'vault:read', 'vault:write', 'vault:edit'])).toEqual([
+      'connecture_bus_agents',
+      'connecture_bus_read',
+      'connecture_vault_read',
+      'connecture_vault_write',
+      'connecture_vault_edit',
+    ]);
+  });
+
+  it('counts a vault write as a write the surface publishes', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publishesWrites(['vault:write'])).toBe(true);
+    expect(publishesWrites(['vault:read'])).toBe(false);
+  });
+
+  it('hides the editing tool from a caller whose token cannot edit', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    const tools = [
+      tool('connecture_vault_read'),
+      tool('connecture_vault_edit'),
+      tool('connecture_bus_read'),
+    ];
+    const offered = restrictTools(tools, 'public', ['vault:read']).map((t) => t.name);
+    expect(offered).toEqual(['connecture_vault_read']);
+    expect(isToolAllowed('connecture_vault_edit', 'public', ['vault:read'])).toBe(false);
+    expect(scopeRefusal('connecture_vault_edit', ['vault:read'])).toContain(
+      'not available on the published endpoint',
+    );
+  });
+
+  it('says what a vault token reaches, and says nothing when it reaches none of it', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publicInstructions(['vault:read', 'vault:write'])).toContain('vault');
+    expect(publicInstructions(READ_ONLY)).not.toContain('connecture_vault_read');
+  });
+});
+
 describe('the MCP server applies the scope', () => {
   const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
 
@@ -304,6 +375,33 @@ describe('the MCP server applies the scope', () => {
       opts,
     )) as { error?: { message: string } };
     expect(res.error?.message ?? '').not.toContain('not available on the published endpoint');
+  });
+
+  it('offers the vault tools only to the scopes that carry them', async () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    const server = createMcpServer();
+
+    const vaulted = { scope: 'public' as const, scopes: ['vault:read', 'vault:write'] };
+    await server.handle(initialize, vaulted);
+    const offered = (await server.handle({ jsonrpc: '2.0', id: 8, method: 'tools/list' }, vaulted)) as {
+      result: { tools: { name: string }[] };
+    };
+    const names = offered.result.tools.map((t) => t.name);
+    expect(names).toContain('connecture_vault_read');
+    expect(names).toContain('connecture_vault_write');
+    // Edit is a separate scope on purpose: it can replace a note's whole body.
+    expect(names).not.toContain('connecture_vault_edit');
+
+    const refused = (await server.handle(
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: { name: 'connecture_vault_edit', arguments: { path: 'a.md', text: 'x' } },
+      },
+      vaulted,
+    )) as { error?: { message: string } };
+    expect(refused.error?.message).toContain('not available on the published endpoint');
   });
 
   it('still refuses the write for a task with read scopes only', async () => {

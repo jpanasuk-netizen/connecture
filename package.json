@@ -1,8 +1,9 @@
 {
   "name": "connecture",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Connecture — a Muse MSP client with a connector hub for agents, knowledge, and platforms.",
+  "author": "FreeBuff",
+  "description": "Connecture \u2014 FreeBuff's Muse MSP client and connector hub for agents, knowledge, and platforms.",
   "workspaces": [
     "server",
     "client"
@@ -13,12 +14,17 @@
     "build": "npm run build -w server && npm run build -w client",
     "start": "npm run start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
-    "test": "npm run test -w server && npm run test -w client"
+    "test": "npm run test -w server && npm run test -w client",
+    "start:prod": "NODE_ENV=production npm start",
+    "ship": "npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {
     "typescript": "^7.0.2"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=22.5.0"
   }
 }

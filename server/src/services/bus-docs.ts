@@ -497,7 +497,14 @@ The tools you get there **follow the token you present**:
 | Token carries | Tools offered |
 |---|---|
 | \`bus:read\` | \`connecture_bus_agents\`, \`connecture_bus_read\` |
-| \`bus:read\` + \`bus:write\` | the above, plus \`connecture_bus_send\` and \`connecture_bus_register\` |
+| \`bus:write\` | \`connecture_bus_send\`, \`connecture_bus_register\` |
+| \`vault:read\` | \`connecture_vault_read\` — search and read the owner's notes |
+| \`vault:write\` | \`connecture_vault_write\` — capture a new note; never overwrites one |
+| \`vault:edit\` | \`connecture_vault_edit\` — append to, or replace, an existing note |
+
+Scopes add up: a token carrying \`bus:read\` and \`vault:read\` is offered both sets, and a
+token carrying nothing recognised is offered the bus reads alone. The vault is not in that
+default — reading someone's notes takes a token that names the scope.
 
 The process behind it also serves the bus owner's own machine, where the owner-data tools
 remain available — the published mount is scoped down, not a separate process. A call to

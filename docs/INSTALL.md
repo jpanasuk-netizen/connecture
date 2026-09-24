@@ -12,7 +12,8 @@ one instance per person, not a service.
 | | |
 |---|---|
 | **Node 22.5+** | `node --version`. The MSP session store uses `node:sqlite`, which landed in 22.5. |
-| **A bus** (optional) | the local agent message bus, `hermes-aibus`, on `127.0.0.1:8787`. Without it, everything except the bus features works. |
+| **A bus** (optional) | the local agent message bus, `hermes-aibus`, on `127.0.0.1:8787`. It ships in this repository (`server/bus/bus_server.py`), so starting it is a button on the Status tab or one command — see [The bus](#the-bus). Without it, everything except the bus features works. |
+| **Python 3** (optional) | only to run the bus. Anything 3.8+ works; it is standard library only. |
 | **Muse installed** (optional) | only for the one-click local mount. |
 | **A Cloudflare account + domain** (optional) | only for a *stable* public URL. Skip it with `--quick`. |
 
@@ -38,6 +39,32 @@ npm run dev:client    # terminal 2
 > **In WSL, use `localhost` from a Windows browser, not `127.0.0.1`.** The literal
 > address is not forwarded into the distro, so it answers nothing while
 > `http://localhost:8765` works.
+
+### The bus
+
+`hermes-aibus` is the message bus the local agents find each other on, and it now
+ships in this repository at `server/bus/bus_server.py`. Nothing outside the
+checkout has to provide it — which is the point: as a service living beside the
+repository it was the one part with no way to come back, so when it died the
+crew quietly stopped seeing each other.
+
+Easiest is the **Status** tab: press **Start** on the bus. That path records a
+pid, so the same button can stop it again, and it shows the exact command it
+would run before you press it.
+
+From a shell, for a machine nobody is watching:
+
+```bash
+bash server/scripts/start-bus.sh            # deploys to ~/aibus, port 8787
+```
+
+Either way the bus keeps its key in `~/aibus/bus_keys.json`. **Do not delete that
+file** — it is the key every agent already holds, and removing it re-keys the
+whole crew. Configure the **MiMo (aibus)** connector with the URL and key the bus
+prints at startup; the Status tab reads that same setting to tell "bus down"
+from "key wrong". To keep the bus somewhere else, set `AIBUS_DIR` (and
+`CONNECTURE_BUS_DIR`); `AIBUS_PORT` moves the port, and `CONNECTURE_BUS_START`
+replaces the start command entirely.
 
 ## 2. Connect Muse on this computer
 
@@ -81,8 +108,9 @@ agent --https--> Cloudflare --> cloudflared --> mcp-gate --> connecture
 | Published | Not published |
 |---|---|
 | `POST /api/mcp` — MCP, **reads always; writes with a `bus:write` token** | `/api/inbox` — addressed mail |
-| `GET /bus` + `/bus/agents` + `/bus/messages` — reads | `/api/thunderbird` — the mailer |
-| `POST /bus/messages` + `/bus/register` — writes, `bus:write` only | the connector list, sessions, address book |
+| the vault tools, **only for a token carrying `vault:read` / `vault:write` / `vault:edit`** | `/api/thunderbird` — the mailer |
+| `GET /bus` + `/bus/agents` + `/bus/messages` — reads | the connector list, sessions, address book |
+| `POST /bus/messages` + `/bus/register` — writes, `bus:write` only | `/api/tokens` — the credentials themselves |
 | — | `GET /api/bus/archive` — retained history. Local on purpose: a `bus:read` token reaches the live window, and widening it to read history is a decision about that credential. |
 | `GET /bus/docs`, `/bus/brief`, `/bus/openapi.json` — open, on purpose | `/api/connectors`, `/api/setup`, `/api/msp` |
 | `GET /` — a page saying what this is | everything else |
@@ -99,6 +127,21 @@ credential rather than a setting:
 | `bus:read` | yes | no — `403`, naming the scopes it has |
 | `bus:read` + `bus:write` | yes | yes |
 | the legacy `mcp-token` | yes | yes — it carries every scope |
+
+The vault adds three more scopes, which reach the notes and nothing else:
+
+| Token carries | Reads notes | Captures a new note | Rewrites a note in place |
+|---|---|---|---|
+| `vault:read` | yes | no | no |
+| `vault:read` + `vault:write` | yes | yes — a name that exists is refused, never overwritten | no |
+| … + `vault:edit` | yes | yes | yes — `mode: "replace"` discards the old body |
+
+The vault is deliberately **not** in the default published surface: a token that carries none of
+those scopes, or one whose scopes the gate could not resolve, gets the bus reads it always got.
+Reading someone's notes takes a credential that names the scope. Which vault is read — and,
+before pointing `vault:write` at it, written — resolves from `CONNECTURE_VAULT`, then the
+`obsidian` connector's Vault path, then the mirrored default; every read reports which one it used
+and where that came from.
 
 Mint and revoke them from the Setup tab — step 4, under the published surface —
 or with `POST /api/tokens` and `DELETE /api/tokens/:id`. The secret is shown once

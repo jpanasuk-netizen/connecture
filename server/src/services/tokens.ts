@@ -50,8 +50,24 @@ export interface TokenSummary extends Omit<TokenRecord, 'hash'> {
   legacy?: boolean;
 }
 
-/** Scopes are paths, not roles: a token grants access to a surface. */
-export const SCOPES = ['bus:read', 'bus:write', 'mcp', 'inbox'] as const;
+/**
+ * Scopes are paths, not roles: a token grants access to a surface.
+ *
+ * The vault is three scopes rather than one because the three acts are not
+ * equally destructive: reading a note cannot change anything, capturing one
+ * cannot overwrite anything, and editing one in place can throw its body away.
+ * A credential that should only ever add notes does not need the scope that can
+ * rewrite them.
+ */
+export const SCOPES = [
+  'bus:read',
+  'bus:write',
+  'vault:read',
+  'vault:write',
+  'vault:edit',
+  'mcp',
+  'inbox',
+] as const;
 export type Scope = (typeof SCOPES)[number];
 
 interface PersistedShape {

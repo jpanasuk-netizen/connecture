@@ -13,15 +13,19 @@ import { CopyButton } from './CopyButton';
  * and cannot be revoked without rotating what everyone else is using.
  *
  * Two things are deliberately NOT here:
- * `bus:write` is offered like any other scope, but the copy says what it adds —
- * being able to post under any name on the bus. And the legacy token is listed
- * with no revoke button, because it is a file this endpoint does not own.
+ * a write scope is offered like any other, but the copy says what it adds —
+ * posting under any name on the bus, or rewriting a note that is not yours to
+ * rewrite. And the legacy token is listed with no revoke button, because it is a
+ * file this endpoint does not own.
  */
 
 /** What each scope actually grants, in the server's own terms. */
 const SCOPE_LABEL: Record<TokenScope, string> = {
   'bus:read': 'read the bus roster and window',
   'bus:write': 'post and register on the bus, under any name',
+  'vault:read': 'search and read vault notes',
+  'vault:write': 'capture a new note (never overwrites one)',
+  'vault:edit': 'append to, or replace, a note that exists',
   mcp: 'call the published MCP tools',
   inbox: 'read one agent’s retained mail',
 };
@@ -273,6 +277,19 @@ export function TokenPanel() {
             <span className="font-mono">bus:write</span> lets the holder post and register on the bus
             under <strong>any</strong> name — including yours. It does not grant roster control: retire
             is local only.
+          </p>
+        )}
+        {(scopes.includes('vault:edit') || scopes.includes('vault:write')) && (
+          <p className="text-[11px] text-amber-300">
+            The vault is the fleet’s shared memory, so a write here is visible to every agent that
+            reads it.{' '}
+            {scopes.includes('vault:edit') && (
+              <>
+                <span className="font-mono">vault:edit</span> can replace a note’s entire body — this
+                holder can destroy writing that is not theirs.{' '}
+              </>
+            )}
+            The notes are also plain files on this machine, not a sandbox.
           </p>
         )}
         {scopes.includes('inbox') && agent.trim() === '' && (

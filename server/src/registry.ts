@@ -33,9 +33,9 @@ export const CONNECTORS: ConnectorDef[] = [
     id: 'freebuff',
     name: 'Freebuff',
     category: 'agent',
-    description: 'Freebuff coding agent CLI.',
+    description: 'Freebuff coding agent CLI. Owner of Connecture.',
     discovery: 'binary',
-    probes: ['.local/bin/freebuff', '.config/freebuff'],
+    probes: ['.local/bin/freebuff', '.config/manicode/freebuff', '.config/freebuff'],
     capabilities: ['prompt', 'edits'],
     auth: {
       kind: 'local',

@@ -478,8 +478,21 @@ export interface MuseSelfConnector {
 
 // ------------------------------------------------------------------ tokens
 
-/** Scopes are paths, not roles: a token grants access to a surface. */
-export type TokenScope = 'bus:read' | 'bus:write' | 'mcp' | 'inbox';
+/**
+ * Scopes are paths, not roles: a token grants access to a surface.
+ *
+ * The vault is three scopes because the three acts differ in what they can
+ * destroy: reading a note changes nothing, capturing one cannot overwrite
+ * anything, and editing one in place can replace its whole body.
+ */
+export type TokenScope =
+  | 'bus:read'
+  | 'bus:write'
+  | 'vault:read'
+  | 'vault:write'
+  | 'vault:edit'
+  | 'mcp'
+  | 'inbox';
 
 /** A minted credential. The secret itself is never stored, so it is not here. */
 export interface TokenSummary {
@@ -807,6 +820,8 @@ export interface SetupView {
     publishedTools: string[];
     /** What a token carrying bus:write adds on top of the read set. */
     publishedWriteTools: string[];
+    /** What the vault scopes add: reading, capturing, editing the owner's notes. */
+    publishedVaultTools: string[];
     publishedToolsUnrestricted: boolean;
   };
 }
@@ -836,6 +851,61 @@ export interface MuseInstallResult {
   entry: MuseMcpEntry;
   refused: string | null;
   muse: SetupView['muse'];
+}
+
+// ------------------------------------------------------------------ system
+
+/** How a part of the stack reads on the status board. */
+export type SystemRunState = 'up' | 'down' | 'unknown';
+
+/** The parts of a card the server owns: state, the probe's sentence, controls. */
+export interface SystemPartView {
+  state: SystemRunState;
+  /** One plain sentence about the current state, written by the probe. */
+  detail: string;
+  /** The exact command a start would run, so it can be read before pressing. */
+  command: string | null;
+  canStart: boolean;
+  canStop: boolean;
+  blockedBy: string | null;
+  pid: number | null;
+}
+
+export interface SystemBusView extends SystemPartView {
+  url: string;
+  keyPresent: boolean;
+  /** Registered names, deduplicated. Null when the bus could not be read. */
+  agents: number | null;
+}
+
+export interface SystemGateView extends SystemPartView {
+  port: number;
+  upstream: string;
+  tokenPresent: boolean;
+}
+
+/** Everything the status board renders, in one read. */
+export interface SystemView {
+  verdict: { ok: boolean; headline: string; detail: string };
+  app: { port: number; uptimeSeconds: number };
+  bus: SystemBusView;
+  gate: SystemGateView;
+  tunnel: { publicUrl: string | null; reachable: boolean | null };
+  delivery: { running: boolean; intervalMs: number | null; pending: number };
+  archive: { running: boolean; kept: number; capacity: number };
+  mcp: { url: string; stdioReady: boolean };
+  muse: { mounted: boolean; path: string | null };
+}
+
+/** Which part a control acts on. Only these two are processes we can start. */
+export type SystemPartId = 'bus' | 'gate';
+export type SystemAction = 'start' | 'stop' | 'restart';
+
+export interface SystemControlResult {
+  ok: boolean;
+  action: SystemAction;
+  message: string;
+  view: SystemView;
 }
 
 /** A host lifecycle frame from the SSE stream. */

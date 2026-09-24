@@ -11,6 +11,7 @@ import { setupRouter } from './routes/setup.js';
 import { busRouter } from './routes/bus.js';
 import { inboxRouter } from './routes/inbox.js';
 import { tokensRouter } from './routes/tokens.js';
+import { systemRouter } from './routes/system.js';
 import { delivery } from './services/delivery.js';
 import { DEFAULT_INTERVAL_MS as DEFAULT_ARCHIVE_MS, archive } from './services/bus-archive.js';
 import { store } from './store.js';
@@ -20,11 +21,26 @@ import { customStore } from './custom.js';
 const app = express();
 const PORT = Number(process.env.PORT ?? 8765);
 
-app.use(cors());
+// Same-host only. Dev Vite on 5173 is allowed; anything else must be this
+// server's own origin. A public bind is never intended — see app.listen below.
+const ALLOWED_ORIGINS = new Set([
+  `http://localhost:${PORT}`,
+  `http://127.0.0.1:${PORT}`,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
+app.use(
+  cors({
+    origin: (origin, cb) => {
+      if (!origin || ALLOWED_ORIGINS.has(origin)) cb(null, true);
+      else cb(null, false);
+    },
+  }),
+);
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'connecture', store: store.location });
+  res.json({ ok: true, service: 'connecture', version: '1.0.0', store: store.location });
 });
 
 app.use('/api/connectors', connectorsRouter);
@@ -42,6 +58,10 @@ app.use('/api/bus', busRouter);
 app.use('/api/inbox', inboxRouter);
 // Token management and audit. Local only, for the reason in routes/tokens.ts.
 app.use('/api/tokens', tokensRouter);
+// The status board, and the one control for each part of the stack. Local only,
+// and never published: this is the surface that can start and stop processes, so
+// no token may reach it. See routes/system.ts.
+app.use('/api/system', systemRouter);
 
 // Serve the built GUI from this process when it exists, so a deployment is one
 // command and one port instead of two dev servers. Absent in development, where

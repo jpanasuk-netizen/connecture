@@ -5,6 +5,7 @@ import { Router } from 'express';
 import { BUILTIN_TOOLS } from '../mcp/tools.js';
 import { CONNECTURE_MCP_NAME, stdioEntrypoint, stdioEntrypointReady } from '../mcp/self-config.js';
 import {
+  PUBLIC_VAULT_TOOLS,
   PUBLIC_WRITE_TOOLS,
   publicAllowsEverything,
   publicAllowlist,
@@ -142,6 +143,12 @@ export interface SetupView {
     publishedTools: string[];
     /** What a token carrying bus:write adds on top of the read set. */
     publishedWriteTools: string[];
+    /**
+     * What the three vault scopes add: reading, capturing and editing the
+     * owner's own notes. A separate list because it is a separate decision —
+     * the bus is what this endpoint is for, the notes are not.
+     */
+    publishedVaultTools: string[];
     /** True when an operator has widened the published surface to everything. */
     publishedToolsUnrestricted: boolean;
   };
@@ -240,6 +247,15 @@ function webSection(url: string | null): SetupView['web'] {
           'token you hand over is the whole of the access control.',
       },
       {
+        title: 'Or let it read the vault',
+        body:
+          'The same token can carry the vault scopes. `vault:read` searches and reads the notes, ' +
+          '`vault:write` captures a new one, and `vault:edit` appends to or replaces a note that ' +
+          'already exists. Three scopes rather than one because replacing a body is the only one ' +
+          'that can destroy writing — a credential that should only add notes does not need it. ' +
+          'A published write lands in the live vault, where every other agent reads.',
+      },
+      {
         title: 'Or let it fetch instead',
         body:
           'If the hosted agent cannot be given an MCP server at all, it can still use the bus ' +
@@ -268,8 +284,9 @@ function webSection(url: string | null): SetupView['web'] {
       'The tunnel publishes only /api/mcp — the rest of connecture, including the mailer and ' +
         'the address book, stays off the internet. Do not point a tunnel at the app itself.',
       'The token is the whole of the protection, so what each one may do is set per token. ' +
-        'A token with bus:read sees the two read tools; a token that also carries bus:write ' +
-        'sees the two write tools. The address book, sessions, and the connector list stay ' +
+        'A token with bus:read sees the two read tools; adding bus:write adds the two write ' +
+        'tools; adding vault:read, vault:write and vault:edit adds reading, capturing and ' +
+        'editing the owner\'s notes. The address book, sessions, and the connector list stay ' +
         'local to this machine even though the same process serves both.',
       'A bus:write token lets its holder post under any name on the roster — the bus does ' +
         'not authenticate individual agents — and the bus keeps only a rolling window with no ' +
@@ -371,10 +388,13 @@ setupRouter.get('/', async (_req, res) => {
       tokenPath: gateTokenPath(),
       command: 'node server/scripts/setup-tunnel.mjs --hostname <your-domain>',
       // The read set is the baseline every token gets; the write set is what a
-      // bus:write token adds. Reported as two lists because they are two
-      // different credentials, not one surface with a setting.
+      // bus:write token adds, and the vault set is what the three vault scopes
+      // add. Reported as separate lists because they are different credentials,
+      // not one surface with a setting — and because the vault is the owner's
+      // own writing, which nobody should publish without seeing it named.
       publishedTools: publicAllowlist(),
       publishedWriteTools: PUBLIC_WRITE_TOOLS,
+      publishedVaultTools: PUBLIC_VAULT_TOOLS,
       publishedToolsUnrestricted: publicAllowsEverything(),
     },
   };

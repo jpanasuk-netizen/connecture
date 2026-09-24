@@ -38,6 +38,7 @@ const NAMED = {
     scopes: ['bus:read', 'bus:write'],
   },
   mcpOnly: { secret: 'ct_named-mcp', id: 'tok-mcp', name: 'mcp-only', scopes: ['mcp'] },
+  muse: { secret: 'ct_named-muse', id: 'tok-muse', name: 'muse', scopes: ['muse'] },
   revoked: {
     secret: 'ct_named-off',
     id: 'tok-off',
@@ -286,6 +287,41 @@ describe('what the tunnel can reach at all', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(body).toContain('POST /api/mcp');
     expect(body).toContain('GET /bus');
+  });
+});
+
+describe('publishing the hosted Muse web app', () => {
+  it('routes the configured web hostname to the fixed Muse origin without forwarding the gate token', async () => {
+    const webGate = await startGate({
+      tokens: Object.values(NAMED),
+      args: ['--muse-web-hostname', '127.0.0.1', '--muse-web-origin', upstream.url],
+    });
+    upstream.seen.length = 0;
+    const res = await fetch(`${webGate.base}/home?foo=1&token=do-not-forward`, {
+      headers: auth(NAMED.muse.secret),
+    });
+    expect(res.status).toBe(200);
+    expect(lastSeen().url).toBe('/home?foo=1');
+    expect(lastSeen().headers.authorization).toBeUndefined();
+  });
+});
+
+describe('publishing the local Muse bridge', () => {
+  it('refuses a request without the muse scope', async () => {
+    upstream.seen.length = 0;
+    const res = await fetch(`${gate.base}/muse/status`);
+    expect(res.status).toBe(401);
+    expect(upstream.seen).toEqual([]);
+  });
+
+  it('forwards the public /muse path to the local MSP API and strips the credential', async () => {
+    upstream.seen.length = 0;
+    const res = await fetch(`${gate.base}/muse/status?refresh=1`, { headers: auth(NAMED.muse.secret) });
+    expect(res.status).toBe(200);
+    const forwarded = lastSeen();
+    expect(forwarded.url).toBe('/api/msp/status?refresh=1');
+    expect(forwarded.headers.authorization).toBeUndefined();
+    expect(forwarded.headers['x-connecture-scope']).toBe('public');
   });
 });
 

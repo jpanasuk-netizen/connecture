@@ -4,6 +4,12 @@ import { CONNECTORS } from '../registry.js';
 import { customStore } from '../custom.js';
 import { callApiTool, generatedTools, resolveApiTool } from '../services/api-connector.js';
 import { callProxiedTool, proxiedTools, resolveProxiedTool } from '../services/mcp-connector.js';
+import {
+  captureNote,
+  editNote,
+  readVault,
+  searchVault,
+} from '../services/vault.js';
 
 /**
  * The tool surface exposed to any MCP host that mounts connecture.
@@ -79,6 +85,101 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
       properties: {
         limit: { type: 'number', description: 'Max sessions to return (1-200). Default 20.' },
       },
+      additionalProperties: false,
+    },
+  },
+
+  // ------------------------------------------------------------------ the vault
+  // The obsidian connector has always described itself as "search and write
+  // notes" while only counting markdown files. These three are that claim: the
+  // notes are the fleet's shared memory, so reading them and adding to them are
+  // capabilities in their own right, with their own scopes.
+
+  {
+    name: 'connecture_vault_read',
+    title: 'Read the vault',
+    description:
+      'Read the owner’s vault — the fleet’s markdown notes. Pass `query` to search note text, `path` to read one note or list one folder, or neither to list the vault root. Notes carry YAML frontmatter that acts as graph edges (author, created, supports, contradicts, supersedes), which is returned parsed as well as in place. Read-only, and the answer names the vault root it came from, since connecture may be pointed at a mirror rather than the vault itself.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: {
+          type: 'string',
+          description:
+            'Vault-relative path to a note (e.g. 40-Content/X_DAILY_QUEUE.md) or a folder. Absolute paths and `..` are refused.',
+        },
+        query: {
+          type: 'string',
+          description: 'Case-insensitive substring to search note text for, with line numbers.',
+        },
+        limit: {
+          type: 'number',
+          description: 'Max notes or matches to return (1-200). Default 20.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'connecture_vault_write',
+    title: 'Capture a note',
+    description:
+      'Capture a NEW note in the vault, as a dated markdown file with edge frontmatter, defaulting to the 00-Inbox/ folder the fleet’s loop collects from. This is the only way to add a note: it refuses a filename that already exists rather than overwriting someone’s writing, so capture twice and you get two notes. To change a note that exists, use connecture_vault_edit.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Note name; becomes the filename, dated and slugified.' },
+        body: { type: 'string', description: 'Markdown body. May be empty, for a stub to fill in later.' },
+        folder: {
+          type: 'string',
+          description: 'Vault-relative folder. Default `00-Inbox`.',
+        },
+        author: {
+          type: 'string',
+          description: 'Author recorded in the frontmatter. Use your own agent name.',
+        },
+        supports: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Notes this one supports, as edge frontmatter. Bare names are wrapped in [[ ]].',
+        },
+        contradicts: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Notes this one contradicts.',
+        },
+        supersedes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Notes this one replaces.',
+        },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'connecture_vault_edit',
+    title: 'Edit a note',
+    description:
+      'Change a note that already exists in the vault. The default mode appends a new section, which cannot destroy text. mode `replace` overwrites the whole body and throws the previous one away, so it has to be asked for by name. Appending lands as an uncommitted edit in the vault’s git tree, which is how the change stays visible before anything is committed — the fleet’s own rule drafts note edits through its loop for exactly that reason.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Vault-relative path to the note, e.g. 00-Inbox/2026-09-21-note.md' },
+        text: { type: 'string', description: 'The markdown to append, or the entire new body when replacing.' },
+        mode: {
+          type: 'string',
+          enum: ['append', 'replace'],
+          description: 'Default `append`. `replace` discards the existing body.',
+        },
+        heading: {
+          type: 'string',
+          description: 'Heading for an appended section. Default `<author>, <date>`.',
+        },
+        author: { type: 'string', description: 'Who is editing. Use your own agent name.' },
+      },
+      required: ['path', 'text'],
       additionalProperties: false,
     },
   },
@@ -430,6 +531,39 @@ async function runBuiltin(
           ...(includeRecipients ? { recipients: b.recipients } : {}),
         })),
       });
+    }
+
+    case 'connecture_vault_read': {
+      if (typeof args.query === 'string' && args.query.trim() !== '') {
+        return text(searchVault({ query: args.query, limit: Number(args.limit), folder: args.path }));
+      }
+      return text(readVault({ path: args.path, limit: Number(args.limit) }));
+    }
+
+    case 'connecture_vault_write': {
+      return text(
+        captureNote({
+          name: args.name,
+          body: args.body,
+          folder: args.folder,
+          author: args.author,
+          supports: args.supports,
+          contradicts: args.contradicts,
+          supersedes: args.supersedes,
+        }),
+      );
+    }
+
+    case 'connecture_vault_edit': {
+      return text(
+        editNote({
+          path: args.path,
+          text: args.text,
+          mode: args.mode,
+          heading: args.heading,
+          author: args.author,
+        }),
+      );
     }
 
     case 'connecture_muse_sessions': {

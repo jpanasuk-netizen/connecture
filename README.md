@@ -1,5 +1,7 @@
 # Connecture
 
+**Owner: FreeBuff.**
+
 A GUI client for **Muse** (Meta's Muse Code agent) driven over the **MSP wire protocol**,
 plus a connector hub for agents, knowledge, and platforms.
 
@@ -148,8 +150,8 @@ Relevant routes:
 A published surface is only access control if the credentials are per caller. Named tokens are
 minted and revoked in the **Setup** tab (step 4, under the published surface) — the same
 `POST /api/tokens` the docs describe, now reachable without a terminal. Each token carries
-scopes (`bus:read`, `bus:write`, `mcp`, `inbox`), optionally binds to one agent for inbox access,
-and can be revoked on its own.
+scopes (`bus:read`, `bus:write`, `vault:read`, `vault:write`, `vault:edit`, `mcp`, `inbox`),
+optionally binds to one agent for inbox access, and can be revoked on its own.
 
 Two properties are the whole point, and the UI says both rather than assuming them:
 
@@ -262,7 +264,7 @@ npm run test -w server   # 23 of the 81 tests cover the fold rules
 | Connector | How it works |
 |---|---|
 | `muse` | MSP client over `muse serve` — sessions, turns, approvals, live transcript |
-| `obsidian` | Walks the vault; counts markdown |
+| `obsidian` | Walks the vault; counts markdown. The notes themselves are read and written through the vault tools — see [The vault](#the-vault) |
 | `cloudflare` | Real account-scoped API probe; also imports credentials from a paste file |
 | `openai`, `anthropic`, `deepseek`, `qwen`, `alibaba`, `darkbloom` | Live inference providers — key validated against the real model catalogue |
 | `thunderbird` | Reads every address book, pools contacts, plans 499-recipient batches |
@@ -340,6 +342,12 @@ Every endpoint above was verified by an unauthenticated request returning **401*
 MiMo was originally registered as an OpenAI-compatible chat endpoint. `mimokeys.txt` showed
 that was wrong: it is **`hermes-aibus`**, a local agent message bus on `:8787` with its own
 API, and it has been rewired accordingly.
+
+That bus used to be an outside dependency — a service living beside the repository, handed
+over as a bundle, with no way for connecture to bring it back when it died. It is now part of
+the repository at **`server/bus/bus_server.py`**, deployed by `server/scripts/start-bus.sh` or
+started by the Status tab, and `services/system.ts` resolves it before anything else. Keys
+still live in `~/aibus/bus_keys.json`, so every agent already holding one keeps working.
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
@@ -453,6 +461,57 @@ askable from the GUI the product is named for.
   `~/.config/muse/settings.json` pins `endpoint_transport.base_url`. Revert by restoring
   the backup in `~/.config/muse/backup/` and deleting the gateway.
 
+## The vault
+
+The `obsidian` connector has described itself as *“search and write notes”* since it was
+registered, while only ever counting markdown. These three tools are that claim, and they are the
+notes the fleet shares: the Obsidian vault, whose frontmatter is not decoration but the graph —
+`supports`, `contradicts`, `supersedes` are edges between notes.
+
+| Tool | Does | Scope |
+|---|---|---|
+| `connecture_vault_read` | List a folder, read one note (frontmatter parsed as well as in place), or search note text with line numbers | `vault:read` |
+| `connecture_vault_write` | Capture a **new** note into `00-Inbox/` as a dated file with edge frontmatter | `vault:write` |
+| `connecture_vault_edit` | Append a section to an existing note, or replace its whole body | `vault:edit` |
+
+Three scopes rather than one because the three acts are not equally destructive: reading cannot
+change anything, capturing cannot overwrite anything (a second capture of the same name is
+refused, not merged), and editing in place can throw a body away. A credential that should only
+ever add notes does not need the scope that can rewrite them.
+
+### Which vault it reads
+
+Resolution is explicit-beats-configured-beats-default, and the answer is reported on every read as
+`rootSource` so a surprising result can be traced rather than guessed:
+
+1. `CONNECTURE_VAULT`
+2. the `obsidian` connector's **Vault path** credential
+3. `~/house-handoff/vault-mirror` — the registry's own probe, which is a *mirror*
+
+That third one is why `rootSource` exists. A mirror is fine to read and wrong to write: it is
+synced from the live vault on another machine, so a capture that lands only in the mirror is a
+note the fleet will never see, and the next sync may overwrite it. Point the connector's Vault path
+at the live vault when you want writes to count.
+
+### What keeps it inside the vault
+
+Every path arrives from a remote caller, so it is refused rather than sanitised:
+
+- **Absolute paths, `C:\…`, and `..`** are all out. Absolute is checked before any normalisation,
+  because stripping a leading slash is how `/etc/passwd` becomes a valid-looking name.
+- **Symlinks** are resolved and re-checked after the textual check, since a link inside the vault
+  is still a way out of it.
+- **Markdown only.** A read of `notes.txt` is an error, not a silent success.
+- **Writes are atomic** (temp file plus rename), so a reader never sees half a note.
+
+### The house rule it reflects
+
+The fleet's own loop routes note edits through `vault-loop.sh` — draft in a git worktree, a critic
+pass, then commit, with history as the audit trail. These tools write the note directly, so an
+edit lands as an **uncommitted change** in the vault's git tree: visible in `git diff`, and the
+reason appending is the default and replacing has to be asked for by name. Capture — a new note in
+`00-Inbox/` — is the loop's own step one, which is why it is the write that is offered first.
+
 ## Bulk mail (Thunderbird)
 
 Reads every address book across every profile, pools the contacts, deduplicates them, and
@@ -517,7 +576,8 @@ connecture/
 │       ├── store.ts            ~/.connecture state
 │       ├── mcp/                MCP server (protocol, tools, transports, self-config)
 │       ├── services/           msp-client (MSP transport), msp-state (view fold),
-│       │                       connector probes, thunderbird, mailer, paste-import
+│       │                       connector probes, vault (notes), thunderbird, mailer,
+│       │                       paste-import
 │       ├── util/uuid.ts        UUIDv7 minting
 │       └── routes/             connectors, msp (+ SSE), mcp (streamable HTTP), thunderbird
 └── client/src/

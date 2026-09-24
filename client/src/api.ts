@@ -26,6 +26,10 @@ import type {
   MuseUserInput,
   MuseView,
   SetupView,
+  SystemControlResult,
+  SystemAction,
+  SystemPartId,
+  SystemView,
   TbDiscovery,
   TbListResult,
   TbPlan,
@@ -324,6 +328,36 @@ export const api = {
       `/inbox/${encodeURIComponent(agent)}/ack`,
       { method: 'POST', body: JSON.stringify({ upTo }) },
     ),
+
+  /**
+   * Announce a helper on the bus.
+   *
+   * The bus has no per-agent authentication, so `name` is a claim rather than an
+   * identity — anyone holding bus access can register any name. Repeats re-log
+   * the same name instead of erroring.
+   */
+  busRegister: (payload: { name: string; role?: string; model?: string; note?: string }) =>
+    json<{ ok: boolean; agent: string; endpoint: string | null }>('/bus/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // ------------------------------------------------------------------ system
+
+  /**
+   * The status board: is each part up, and can this machine start it.
+   * Local only — the gate publishes neither this nor any other control.
+   */
+  system: () => json<SystemView>('/system'),
+
+  /**
+   * Start, stop, or restart one part.
+   *
+   * Takes an action name, never a command: what actually runs is resolved on the
+   * server from this machine's own environment and known paths.
+   */
+  systemControl: (part: SystemPartId, action: SystemAction) =>
+    json<SystemControlResult>(`/system/${part}/${action}`, { method: 'POST' }),
 
   // ------------------------------------------------------------------- setup
 

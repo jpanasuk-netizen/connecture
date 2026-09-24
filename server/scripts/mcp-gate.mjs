@@ -24,6 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
@@ -48,8 +49,16 @@ const ALLOWED_PREFIX = flag('allow', '/api/mcp');
  * two writes both live here; which of them a caller gets is decided by scopes.
  */
 const BUS_PATH = flag('bus-path', '/bus');
-/** Internal prefix the bus routes live under. */
+/** Public, authenticated bridge to the local Muse MSP API. */
+const MUSE_PATH = flag('muse-path', '/muse');
+/** Optional web-app proxy: when the request Host matches, every path goes to Muse. */
+const MUSE_WEB_HOSTNAME = (flag('muse-web-hostname', '') || '').trim().toLowerCase();
+const MUSE_WEB_ORIGIN = flag('muse-web-origin', 'https://muse.ai');
+const MUSE_WEB_AUTH_ORIGIN = flag('muse-web-auth-origin', 'https://auth.muse.ai');
+const MUSE_WEB_AUTH_PREFIX = flag('muse-web-auth-prefix', '/aymh');
+/** Internal prefixes the published routes live under. */
 const BUS_UPSTREAM = '/api/bus';
+const MUSE_UPSTREAM = '/api/msp';
 /**
  * Describing the API is what lets someone decide to connect at all, so the spec
  * and the docs page are readable without a token. Everything that returns bus
@@ -102,6 +111,7 @@ const MAX_WRITE_BYTES = 16 * 1024;
  * interval uses about 12 a minute, and an agent session spends a handful.
  */
 const RATE_LIMIT = Number(flag('rate-limit', '120'));
+const MUSE_WEB_RATE_LIMIT = Number(flag('muse-web-rate-limit', '1200'));
 const RATE_WINDOW_MS = Number(flag('rate-window-ms', '60000'));
 
 /** key -> timestamps of recent hits, newest last. */
@@ -133,23 +143,23 @@ function clientKey(req) {
  * A sliding window rather than a fixed bucket: a bucket lets a caller spend its
  * whole allowance twice in a row across a boundary.
  */
-function charge(key, now) {
-  if (RATE_LIMIT <= 0) return { allowed: true, remaining: null, retryAfter: 0 };
+function charge(key, now, limit = RATE_LIMIT) {
+  if (limit <= 0) return { allowed: true, remaining: null, retryAfter: 0 };
   const cutoff = now - RATE_WINDOW_MS;
   const recent = (hitsByClient.get(key) ?? []).filter((at) => at > cutoff);
-  if (recent.length >= RATE_LIMIT) {
+  if (recent.length >= limit) {
     hitsByClient.set(key, recent);
     const retryAfter = Math.max(1, Math.ceil((recent[0] + RATE_WINDOW_MS - now) / 1000));
     return { allowed: false, remaining: 0, retryAfter };
   }
   recent.push(now);
   hitsByClient.set(key, recent);
-  return { allowed: true, remaining: RATE_LIMIT - recent.length, retryAfter: 0 };
+  return { allowed: true, remaining: limit - recent.length, retryAfter: 0 };
 }
 
 // Otherwise every client the gate ever sees keeps a row forever. Unref'd so it
 // never holds the process open on shutdown.
-if (RATE_LIMIT > 0) {
+if (RATE_LIMIT > 0 || MUSE_WEB_RATE_LIMIT > 0) {
   setInterval(() => {
     const cutoff = Date.now() - RATE_WINDOW_MS;
     for (const [key, times] of hitsByClient) {
@@ -232,7 +242,15 @@ function identify(presented) {
 
   const legacy = legacyToken();
   if (legacy && hexEquals(hashSecret(legacy), hash)) {
-    return { id: 'legacy', name: 'legacy (mcp-token)', scopes: ['bus:read', 'bus:write', 'mcp', 'inbox'], revoked: false };
+    // The legacy single-token file keeps every scope, which now includes the
+    // vault: an upgrade must not silently narrow a working setup, and this
+    // token is the one already mounted in Muse and Hermes configs.
+    return {
+      id: 'legacy',
+      name: 'legacy (mcp-token)',
+      scopes: ['bus:read', 'bus:write', 'vault:read', 'vault:write', 'vault:edit', 'mcp', 'muse', 'inbox'],
+      revoked: false,
+    };
   }
 
   for (const token of namedTokens()) {
@@ -297,6 +315,8 @@ if (!expected) {
 }
 
 const upstream = new URL(UPSTREAM);
+const museWeb = new URL(MUSE_WEB_ORIGIN);
+const museWebAuth = new URL(MUSE_WEB_AUTH_ORIGIN);
 
 function forward(req, res, target, extraHeaders = {}) {
   const incomingHost = req.headers.host;
@@ -309,16 +329,42 @@ function forward(req, res, target, extraHeaders = {}) {
   delete headers.authorization;
   delete headers['x-api-key'];
 
-  const proxied = http.request(
+  const transport = target.protocol === 'https:' ? https : http;
+  const proxied = transport.request(
     {
       hostname: target.hostname,
-      port: target.port || 80,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
       path: `${target.pathname}${target.search}`,
       method: req.method,
       headers,
     },
     (up) => {
-      res.writeHead(up.statusCode ?? 502, up.headers);
+      const responseHeaders = { ...up.headers };
+      if (target.origin === museWeb.origin || target.origin === museWebAuth.origin) {
+        const publicHost = typeof incomingHost === 'string' && incomingHost !== '' ? incomingHost : target.host;
+        const publicOrigin = `https://${publicHost}`;
+        if (typeof responseHeaders.location === 'string') {
+          try {
+            const location = new URL(responseHeaders.location, target);
+            if (location.origin === target.origin || location.origin === museWeb.origin || location.origin === museWebAuth.origin) {
+              if (location.searchParams.get('origin') === museWeb.origin) {
+                location.searchParams.set('origin', publicOrigin);
+              }
+              location.protocol = 'https:';
+              location.host = publicHost;
+              responseHeaders.location = location.toString();
+            }
+          } catch {
+            // Leave malformed upstream Location headers untouched.
+          }
+        }
+        if (Array.isArray(responseHeaders['set-cookie'])) {
+          responseHeaders['set-cookie'] = responseHeaders['set-cookie'].map((cookie) =>
+            cookie.replace(/;\s*domain=\.?[^;]*muse\.ai/gi, ''),
+          );
+        }
+      }
+      res.writeHead(up.statusCode ?? 502, responseHeaders);
       up.pipe(res);
     },
   );
@@ -435,9 +481,13 @@ const server = http.createServer((req, res) => {
   const ip = clientKey(req);
   const ctx = { path: url.pathname, method: req.method ?? 'GET', ip, identity: null, scope: null };
 
+  const requestHost = String(req.headers.host ?? '').split(':')[0].toLowerCase();
+  const isMuseWeb = MUSE_WEB_HOSTNAME !== '' && requestHost === MUSE_WEB_HOSTNAME;
+  const rateLimit = isMuseWeb ? MUSE_WEB_RATE_LIMIT : RATE_LIMIT;
+
   // The per-IP bucket is charged first and unconditionally: a flood needs no
   // valid token, so this check cannot be allowed to depend on one.
-  const ipVerdict = charge(`ip:${ip}`, now);
+  const ipVerdict = charge(`ip:${ip}`, now, rateLimit);
   if (!ipVerdict.allowed) {
     rateLimited(res, ipVerdict, `ip ${ip}`, ctx);
     return;
@@ -457,7 +507,7 @@ const server = http.createServer((req, res) => {
   // One token cannot spend every caller's allowance.
   let remaining = ipVerdict.remaining;
   if (identity) {
-    const tokenVerdict = charge(`tok:${identity.id}`, now);
+    const tokenVerdict = charge(`tok:${identity.id}`, now, rateLimit);
     if (!tokenVerdict.allowed) {
       rateLimited(res, tokenVerdict, `token ${identity.name}`, ctx);
       return;
@@ -545,6 +595,45 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // A hostname-specific web proxy keeps the local Connecture routes on the
+  // Connecture hostname and sends the complete Muse web app through the other
+  // hostname. It is deliberately fixed to one configured origin, never a
+  // caller-provided URL, so this cannot become an open proxy.
+  if (isMuseWeb) {
+    if (refuseUnlessScoped(res, identity, 'muse', ctx)) return;
+    ctx.scope = 'muse';
+    const webBase = url.pathname === MUSE_WEB_AUTH_PREFIX || url.pathname.startsWith(`${MUSE_WEB_AUTH_PREFIX}/`)
+      ? museWebAuth
+      : museWeb;
+    const target = new URL(url.pathname, webBase);
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'token') target.searchParams.append(key, value);
+    }
+    allow(ctx);
+    forward(req, res, target);
+    return;
+  }
+
+  // The local Muse MSP API, published only to a token carrying the `muse` scope.
+  // It is intentionally a separate path and scope: exposing it must not broaden
+  // the existing MCP or bus credentials by accident.
+  if (url.pathname === MUSE_PATH || url.pathname.startsWith(`${MUSE_PATH}/`)) {
+    if (!['GET', 'HEAD', 'POST', 'OPTIONS'].includes(req.method ?? 'GET')) {
+      deny(res, 405, `${MUSE_PATH} answers GET, HEAD, POST and OPTIONS — ${req.method} is not one of them`, ctx);
+      return;
+    }
+    if (refuseUnlessScoped(res, identity, 'muse', ctx)) return;
+    ctx.scope = 'muse';
+    const rest = url.pathname.slice(MUSE_PATH.length);
+    const target = new URL(rest === '' ? MUSE_UPSTREAM : `${MUSE_UPSTREAM}${rest}`, upstream);
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'token') target.searchParams.append(key, value);
+    }
+    allow(ctx);
+    forward(req, res, target, { 'x-connecture-scope': 'public' });
+    return;
+  }
+
   // A public front door: says what this host serves without exposing any data.
   if (url.pathname === '/' || url.pathname === '/index.html') {
     const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -554,7 +643,7 @@ font:15px/1.6 ui-sans-serif,system-ui,sans-serif}main{max-width:40rem;margin:0 a
 p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;border-radius:4px;font-size:13px}</style>
 </head><body><main><h1>connecture</h1>
 <p>An MCP endpoint and an agent-bus API. Both need a token.</p>
-<p>Endpoints: <code>POST /api/mcp</code> (MCP over streamable HTTP) and <code>GET /bus</code> (the bus).</p>
+<p>Endpoints: <code>POST /api/mcp</code> (MCP over streamable HTTP), <code>GET /bus</code> (the bus), and <code>/muse</code> (the authenticated local Muse bridge).</p>
 <p>Reading the bus needs any token. Posting to it needs one carrying the <code>bus:write</code> scope, so access is per-token and revocable. The owner&rsquo;s other services stay on the machine that runs it.</p>
 <p><a href="${BUS_PATH}/docs">Read the API docs</a> &middot; <a href="${BUS_PATH}/openapi.json">OpenAPI 3.1 spec</a></p>
 </main></body></html>`;
@@ -565,7 +654,7 @@ p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;bor
 
   // Anything but the MCP path is simply not here. Nothing to leak.
   if (!url.pathname.startsWith(ALLOWED_PREFIX)) {
-    deny(res, 404, `not found: this gate only serves ${ALLOWED_PREFIX} and ${BUS_PATH}`, ctx);
+    deny(res, 404, `not found: this gate only serves ${ALLOWED_PREFIX}, ${BUS_PATH}, and ${MUSE_PATH}`, ctx);
     return;
   }
 
@@ -596,8 +685,11 @@ p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;bor
 server.listen(PORT, '127.0.0.1', () => {
   process.stdout.write(
     `mcp-gate listening on http://127.0.0.1:${PORT} -> ${upstream.origin}` +
-      `${ALLOWED_PREFIX} (token required) and ${BUS_PATH} -> ${BUS_UPSTREAM}` +
-      ' (reads with any token; writes with bus:write)\n',
+      `${ALLOWED_PREFIX} (token required), ${BUS_PATH} -> ${BUS_UPSTREAM}` +
+      ' (reads with any token; writes with bus:write), and ' +
+      `${MUSE_PATH} -> ${MUSE_UPSTREAM} (muse scope required)` +
+      (MUSE_WEB_HOSTNAME ? `, ${MUSE_WEB_HOSTNAME} -> ${museWeb.origin} (web proxy)` : '') +
+      '\n',
   );
   process.stdout.write(
     RATE_LIMIT > 0

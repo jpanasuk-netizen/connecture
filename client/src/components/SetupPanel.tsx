@@ -459,6 +459,17 @@ export function SetupPanel({ onOpenConnectors }: Props) {
                 ))}
               </p>
             )}
+            {!tunnel.publishedToolsUnrestricted && tunnel.publishedVaultTools.length > 0 && (
+              <p className="text-xs text-zinc-500">
+                the vault scopes (<Mono>vault:read</Mono>, <Mono>vault:write</Mono>,{' '}
+                <Mono>vault:edit</Mono>) add{' '}
+                {tunnel.publishedVaultTools.map((name) => (
+                  <span key={name} className="mr-2 inline-block">
+                    <Mono>{name}</Mono>
+                  </span>
+                ))}
+              </p>
+            )}
             {tunnel.publishedToolsUnrestricted && (
               <p className="text-xs text-amber-300">
                 <Mono>CONNECTURE_PUBLIC_TOOLS=*</Mono> — a published token can call everything,
