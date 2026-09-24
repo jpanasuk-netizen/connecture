@@ -79,7 +79,7 @@ export interface StaypleState {
   log: { at: string; kind: string; detail: string }[];
 }
 
-const HOME = join(homedir(), '.connecture');
+const HOME = process.env.CONNECTURE_HOME || join(homedir(), '.connecture');
 const FILE = join(HOME, 'stayple.json');
 const DEPARTMENTS = ['Dispatch', 'Engineering', 'Growth', 'Ops', 'Lab', 'Finance'];
 
@@ -193,7 +193,7 @@ export const stayple = {
     notes?: string;
   }): Employee {
     const s = load();
-    const name = input.name.trim();
+    const name = (input.name ?? '').trim();
     if (!name) throw new Error('an employee needs a name');
     const emp: Employee = {
       id: randomUUID(),
@@ -232,7 +232,7 @@ export const stayple = {
 
   openTicket(input: {
     title: string;
-    brief: string;
+    brief?: string;
     department?: string;
     assigneeId?: string | null;
     gate?: TicketGate;

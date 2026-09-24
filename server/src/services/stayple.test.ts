@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,8 @@ describe('stayple', () => {
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'stayple-'));
     process.env.CONNECTURE_HOME = dir;
+    process.env.HOME = dir;
+    process.env.USERPROFILE = dir;
     // Isolate the store path by pointing HOME at the temp dir for this module.
     process.env.HOME = dir;
     process.env.USERPROFILE = dir;
@@ -73,14 +75,14 @@ describe('stayple', () => {
   });
 
   it('unblock is the human yes', () => {
-    const t = stayple.openTicket({ title: 'Pay the bill', gate: 'human' });
+    const t = stayple.openTicket({ title: 'Pay the bill', brief: 'the electric bill', gate: 'human' });
     const cleared = stayple.unblock(t.id, 'Jeremy');
     expect(cleared.gate).toBe('none');
   });
 
   it('assigns work to an employee and tracks status', () => {
     const emp = stayple.hire({ name: 'Eve', harness: 'hermes', role: 'Status', department: 'Ops' });
-    const t = stayple.openTicket({ title: 'Refresh hunt board' });
+    const t = stayple.openTicket({ title: 'Refresh hunt board', brief: 'pull the latest hunt table' });
     const a = stayple.assign(t.id, emp.id);
     expect(a.status).toBe('assigned');
     expect(a.assigneeId).toBe(emp.id);
