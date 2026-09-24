@@ -187,8 +187,8 @@ export const stayple = {
   hire(input: {
     name: string;
     harness: Harness;
-    role: string;
-    department: string;
+    role?: string;
+    department?: string;
     busName?: string | null;
     notes?: string;
   }): Employee {
