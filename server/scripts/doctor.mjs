@@ -1,6 +1,6 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /**
- * Connecture doctor — one command a new user can run and trust.
+ * Connecture doctor â€” one command a new user can run and trust.
  *
  * Answers "is this thing actually working?" without reading source: probes the
  * API, walks the first-run chain, and prints one line per check. Exit 0 when
@@ -12,11 +12,11 @@ const BASE = process.env.CONNECTURE_URL ?? 'http://127.0.0.1:8765';
 let failed = 0;
 
 function ok(name, detail = '') {
-  console.log(`  ✓ ${name}${detail ? ` — ${detail}` : ''}`);
+  console.log(`  âœ“ ${name}${detail ? ` â€” ${detail}` : ''}`);
 }
 function bad(name, detail) {
   failed += 1;
-  console.log(`  ✗ ${name} — ${detail}`);
+  console.log(`  âœ— ${name} â€” ${detail}`);
 }
 
 async function get(path) {
@@ -25,12 +25,12 @@ async function get(path) {
   return { status: res.status, body };
 }
 
-console.log(`Connecture doctor → ${BASE}\n`);
+console.log(`Connecture doctor â†’ ${BASE}\n`);
 
 // 1. Server up and versioned
 try {
   const { status, body } = await get('/api/health');
-  if (status === 200 && body.ok) ok('server', `v${body.version} · ${body.store}`);
+  if (status === 200 && body.ok) ok('server', `v${body.version} Â· ${body.store}`);
   else bad('server', `HTTP ${status}`);
 } catch (e) {
   bad('server', `not reachable (${e.message}). Start it: cd ~/connecture && npm start`);
@@ -60,7 +60,7 @@ try {
 try {
   const { status, body } = await get('/api/tokens');
   const live = (body.tokens ?? []).filter((t) => t.revokedAt === null).length;
-  if (status === 200) ok('tokens', `${live} live · mint in the Tokens tab`);
+  if (status === 200) ok('tokens', `${live} live Â· mint in the Tokens tab`);
   else bad('tokens', `HTTP ${status}`);
 } catch (e) {
   bad('tokens', e.message);
@@ -69,9 +69,9 @@ try {
 // 5. Status board (process controls)
 try {
   const { status, body } = await get('/api/system');
-  if (status === 200 && body.parts) {
-    const ups = body.parts.filter((p) => p.state === 'up' || p.state === 'running').length;
-    ok('status board', `${body.parts.length} parts tracked, ${ups} up`);
+  if (status === 200 && body.services ?? body.parts ?? []) {
+    const ups = body.services ?? body.parts ?? [].filter((p) => p.state === 'up' || p.state === 'running').length;
+    ok('status board', `${body.services ?? body.parts ?? [].length} parts tracked, ${ups} up`);
   } else bad('status board', `HTTP ${status}`);
 } catch (e) {
   bad('status board', e.message);
@@ -80,8 +80,8 @@ try {
 // 6. Bus (optional but expected in a working rig)
 try {
   const { status, body } = await get('/api/bus/messages?limit=1');
-  if (status === 200) ok('bus traffic', `bus=${body.bus ?? '—'} · live poll is 3s in the GUI`);
-  else bad('bus traffic', `HTTP ${status} — ${body.error ?? 'start the bus from Status'}`);
+  if (status === 200) ok('bus traffic', `bus=${body.bus ?? 'â€”'} Â· live poll is 3s in the GUI`);
+  else bad('bus traffic', `HTTP ${status} â€” ${body.error ?? 'start the bus from Status'}`);
 } catch (e) {
   bad('bus traffic', e.message);
 }
@@ -108,7 +108,7 @@ try {
 try {
   const { status, body } = await get('/api/stayple');
   if (status === 200 && body.company) {
-    ok('stayple HQ', `${body.counts?.employees ?? 0} on the floor · ${body.counts?.open ?? 0} work orders`);
+    ok('stayple HQ', `${body.counts?.employees ?? 0} on the floor Â· ${body.counts?.open ?? 0} work orders`);
   } else bad('stayple HQ', `HTTP ${status}`);
 } catch (e) {
   bad('stayple HQ', e.message);
@@ -132,7 +132,7 @@ try {
 
 console.log('');
 if (failed === 0) {
-  console.log('All green. Open the GUI and use it — nothing left to guess.');
+  console.log('All green. Open the GUI and use it â€” nothing left to guess.');
   process.exit(0);
 } else {
   console.log(`${failed} check(s) failed. Fix those before relying on the GUI.`);
