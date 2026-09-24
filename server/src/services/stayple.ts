@@ -26,6 +26,7 @@ export type Harness =
   | 'codex'
   | 'grok'
   | 'muse'
+  | 'devin'
   | 'mimo'
   | 'local'
   | 'custom';

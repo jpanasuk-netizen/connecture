@@ -1,4 +1,4 @@
-export type ConnectorCategory = 'agent' | 'knowledge' | 'inference' | 'platform';
+﻿export type ConnectorCategory = 'agent' | 'knowledge' | 'inference' | 'platform';
 export type ConnectorStatus = 'ready' | 'needs-auth' | 'not-installed';
 export type AuthKind = 'none' | 'local' | 'apiKey' | 'oauth' | 'localPath';
 
@@ -104,12 +104,12 @@ export interface ConnectorView {
   auth: AuthSpec;
   /** `builtin` unless the user added this at runtime. */
   kind: ConnectorKind;
-  /** The stored definition, for an added connector — what the edit form loads. */
+  /** The stored definition, for an added connector â€” what the edit form loads. */
   custom?: CustomConnectorDef;
   inventory?: ConnectorInventory;
   state: {
     enabled: boolean;
-    /** Masked placeholders only — real values never leave the server. */
+    /** Masked placeholders only â€” real values never leave the server. */
     credentials: Record<string, string>;
     lastCheckedAt?: string;
     lastStatus?: 'ok' | 'error' | 'unknown';
@@ -432,7 +432,7 @@ export interface MuseSubscriptionUsage {
 
 /**
  * The server-side fold of one session's view stream. This is the transcript the
- * panel renders — it arrives whole on `state` events, so a reconnect never
+ * panel renders â€” it arrives whole on `state` events, so a reconnect never
  * leaves a half-applied transcript behind.
  */
 export interface MuseView {
@@ -509,7 +509,7 @@ export interface TokenSummary {
   legacy?: boolean;
 }
 
-/** One access record, written by the gate — which is what sees the traffic. */
+/** One access record, written by the gate â€” which is what sees the traffic. */
 export interface TokenAuditEntry {
   ts: string;
   tokenId: string;
@@ -607,7 +607,7 @@ export interface BusWindow {
 /**
  * A frame as the archive stores it: the bus frame plus the archive's own cursor.
  *
- * `seq` is what `since` and `until` refer to, never the bus's `id` — the bus
+ * `seq` is what `since` and `until` refer to, never the bus's `id` â€” the bus
  * re-issues those after a restart, so a cursor built on them goes dead.
  */
 export interface ArchivedFrame extends BusMessage {
@@ -645,7 +645,7 @@ export interface BusArchiveView {
  * One retained message, as the delivery layer stores it.
  *
  * Not a bus frame: `busId` is the bus's id for the message it came from, and the
- * rest is what the delivery layer knows about handing it over — which is why
+ * rest is what the delivery layer knows about handing it over â€” which is why
  * this is read from `/api/inbox` rather than from the bus itself.
  */
 export interface InboxMessage {
@@ -669,7 +669,7 @@ export interface InboxMessage {
 /** An agent registered to receive what concerns it. */
 export interface InboxSubscription {
   agent: string;
-  /** Other names the same agent answers to — the roster may know it as another. */
+  /** Other names the same agent answers to â€” the roster may know it as another. */
   aliases: string[];
   /** POST each new message here. */
   webhook?: string;
@@ -931,6 +931,7 @@ export type StaypleHarness =
   | 'codex'
   | 'grok'
   | 'muse'
+  | 'devin'
   | 'mimo'
   | 'local'
   | 'custom';

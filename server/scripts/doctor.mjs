@@ -68,13 +68,14 @@ try {
 
 // 5. Status board (process controls)
 try {
-  const { status, body } = await get('/api/system');
-  if (status === 200 && body.services ?? body.parts ?? []) {
-    const ups = body.services ?? body.parts ?? [].filter((p) => p.state === 'up' || p.state === 'running').length;
-    ok('status board', `${body.services ?? body.parts ?? [].length} parts tracked, ${ups} up`);
-  } else bad('status board', `HTTP ${status}`);
+  const { status, body } = await get("/api/system");
+  const list = body.services || body.parts || [];
+  if (status === 200 && Array.isArray(list)) {
+    const ups = list.filter((p) => p.state === "up" || p.state === "running").length;
+    ok("status board", list.length + " parts tracked, " + ups + " up");
+  } else bad("status board", "HTTP " + status);
 } catch (e) {
-  bad('status board', e.message);
+  bad("status board", e.message);
 }
 
 // 6. Bus (optional but expected in a working rig)

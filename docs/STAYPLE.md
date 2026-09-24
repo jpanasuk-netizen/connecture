@@ -1,4 +1,4 @@
-# Stayple — HQ
+﻿# Stayple â€” HQ
 
 Paperclip's shape, our name: **any agent harness earns a badge** and the
 company gets real work done. Badge color is just `hermes` / `openclaw` /
@@ -13,7 +13,7 @@ Work is a **work order** with a desk, a sign-off, and a **receipt**.
 | harness | badge color |
 | role | desk / title |
 | department | floor (Dispatch, Engineering, Growth, Ops, Lab, Finance) |
-| busName | extension — how you reach their desk |
+| busName | extension â€” how you reach their desk |
 | ticket | work order |
 | brief | memo |
 | evidence | **receipt** (required to ship) |
@@ -30,28 +30,28 @@ Work is a **work order** with a desk, a sign-off, and a **receipt**.
 ## The three house rules
 
 1. **Receipt before Shipped.** `complete` refuses without `evidence`. A claim
-   without a receipt is not done — it is a story.
+   without a receipt is not done â€” it is a story.
 2. **Corner-office sign-off.** Spend / send / public-post work orders sit at
    `gate: human` until someone hits *greenlight* after Jeremy says yes.
 3. **Badge, not a fork.** Hiring a Codex employee is the same call as hiring a
    Hermes one. One floor, many badges.
 
-## API (local only — never through the publish gate)
+## API (local only â€” never through the publish gate)
 
 | Call | Floor action |
 |---|---|
 | `GET /api/stayple` | org chart + docket + water-cooler tape |
 | `POST /api/stayple/employees` | put a badge on the floor |
-| `POST .../park` · `.../rehire` | bench / back on the floor |
+| `POST .../park` Â· `.../rehire` | bench / back on the floor |
 | `POST /api/stayple/tickets` | open a work order (`gate: human` when it spends or ships mail) |
 | `POST .../assign` | give it a desk |
-| `POST .../status` | open → assigned → in_progress → review |
-| `POST .../complete` | **ship it** — file the receipt (`humanApproved` if gated) |
+| `POST .../status` | open â†’ assigned â†’ in_progress â†’ review |
+| `POST .../complete` | **ship it** â€” file the receipt (`humanApproved` if gated) |
 | `POST .../unblock` | corner-office **greenlight** |
 
 ## GUI
 
-`#stayple` — HQ board, 5s refresh. Recruit form with badge color, org chart
+`#stayple` â€” HQ board, 5s refresh. Recruit form with badge color, org chart
 with *to the bench* / *back on the floor*, work orders with desk assignment,
 receipt field, *Ship it*, and *greenlight*.
 

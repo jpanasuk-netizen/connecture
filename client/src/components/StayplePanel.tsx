@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { StaypleEmployee, StaypleTicket, StaypleView } from '../types';
 
 /**
- * Stayple — HQ.
+ * Stayple â€” HQ.
  *
  * Paperclip's idea, ours by name: every harness is an employee, work is a
  * ticket, and Done needs a receipt. Human-gated tickets (spend / send / post)
  * stay blocked until Jeremy unblocks them.
  */
 
-const HARNESSES = ['hermes', 'openclaw', 'claude-code', 'codex', 'grok', 'muse', 'mimo', 'local', 'custom'] as const;
+const HARNESSES = ['hermes', 'openclaw', 'claude-code', 'codex', 'grok', 'muse', 'devin', 'mimo', 'local', 'custom'] as const;
 
 function Badge({ tone, children }: { tone: string; children: React.ReactNode }) {
   return (
@@ -139,7 +139,7 @@ export function StayplePanel() {
     }
   };
 
-  const nameOf = (id: string | null) => view?.employees.find((e) => e.id === id)?.name ?? '—';
+  const nameOf = (id: string | null) => view?.employees.find((e) => e.id === id)?.name ?? 'â€”';
 
   return (
     <div className="space-y-4">
@@ -168,7 +168,7 @@ export function StayplePanel() {
       <section className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
         <h3 className="text-sm font-medium text-zinc-200">Recruit</h3>
         <p className="mt-1 text-[11px] text-zinc-500">
-          Any harness can join as an employee — Hermes, OpenClaw, Claude Code, Codex, Grok, Muse, local.
+          Any harness can join as an employee â€” Hermes, OpenClaw, Claude Code, Codex, Grok, Muse, local.
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input value={hireName} onChange={(e) => setHireName(e.target.value)} placeholder="name"
@@ -185,7 +185,7 @@ export function StayplePanel() {
           </select>
           <button type="button" disabled={busy === 'hire' || !hireName.trim()} onClick={() => void hire()}
             className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-50">
-            {busy === 'hire' ? 'Recruiting…' : 'Recruit'}
+            {busy === 'hire' ? 'Recruitingâ€¦' : 'Recruit'}
           </button>
         </div>
       </section>
@@ -221,7 +221,7 @@ export function StayplePanel() {
         <div className="mt-3 space-y-2">
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="work order title"
             className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200" />
-          <textarea value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="memo — what “shipped” looks like"
+          <textarea value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="memo â€” what â€œshippedâ€ looks like"
             rows={2} className="w-full rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200" />
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-1 text-[11px] text-zinc-400">
@@ -234,7 +234,7 @@ export function StayplePanel() {
             </select>
             <button type="button" disabled={busy === 'ticket' || !title.trim()} onClick={() => void openTicket()}
               className="rounded-md bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-500 disabled:opacity-50">
-              {busy === 'ticket' ? 'Opening…' : 'Open work order'}
+              {busy === 'ticket' ? 'Openingâ€¦' : 'Open work order'}
             </button>
           </div>
         </div>
@@ -266,7 +266,7 @@ export function StayplePanel() {
                   >
                     <option value="">unassigned</option>
                     {(view?.employees ?? []).filter((e) => e.status === 'active').map((e) => (
-                      <option key={e.id} value={e.id}>{e.name} · {e.harness}</option>
+                      <option key={e.id} value={e.id}>{e.name} Â· {e.harness}</option>
                     ))}
                   </select>
                   <input
@@ -291,7 +291,7 @@ export function StayplePanel() {
             </div>
           ))}
           {(view?.tickets ?? []).length === 0 && (
-            <p className="py-3 text-[11px] text-zinc-600">Docket is empty. Open a work order — the floor is the point.</p>
+            <p className="py-3 text-[11px] text-zinc-600">Docket is empty. Open a work order â€” the floor is the point.</p>
           )}
         </div>
       </section>
