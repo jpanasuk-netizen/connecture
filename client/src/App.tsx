@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import type { ConnectorView } from './types';
 import { ConnectorGrid } from './components/ConnectorGrid';
@@ -137,7 +137,7 @@ export function App() {
             )}
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500">
-            FreeBuff · chat with Muse, and connect the tools you already use
+            FreeBuff Â· chat with Muse, and connect the tools you already use
           </p>
         </div>
         <nav className="flex gap-1 rounded-lg border border-zinc-800 p-1">
@@ -165,17 +165,18 @@ export function App() {
             className="shrink-0 rounded px-1 text-amber-300 hover:bg-amber-500/20"
             aria-label="Dismiss"
           >
-            ✕
+            âœ•
           </button>
         </div>
       )}
 
       <main className="flex-1">
         {!loaded ? (
-          <p className="text-sm text-zinc-500">Loading connectors…</p>
+          <p className="text-sm text-zinc-500">Loading connectorsâ€¦</p>
+        ) : tab === 'stayple' ? (
+          <StayplePanel />
         ) : tab === 'status' ? (
-          {route === 'stayple' && <StayplePanel />}
-        <StatusPanel />
+          <StatusPanel />
         ) : tab === 'connectors' ? (
           <ConnectorGrid
             connectors={connectors}
