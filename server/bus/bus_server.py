@@ -91,7 +91,36 @@ print("ENDPOINT", keys["base_url"], flush=True)
 print("API_KEY", PRIMARY, flush=True)
 
 LOCK = Lock()
-MSG_ID = [0]
+
+
+def _seed_id() -> int:
+    """Highest id already in the store, so ids survive a restart.
+
+    The counter used to start at zero on every boot while _tail kept handing
+    back old frames with their original ids: a restarted bus re-issued ids that
+    were already in the window, and any reader with a cursor (connecture's
+    delivery layer) silently skipped everything below it. Seeding from the
+    store makes ids monotonic across restarts.
+    """
+    if not STORE.is_file():
+        return 0
+    highest = 0
+    try:
+        with open(STORE, "rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 1_000_000))  # ids are monotonic; the tail suffices
+            for line in f.read().decode(errors="replace").splitlines():
+                try:
+                    highest = max(highest, int(json.loads(line).get("id") or 0))
+                except (ValueError, AttributeError):
+                    continue
+    except OSError:
+        return 0
+    return highest
+
+
+MSG_ID = [_seed_id()]
 
 
 def valid_key(req) -> bool:
