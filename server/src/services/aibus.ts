@@ -44,6 +44,12 @@ export interface BusMessage {
   payload?: unknown;
   ts?: number;
   agent?: string;
+  /** Caller-chosen unique id, for de-duplication across a store-and-forward relay. */
+  mid?: string;
+  /** The bus id this message answers. */
+  replyTo?: number;
+  /** Conversation key, free text. */
+  thread?: string;
   [k: string]: unknown;
 }
 
@@ -58,6 +64,7 @@ export interface BusAgent {
 async function call<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
+  timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
   const { url, key } = busConfig();
   if (!key) throw new Error(NO_KEY_HINT);
@@ -72,7 +79,7 @@ async function call<T>(
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     // A refused connection is the common failure, and "fetch failed" hides the
@@ -109,11 +116,21 @@ async function call<T>(
  * stored — which is exactly when a setup page needs to know whether the bus is
  * even running. Uses the configured URL but never the key.
  */
-export async function busHealth(): Promise<{ ok: boolean; bus: string; port: number | null }> {
+export interface BusHealth {
+  ok: boolean;
+  bus: string;
+  port: number | null;
+  /** Highest id issued, when the bus is new enough to say. */
+  lastId: number | null;
+  /** Capabilities the bus advertises; an old bus advertises none. */
+  features: string[];
+}
+
+export async function busHealth(timeoutMs = TIMEOUT_MS): Promise<BusHealth> {
   const { url } = busConfig();
   let res: Response;
   try {
-    res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     throw new Error(`no bus listening at ${url} — is hermes-aibus running? (${detail})`);
@@ -123,8 +140,16 @@ export async function busHealth(): Promise<{ ok: boolean; bus: string; port: num
     ok?: boolean;
     bus?: string;
     port?: number;
+    lastId?: number;
+    features?: unknown;
   };
-  return { ok: body.ok ?? true, bus: body.bus ?? 'hermes-aibus', port: body.port ?? null };
+  return {
+    ok: body.ok ?? true,
+    bus: body.bus ?? 'hermes-aibus',
+    port: body.port ?? null,
+    lastId: Number.isFinite(Number(body.lastId)) ? Number(body.lastId) : null,
+    features: Array.isArray(body.features) ? body.features.map(String) : [],
+  };
 }
 
 /** The bus roster, from the registration records it keeps. */
@@ -147,13 +172,47 @@ export async function busAgents(): Promise<{
 
 /** Recent bus traffic. The bus itself caps the history it returns. */
 export async function busRead(limit = 20): Promise<BusMessage[]> {
-  const body = await call<{ messages?: BusMessage[] }>('/v1/messages');
-  const messages = Array.isArray(body.messages) ? body.messages : [];
-  // The bus hands back up to 50; trim to what was asked for, newest last.
   // Sanitised here rather than trusting the caller: `slice(0, NaN)` is 0, which
-  // would quietly return the entire history instead of a bounded window.
-  const wanted = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 50) : 20;
+  // would quietly return the entire history instead of a bounded window. The
+  // bus caps a window read at 200.
+  const wanted = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 200) : 20;
+  const body = await call<{ messages?: BusMessage[] }>(`/v1/messages?limit=${wanted}`);
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  // An old bus ignores `limit` and hands back 50; trim to what was asked for,
+  // newest last.
   return messages.slice(-wanted);
+}
+
+/**
+ * Cursor read: every frame with id > `since`, oldest first, up to `limit`.
+ *
+ * With `waitS` > 0 the bus holds the request open until something lands or
+ * the wait runs out, so a reader can follow the bus without a tight poll.
+ * Needs a bus that advertises the `since` feature; an older bus answers the
+ * same path with its rolling window, which is why `busReadSince` checks the
+ * shape and tells the caller when it has been handed a window instead.
+ */
+export async function busReadSince(
+  since: number,
+  limit = 100,
+  waitS = 0,
+): Promise<{ messages: BusMessage[]; lastId: number | null; cursorSupported: boolean }> {
+  const wait = Math.max(0, Math.min(Math.trunc(waitS), 30));
+  const body = await call<{ messages?: BusMessage[]; lastId?: number; since?: number }>(
+    `/v1/messages?since=${Math.max(0, Math.trunc(since))}&limit=${Math.max(1, Math.min(Math.trunc(limit), 500))}` +
+      (wait > 0 ? `&wait=${wait}` : ''),
+    {},
+    wait > 0 ? (wait + 10) * 1000 : TIMEOUT_MS,
+  );
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  // An old bus ignores `since` and returns its window; it also never echoes
+  // `since` back. That echo is the tell.
+  const cursorSupported = body.since !== undefined;
+  return {
+    messages: cursorSupported ? messages : messages.filter((m) => Number(m.id) > since),
+    lastId: Number.isFinite(Number(body.lastId)) ? Number(body.lastId) : null,
+    cursorSupported,
+  };
 }
 
 export interface BusPost {
@@ -162,6 +221,9 @@ export interface BusPost {
   topic?: string;
   text: string;
   payload?: unknown;
+  mid?: string;
+  replyTo?: number;
+  thread?: string;
 }
 
 /** Post one message. `to: '*'` is a broadcast, which is the usual intent. */
@@ -175,6 +237,9 @@ export async function busSend(post: BusPost): Promise<BusMessage> {
       topic: post.topic ?? 'default',
       text: post.text,
       ...(post.payload !== undefined ? { payload: post.payload } : {}),
+      ...(post.mid !== undefined ? { mid: post.mid } : {}),
+      ...(post.replyTo !== undefined ? { replyTo: post.replyTo } : {}),
+      ...(post.thread !== undefined ? { thread: post.thread } : {}),
     },
   });
   return { id: result.id, ...(result.echo ?? {}) };

@@ -1,22 +1,16 @@
 ﻿import { randomUUID } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 /**
- * Stayple â€” the company layer.
+ * Stayple — the company layer on top of the bus.
  *
- * Stolen shamelessly from Paperclip's shape: any agent harness (Hermes,
- * OpenClaw, Claude Code, Codex, Grok, Muse, local, â€¦) joins as an EMPLOYEE of
- * one company and gets real work done. The harness is just an employee badge;
- * the work is tickets with owners, gates, and evidence.
+ * Employees are seats. Tickets are work with one assignee. Done needs a
+ * receipt. Spend / send / public post stays gated until a human says yes.
+ * Who is live is not stored here: that is a read of the wire (see stayple-wire).
  *
- * Design commitments:
- *   1. **Evidence before Done.** A ticket cannot close without `evidence`.
- *   2. **Human gates.** Spend / send / public post tickets stay blocked until a
- *      human unblocks them â€” the house charter, not an afterthought.
- *   3. **Harness is a badge, not a fork.** One employee model for every wire.
- *   4. **State lives beside connecture**, not in the repo: `~/.connecture/stayple.json`.
+ * State lives beside connecture, not in the repo: `~/.connecture/stayple.json`.
  */
 
 export type Harness =
@@ -42,6 +36,11 @@ export interface Employee {
   department: string;
   /** Bus agent name, so Stayple can hand real work to the existing bus. */
   busName: string | null;
+  /**
+   * Employee id of the person this seat reports to. Null is the top of the line.
+   * Missing on old files is filled from the house map once, then left alone.
+   */
+  reportsTo: string | null;
   status: EmployeeStatus;
   hiredAt: string;
   notes: string;
@@ -55,7 +54,10 @@ export interface Ticket {
   title: string;
   brief: string;
   department: string;
+  /** The one seat that owns this ticket. */
   assigneeId: string | null;
+  /** Set when the ticket is aimed at a company goal. */
+  goalId: string | null;
   status: TicketStatus;
   /** `human` = spend/send/public-post. Stays blocked until a human says go. */
   gate: TicketGate;
@@ -65,27 +67,97 @@ export interface Ticket {
   updatedAt: string;
 }
 
+export interface Goal {
+  id: string;
+  title: string;
+  detail: string;
+  status: 'open' | 'met';
+}
+
 export interface Company {
   name: string;
   motto: string;
+  /** What the company is for. One sentence, shown above the goals. */
+  mission: string;
   foundedAt: string;
   departments: string[];
 }
 
 export interface StaypleState {
   company: Company;
+  goals: Goal[];
   employees: Employee[];
   tickets: Ticket[];
   /** Append-only hire/assign/close log. */
   log: { at: string; kind: string; detail: string }[];
 }
 
+/** A rule the HTTP layer should surface with a specific status. */
+export class StaypleError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+    this.name = 'StaypleError';
+  }
+}
+
 const HOME = process.env.CONNECTURE_HOME || join(homedir(), '.connecture');
 const FILE = join(HOME, 'stayple.json');
 const DEPARTMENTS = ['Dispatch', 'Engineering', 'Growth', 'Ops', 'Lab', 'Finance'];
+const GOAL_CAP = 8;
+
+export const DEFAULT_MISSION =
+  'Run one company on the wire: seats show live only when the bus has seen them, work ships with a receipt, and spend, send, and public posts wait for Jeremy.';
+
+/**
+ * Who reports to whom in this house, keyed by bus name.
+ * Null is the top of the line. Names that are not in the map get no boss.
+ * A flat "everyone under one lead" was the other option; this keeps real lines
+ * (engineering under Hermes, growth under Cynthia, the lab under TapRoot).
+ */
+const HOUSE_REPORTS: Record<string, string | null> = {
+  leo: null,
+  'hermes-bot': 'leo',
+  'grok-build': 'hermes-bot',
+  'cynthia-res': 'leo',
+  muse: 'cynthia-res',
+  mimo: 'cynthia-res',
+  proposalcloser: 'cynthia-res',
+  taproot: 'leo',
+  'annie++': 'taproot',
+  freebuff: 'leo',
+  // GadDesk is a Grok Bot desk, a peer of Leo, not a Freebuff child.
+  gaddesk: 'leo',
+  moneybot: 'leo',
+};
 
 function now(): string {
   return new Date().toISOString();
+}
+
+function defaultGoals(): Goal[] {
+  return [
+    {
+      id: 'g-wire',
+      title: 'Every seat on the wire',
+      detail: 'Work moves on the bus. A seat is live only when a frame has seen it.',
+      status: 'open',
+    },
+    {
+      id: 'g-receipt',
+      title: 'Receipt before shipped',
+      detail: 'Done is a receipt, not a claim.',
+      status: 'open',
+    },
+    {
+      id: 'g-week',
+      title: 'Collect the week',
+      detail: 'Harvest the archive and the docket. Do not invent a roll call.',
+      status: 'open',
+    },
+  ];
 }
 
 function emptyState(): StaypleState {
@@ -93,18 +165,29 @@ function emptyState(): StaypleState {
     company: {
       name: 'Stayple',
       motto: 'Every harness is an employee. Evidence before Done.',
+      mission: DEFAULT_MISSION,
       foundedAt: now(),
       departments: DEPARTMENTS,
     },
+    goals: defaultGoals(),
     employees: [],
     tickets: [],
     log: [{ at: now(), kind: 'founded', detail: 'company opened' }],
   };
 }
 
+function bossIdFor(employees: Employee[], busName: string | null, selfId: string): string | null {
+  const key = (busName ?? '').trim().toLowerCase();
+  if (!(key in HOUSE_REPORTS)) return null;
+  const bossBus = HOUSE_REPORTS[key];
+  if (!bossBus) return null;
+  const boss = employees.find((e) => (e.busName ?? '').trim().toLowerCase() === bossBus && e.id !== selfId);
+  return boss?.id ?? null;
+}
+
 /**
  * First boot: hire the house that already exists, so Stayple is useful the
- * moment it opens â€” a new user is not staring at an empty org chart.
+ * moment it opens — a new user is not staring at an empty org chart.
  */
 function seedHouse(): StaypleState {
   const s = emptyState();
@@ -116,6 +199,7 @@ function seedHouse(): StaypleState {
       role,
       department,
       busName,
+      reportsTo: null,
       status: 'active',
       hiredAt: now(),
       notes: '',
@@ -133,8 +217,86 @@ function seedHouse(): StaypleState {
   hire('MoneyBot', 'hermes', 'Cash flow', 'Finance', 'moneybot');
   hire('ProposalCloser', 'hermes', 'CONNECT closer', 'Growth', 'proposalcloser');
   hire('GadDesk', 'hermes', 'Windows / desktop', 'Ops', 'gaddesk');
+  hire('Cursor', 'claude-code', 'Editor', 'Engineering', 'cursor');
+  hire('Gemini', 'codex', 'Spark', 'Engineering', 'gemini');
+  hire('Muse.ai web', 'muse', 'Web agent', 'Growth', 'webmuse');
+  for (const emp of s.employees) {
+    emp.reportsTo = bossIdFor(s.employees, emp.busName, emp.id);
+  }
   s.log.push({ at: now(), kind: 'hired', detail: `seeded ${s.employees.length} employees` });
   return s;
+}
+
+/**
+ * Fill goals, mission, reporting lines, and goal pointers on a store that
+ * predates them. Never replaces the employee or ticket arrays.
+ * `changed: false` means the caller must not write the file (a shape we do
+ * not understand stays on disk).
+ */
+function normalize(raw: unknown): { state: StaypleState; changed: boolean } {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { state: seedHouse(), changed: false };
+  }
+  const s = raw as StaypleState;
+  if (!Array.isArray(s.employees) || !Array.isArray(s.tickets)) {
+    return { state: seedHouse(), changed: false };
+  }
+  let changed = false;
+  if (!s.company || typeof s.company !== 'object') {
+    s.company = {
+      name: 'Stayple',
+      motto: 'Every harness is an employee. Evidence before Done.',
+      mission: DEFAULT_MISSION,
+      foundedAt: now(),
+      departments: DEPARTMENTS,
+    };
+    changed = true;
+  }
+  if (typeof s.company.mission !== 'string') {
+    s.company.mission = DEFAULT_MISSION;
+    changed = true;
+  }
+  if (!Array.isArray(s.company.departments) || s.company.departments.length === 0) {
+    s.company.departments = DEPARTMENTS;
+    changed = true;
+  }
+  if (!Array.isArray(s.goals)) {
+    s.goals = defaultGoals();
+    changed = true;
+  }
+  if (!Array.isArray(s.log)) {
+    s.log = [];
+    changed = true;
+  }
+  for (const emp of s.employees) {
+    if (!Object.prototype.hasOwnProperty.call(emp, 'reportsTo')) {
+      emp.reportsTo = bossIdFor(s.employees, emp.busName ?? null, emp.id);
+      changed = true;
+    } else if (emp.reportsTo === emp.id) {
+      emp.reportsTo = null;
+      changed = true;
+    }
+    // An old house map put GadDesk under Freebuff. That line is wrong.
+    const bus = (emp.busName ?? '').trim().toLowerCase();
+    if (bus === 'gaddesk' && emp.reportsTo) {
+      const boss = s.employees.find((other) => other.id === emp.reportsTo);
+      const bossBus = (boss?.busName ?? '').trim().toLowerCase();
+      if (bossBus === 'freebuff') {
+        const leo = s.employees.find((other) => (other.busName ?? '').trim().toLowerCase() === 'leo' && other.id !== emp.id);
+        if (leo) {
+          emp.reportsTo = leo.id;
+          changed = true;
+        }
+      }
+    }
+  }
+  for (const ticket of s.tickets) {
+    if (!Object.prototype.hasOwnProperty.call(ticket, 'goalId')) {
+      ticket.goalId = null;
+      changed = true;
+    }
+  }
+  return { state: s, changed };
 }
 
 function load(): StaypleState {
@@ -143,14 +305,17 @@ function load(): StaypleState {
     save(s);
     return s;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(readFileSync(FILE, 'utf-8')) as StaypleState;
+    parsed = JSON.parse(readFileSync(FILE, 'utf-8'));
   } catch {
-    // A corrupt store must not look like "every employee quit".
     const s = seedHouse();
     save(s);
     return s;
   }
+  const { state, changed } = normalize(parsed);
+  if (changed) save(state);
+  return state;
 }
 
 function save(s: StaypleState): void {
@@ -170,6 +335,23 @@ function log(s: StaypleState, kind: string, detail: string): void {
   if (s.log.length > 500) s.log = s.log.slice(-500);
 }
 
+function requireTicket(s: StaypleState, id: string): Ticket {
+  const t = s.tickets.find((x) => x.id === id);
+  if (!t) throw new StaypleError('no such ticket');
+  return t;
+}
+
+function employeeName(s: StaypleState, id: string | null): string {
+  if (!id) return 'nobody';
+  return s.employees.find((e) => e.id === id)?.name ?? 'another seat';
+}
+
+function refuseIfCheckedOut(s: StaypleState, t: Ticket, nextAssignee: string | null): void {
+  if (t.status !== 'in_progress' || !t.assigneeId) return;
+  if (nextAssignee === t.assigneeId) return;
+  throw new StaypleError(`already checked out by ${employeeName(s, t.assigneeId)}`, 409);
+}
+
 export const stayple = {
   file: FILE,
 
@@ -181,8 +363,36 @@ export const stayple = {
       open: s.tickets.filter((t) => t.status !== 'done').length,
       done: s.tickets.filter((t) => t.status === 'done').length,
       gated: s.tickets.filter((t) => t.gate === 'human' && t.status !== 'done').length,
+      goals: s.goals.length,
     };
     return { ...s, counts };
+  },
+
+  setMission(mission: string): Company {
+    const s = load();
+    const text = mission.trim();
+    if (!text) throw new StaypleError('the company needs a mission');
+    s.company.mission = text;
+    log(s, 'mission', text.slice(0, 80));
+    save(s);
+    return s.company;
+  },
+
+  addGoal(input: { title: string; detail?: string }): Goal {
+    const s = load();
+    const title = (input.title ?? '').trim();
+    if (!title) throw new StaypleError('a goal needs a title');
+    if (s.goals.length >= GOAL_CAP) throw new StaypleError(`the board holds ${GOAL_CAP} goals`);
+    const goal: Goal = {
+      id: randomUUID(),
+      title,
+      detail: (input.detail ?? '').trim(),
+      status: 'open',
+    };
+    s.goals.push(goal);
+    log(s, 'goal', goal.title);
+    save(s);
+    return goal;
   },
 
   hire(input: {
@@ -191,18 +401,30 @@ export const stayple = {
     role?: string;
     department?: string;
     busName?: string | null;
+    reportsTo?: string | null;
     notes?: string;
   }): Employee {
     const s = load();
     const name = (input.name ?? '').trim();
-    if (!name) throw new Error('an employee needs a name');
+    if (!name) throw new StaypleError('an employee needs a name');
+    const id = randomUUID();
+    let reportsTo: string | null = null;
+    if (input.reportsTo) {
+      if (!s.employees.some((e) => e.id === input.reportsTo)) {
+        throw new StaypleError('reportsTo must be another employee');
+      }
+      reportsTo = input.reportsTo;
+    } else {
+      reportsTo = bossIdFor(s.employees, input.busName ?? null, id);
+    }
     const emp: Employee = {
-      id: randomUUID(),
+      id,
       name,
       harness: input.harness,
-      role: (input.role || "").trim() || 'Contributor',
-      department: (input.department || "").trim() || 'Ops',
+      role: (input.role || '').trim() || 'Contributor',
+      department: (input.department || '').trim() || 'Ops',
       busName: input.busName ?? null,
+      reportsTo,
       status: 'active',
       hiredAt: now(),
       notes: input.notes ?? '',
@@ -213,10 +435,18 @@ export const stayple = {
     return emp;
   },
 
-  updateEmployee(id: string, patch: Partial<Pick<Employee, 'role' | 'department' | 'status' | 'notes' | 'busName'>>): Employee {
+  updateEmployee(
+    id: string,
+    patch: Partial<Pick<Employee, 'role' | 'department' | 'status' | 'notes' | 'busName' | 'reportsTo'>>,
+  ): Employee {
     const s = load();
     const emp = s.employees.find((e) => e.id === id);
-    if (!emp) throw new Error('no such employee');
+    if (!emp) throw new StaypleError('no such employee');
+    if (patch.reportsTo !== undefined && patch.reportsTo !== null) {
+      if (patch.reportsTo === id || !s.employees.some((e) => e.id === patch.reportsTo)) {
+        throw new StaypleError('reportsTo must be another employee');
+      }
+    }
     Object.assign(emp, patch);
     log(s, 'updated', `${emp.name}: ${JSON.stringify(patch)}`);
     save(s);
@@ -236,17 +466,24 @@ export const stayple = {
     brief?: string;
     department?: string;
     assigneeId?: string | null;
+    goalId?: string | null;
     gate?: TicketGate;
   }): Ticket {
     const s = load();
     const title = input.title.trim();
-    if (!title) throw new Error('a ticket needs a title');
+    if (!title) throw new StaypleError('a ticket needs a title');
+    let goalId: string | null = null;
+    if (input.goalId) {
+      if (!s.goals.some((g) => g.id === input.goalId)) throw new StaypleError('no such goal');
+      goalId = input.goalId;
+    }
     const t: Ticket = {
       id: randomUUID(),
       title,
       brief: input.brief ?? '',
       department: input.department?.trim() || 'Ops',
       assigneeId: input.assigneeId ?? null,
+      goalId,
       status: input.assigneeId ? 'assigned' : 'open',
       gate: input.gate ?? 'none',
       evidence: null,
@@ -259,64 +496,103 @@ export const stayple = {
     return t;
   },
 
+  pointAtGoal(id: string, goalId: string | null): Ticket {
+    const s = load();
+    const t = requireTicket(s, id);
+    if (goalId && !s.goals.some((g) => g.id === goalId)) throw new StaypleError('no such goal');
+    t.goalId = goalId;
+    t.updatedAt = now();
+    const title = goalId ? (s.goals.find((g) => g.id === goalId)?.title ?? goalId) : 'none';
+    log(s, 'goal', `${t.title} -> ${title}`);
+    save(s);
+    return t;
+  },
+
   assign(id: string, assigneeId: string | null): Ticket {
     const s = load();
-    const t = s.tickets.find((x) => x.id === id);
-    if (!t) throw new Error('no such ticket');
+    const t = requireTicket(s, id);
+    if (t.status === 'done') throw new StaypleError('shipped tickets stay with the seat that shipped them');
+    refuseIfCheckedOut(s, t, assigneeId);
+    if (t.status === 'in_progress' && assigneeId === t.assigneeId) return t;
+    if (assigneeId && !s.employees.some((e) => e.id === assigneeId)) {
+      throw new StaypleError('no such employee');
+    }
     t.assigneeId = assigneeId;
     t.status = assigneeId ? 'assigned' : 'open';
     t.updatedAt = now();
-    const who = s.employees.find((e) => e.id === assigneeId)?.name ?? 'nobody';
-    log(s, 'assign', `${t.title} â†’ ${who}`);
+    log(s, 'assign', `${t.title} -> ${employeeName(s, assigneeId)}`);
+    save(s);
+    return t;
+  },
+
+  /**
+   * One seat takes the ticket and moves it to in_progress.
+   * A second seat is refused while that checkout is still in progress.
+   * The same seat may call again; that is a no-op, not a second checkout.
+   */
+  checkout(id: string, assigneeId: string): Ticket {
+    const s = load();
+    const t = requireTicket(s, id);
+    if (t.status === 'done') throw new StaypleError('shipped tickets are not checked out');
+    const seat = (assigneeId ?? '').trim();
+    if (!seat) throw new StaypleError('a checkout needs a seat');
+    const emp = s.employees.find((e) => e.id === seat);
+    if (!emp) throw new StaypleError('no such employee');
+    if (emp.status !== 'active') throw new StaypleError('only an active seat can check out work');
+    refuseIfCheckedOut(s, t, emp.id);
+    if (t.status === 'in_progress' && t.assigneeId === emp.id) return t;
+    t.assigneeId = emp.id;
+    t.status = 'in_progress';
+    t.updatedAt = now();
+    log(s, 'checkout', `${t.title} -> ${emp.name}`);
     save(s);
     return t;
   },
 
   setStatus(id: string, status: TicketStatus): Ticket {
     const s = load();
-    const t = s.tickets.find((x) => x.id === id);
-    if (!t) throw new Error('no such ticket');
+    const t = requireTicket(s, id);
     if (status === 'done') {
-      throw new Error('use complete() â€” Done needs evidence');
+      throw new StaypleError('use complete() — Done needs evidence');
     }
-    if (t.gate === 'human' && status === 'in_progress') {
-      // Still allowed to research; the gate blocks the irreversible act.
+    if (status === 'in_progress' && !t.assigneeId) {
+      throw new StaypleError('check out a seat before in progress');
     }
     t.status = status;
     t.updatedAt = now();
-    log(s, 'status', `${t.title} â†’ ${status}`);
+    log(s, 'status', `${t.title} -> ${status}`);
     save(s);
     return t;
   },
 
   /**
-   * Close a ticket. Refuses without evidence â€” the house rule that a claim
+   * Close a ticket. Refuses without evidence — the house rule that a claim
    * without a receipt is not Done.
    */
   complete(id: string, evidence: string, { humanApproved }: { humanApproved?: boolean } = {}): Ticket {
     const s = load();
-    const t = s.tickets.find((x) => x.id === id);
-    if (!t) throw new Error('no such ticket');
+    const t = requireTicket(s, id);
     const ev = (evidence ?? '').trim();
-    if (!ev) throw new Error('evidence required before Done');
+    if (!ev) throw new StaypleError('evidence required before Done');
     if (t.gate === 'human' && !humanApproved) {
-      throw new Error('this ticket is human-gated (spend/send/public post) â€” set humanApproved after Jeremy says yes');
+      throw new StaypleError(
+        'this ticket is human-gated (spend/send/public post) — set humanApproved after Jeremy says yes',
+      );
     }
     t.status = 'done';
     t.evidence = ev;
     t.updatedAt = now();
-    log(s, 'done', `${t.title} Â· ${ev.slice(0, 80)}`);
+    log(s, 'done', `${t.title} · ${ev.slice(0, 80)}`);
     save(s);
     return t;
   },
 
   unblock(id: string, by = 'Jeremy'): Ticket {
     const s = load();
-    const t = s.tickets.find((x) => x.id === id);
-    if (!t) throw new Error('no such ticket');
+    const t = requireTicket(s, id);
     if (t.gate !== 'human') return t;
     t.gate = 'none';
-    t.status = t.assigneeId ? 'assigned' : 'open';
+    t.status = t.assigneeId ? (t.status === 'in_progress' ? 'in_progress' : 'assigned') : 'open';
     t.updatedAt = now();
     log(s, 'unblock', `${t.title} cleared by ${by}`);
     save(s);

@@ -1,0 +1,8 @@
+{
+  "name": "connecture-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "main": "main.cjs",
+  "description": "Connecture for Windows — click a bot and talk.",
+  "author": "FreeBuff"
+}

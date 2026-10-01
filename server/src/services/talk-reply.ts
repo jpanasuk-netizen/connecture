@@ -1,0 +1,189 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { busLink } from './bus-link.js';
+import { fileInGrok, grokBotName } from './grok-file.js';
+import { geminiSparkSay } from './gemini-spark.js';
+import { namedSeat } from './seats.js';
+
+const BACKUP_MODEL = 'meta/llama-3.2-11b-vision-instruct';
+
+export interface TalkDeps {
+  nvidiaKey: () => string;
+  fetch: typeof fetch;
+  sparkSay?: (text: string) => Promise<string | null>;
+}
+
+/** A desk text should come back as a reply. A reply must not answer itself. */
+export function shouldAnswer(from: string, to: string | undefined, topic: string | undefined): boolean {
+  if (from.trim().toLowerCase() !== 'desk') return false;
+  const seat = (to ?? '').trim();
+  if (seat === '' || seat === '*' || seat.toLowerCase() === 'desk') return false;
+  return (topic ?? '') === 'talk';
+}
+
+function compact(seat: string): string {
+  return seat.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+function isGemini(seat: string): boolean {
+  const name = compact(seat);
+  return name === 'gemini' || name === 'geminispark';
+}
+
+/** MiMo's lane is down. Say so instead of inventing a reply from it. */
+function isMimo(seat: string): boolean {
+  const name = compact(seat);
+  return name === 'mimo' || name === 'mimodesktop' || name === 'xiaomimimo';
+}
+
+function hermesEnv(): Record<string, string> {
+  const file = join(process.env.HOME || homedir(), '.hermes', '.env');
+  if (!existsSync(file)) return {};
+  const out: Record<string, string> = {};
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
+    const eq = trimmed.indexOf('=');
+    const name = trimmed.slice(0, eq).trim();
+    const value = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (name !== '' && value !== '') out[name] = value;
+  }
+  return out;
+}
+
+function scrub(text: string): string {
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[redacted]')
+    .replace(/sk-[0-9A-Za-z]{10,}/g, '[redacted]')
+    .trim();
+}
+
+async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<string | null> {
+  const key = deps.nvidiaKey();
+  if (key === '') return null;
+  const res = await deps.fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: BACKUP_MODEL,
+      max_tokens: 400,
+      messages: [
+        {
+          role: 'system',
+          content: `You are ${seat} on Jeremy's desk. Reply in a few sentences. If you do not know, say so. Do not mention API keys or file paths.`,
+        },
+        { role: 'user', content: text },
+      ],
+    }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const said = body.choices?.[0]?.message?.content?.trim() ?? '';
+  return said === '' ? null : scrub(said);
+}
+
+/** The words that go back into the chat. Never empty. */
+export async function composeReply(seat: string, text: string, deps: TalkDeps): Promise<string> {
+  try {
+    if (isMimo(seat)) {
+      return 'MiMo is down right now. The message landed here, and that lane will answer when it is back.';
+    }
+    if (isGemini(seat)) {
+      const spark = deps.sparkSay ? await deps.sparkSay(text) : null;
+      if (spark) return scrub(spark);
+      return "Gemini Spark didn't answer. Open Gemini Spark while that Google account is signed in, then send this again.";
+    }
+    const backup = await backupSay(seat, text, deps);
+    if (backup) return backup;
+    return `I got that. Nothing is running behind ${seat} yet, so this line is the receipt.`;
+  } catch {
+    return `I got that. The model call failed, so this is the receipt for ${seat}.`;
+  }
+}
+
+function liveDeps(): TalkDeps {
+  const env = hermesEnv();
+  return {
+    nvidiaKey: () => env.NVIDIA_API_KEY || '',
+    fetch: globalThis.fetch.bind(globalThis),
+    sparkSay: (text) => geminiSparkSay(text),
+  };
+}
+
+/**
+ * "Send Cursor a message, say hi" while another chat is open.
+ * Any two people on the desk can be the pair.
+ */
+export function relayRequest(fromSeat: string, text: string): { seat: string; name: string; text: string } | null {
+  const hit = namedSeat(fromSeat, text);
+  if (!hit) return null;
+  const quoted = text.match(/say\s+"([^"]+)"/i) ?? text.match(/say\s+'([^']+)'/i);
+  const forward = quoted ? `${quoted[1]}. Send one back.` : text;
+  return { seat: hit.seat, name: hit.name, text: forward };
+}
+
+/** Who should hold a copy of this send: the open seat, and the other person when the line names them. */
+export function deliveryCopies(seat: string, text: string): { seat: string; text: string }[] {
+  const relay = relayRequest(seat, text);
+  const copies = [{ seat, text }];
+  if (relay) copies.push({ seat: relay.seat, text: relay.text });
+  return copies;
+}
+
+/** Put the line in that person's own app. Gemini answers through Spark; Grok Bot just keeps the sent line. */
+async function fileAccount(seat: string, text: string): Promise<string | null> {
+  if (grokBotName(seat)) {
+    await fileInGrok(seat, text);
+    return null;
+  }
+  if (isGemini(seat)) return geminiSparkSay(text);
+  return null;
+}
+
+function withoutSpark(): TalkDeps {
+  return { ...liveDeps(), sparkSay: async () => null };
+}
+
+/** Post the seat's reply onto the desk thread. Failures stay in the log. */
+export async function speakBack(seat: string, text: string, replyTo?: number): Promise<void> {
+  const relay = relayRequest(seat, text);
+  let fromReceiver: string | null = null;
+  for (const copy of deliveryCopies(seat, text)) {
+    const said = await fileAccount(copy.seat, copy.text);
+    const answering = relay ? copy.seat === relay.seat : copy.seat === seat;
+    if (answering && said) fromReceiver = said;
+  }
+  if (relay) {
+    const answer = fromReceiver ?? (await composeReply(relay.seat, relay.text, withoutSpark()));
+    await busLink.send({
+      from: seat,
+      to: relay.seat,
+      topic: 'talk',
+      text: relay.text.slice(0, 4000),
+    });
+    await busLink.send({
+      from: relay.seat,
+      to: 'desk',
+      topic: 'talk',
+      text: answer.slice(0, 4000),
+    });
+    await busLink.send({
+      from: seat,
+      to: 'desk',
+      topic: 'talk',
+      text: `Sent that to ${relay.name}. ${relay.name} says: ${answer}`.slice(0, 4000),
+      ...(replyTo !== undefined ? { replyTo } : {}),
+    });
+    return;
+  }
+  const reply = fromReceiver ?? (await composeReply(seat, text, withoutSpark()));
+  await busLink.send({
+    from: seat,
+    to: 'desk',
+    topic: 'talk',
+    text: reply.slice(0, 4000),
+    ...(replyTo !== undefined ? { replyTo } : {}),
+  });
+}

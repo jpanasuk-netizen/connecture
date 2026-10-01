@@ -23,7 +23,7 @@ For development, run the two dev servers instead:
 # terminal 1 — API on 127.0.0.1:8765
 npm run dev:server
 
-# terminal 2 — GUI on 127.0.0.1:5173 (proxies /api to the server)
+# terminal 2 — GUI on 127.0.0.1:8786 (proxies /api to the server)
 npm run dev:client
 ```
 
@@ -37,14 +37,21 @@ Wondering what it would take to host this for other people? See
 assumptions that block it, and what it would cost to run (short version: compute
 is cents per tenant; the cost is being a service).
 
-Open <http://localhost:5173>. Tabs are hash-routed, so they are deep-linkable and survive a
-refresh: `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
+Open <http://localhost:8786>. Tabs are hash-routed, so they are deep-linkable and survive a
+refresh: `#bots`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
+
+## Desktop
+
+Double-click **Connecture** on the Windows desktop, or run `desktop/Connecture.cmd`.
+It starts the server in WSL if it is down, then opens an app window on the bot desk.
+Click a seat and talk. That send is a direct message on the bus from `desk`.
+`#bots/hermes-bot` opens that conversation. House, in the corner, is the rest of the app.
 
 **Use `localhost`, not `127.0.0.1`, from a Windows browser.** On this WSL2 setup the name
 `localhost` is forwarded into the distro but the literal `127.0.0.1` is not, so
-`http://127.0.0.1:5173` answers nothing while `http://localhost:5173` works (as does the
-distro's own IP, e.g. `http://172.24.214.47:5173`). `npm run dev:client` therefore runs with
-`--host`, which binds every interface. The client only ever needs port 5173: it calls `/api`
+`http://127.0.0.1:8786` answers nothing while `http://localhost:8786` works (as does the
+distro's own IP, e.g. `http://172.24.214.47:8786`). `npm run dev:client` therefore runs with
+`--host`, which binds every interface. The client only ever needs port 8786: it calls `/api`
 same-origin and Vite proxies that to the API on 8765 inside the distro.
 
 The **Thunderbird** tab is fully operational: address books with per-book counts and

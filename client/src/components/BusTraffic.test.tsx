@@ -174,7 +174,7 @@ describe('BusTraffic', () => {
     await user.type(screen.getByLabelText('from'), 'LEO');
     // The register frame renders as its own agent, not as "?".
     expect(screen.getByText('1 of 3 shown')).toBeInTheDocument();
-    expect(within(screen.getByRole('listitem')).getByText('Leo')).toBeInTheDocument();
+    expect(within(screen.getByRole('listitem')).getByText('from: Leo')).toBeInTheDocument();
     expect(screen.getByText('joined')).toBeInTheDocument();
 
     // Topic: exact, so `task/x` must not match `task/xy`.

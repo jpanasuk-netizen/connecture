@@ -60,34 +60,31 @@ export function MessageRow({ message }: { message: BusMessage }) {
   const hasPayload = message.payload !== undefined && message.payload !== null;
   const seq = seqOf(message);
 
+  const queued = message.queued === true;
+
   return (
-    <li className="px-3 py-2">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <span className="font-mono text-[11px] text-zinc-600">#{message.id ?? '—'}</span>
-        {seq !== null && (
-          // The archive's own counter, which is what its `since`/`until` use —
-          // worth showing next to the bus id, since the bus re-issues those.
-          <span className="font-mono text-[10px] text-zinc-700">seq {seq}</span>
-        )}
-        <span className="font-mono text-xs text-zinc-200">{actor}</span>
+    <li className="px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="tag id mono">#{message.id ?? (queued ? 'local' : '—')}</span>
+        {seq !== null && <span className="tag mono">seq {seq}</span>}
+        <span className="tag from mono">from: {actor}</span>
         {register ? (
-          <span className="text-[11px] text-violet-300">joined</span>
-        ) : (
-          <span className="text-[11px] text-zinc-500">
-            {directed ? `→ ${String(message.to)}` : 'broadcast'}
+          <span className="tag mono" style={{ color: '#c4b5fd', borderColor: '#4c1d95' }}>
+            joined
           </span>
+        ) : (
+          <span className="tag to mono">{directed ? `to: ${String(message.to)}` : 'to: *'}</span>
         )}
         {register && <RegistrationBits message={message} />}
-        {message.topic && (
-          <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-            {String(message.topic)}
-          </span>
-        )}
-        <span className="ml-auto text-[11px] text-zinc-600">{clock(message.ts)}</span>
+        {message.topic && <span className="tag topic mono">{String(message.topic)}</span>}
+        {queued && <span className="tag queued mono">queued</span>}
+        <span className="ml-auto mono text-[11px] text-zinc-500">{clock(message.ts)}</span>
       </div>
 
       {text.trim() !== '' && (
-        <p className="mt-1 whitespace-pre-wrap break-words text-xs text-zinc-300">{text}</p>
+        <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-zinc-200">
+          {text}
+        </p>
       )}
 
       {hasPayload && (
@@ -95,7 +92,7 @@ export function MessageRow({ message }: { message: BusMessage }) {
           <summary className="cursor-pointer text-[11px] text-zinc-500 hover:text-zinc-300">
             payload
           </summary>
-          <pre className="mt-1 overflow-x-auto rounded bg-zinc-950 p-2 text-[11px] leading-relaxed text-zinc-400">
+          <pre className="mt-1 overflow-x-auto rounded bg-black/40 p-2 text-[11px] leading-relaxed text-zinc-400">
             {JSON.stringify(message.payload, null, 2)}
           </pre>
         </details>

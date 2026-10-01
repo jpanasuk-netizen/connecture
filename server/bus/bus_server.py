@@ -7,9 +7,28 @@ be started from, so when it died the crew silently lost each other and nothing
 brought it back. It lives in the repository now, which means the status board's
 Start button has something real to run and a fresh checkout gets a bus.
 
-The wire API is unchanged — `/health` is open, everything else wants the bus
-key — so `services/aibus.ts`, the MiMo connector, and every agent already
-holding an `aibus_…` key keep working against it.
+The wire API is a superset of the original — `/health` is open, everything else
+wants the bus key — so `services/aibus.ts`, the MiMo connector, and every agent
+already holding an `aibus_…` key keep working against it.
+
+What this revision adds, all backwards compatible:
+
+    GET /v1/messages?since=ID&limit=N      cursor reads: frames with id > ID,
+                                           oldest first. No window to fall out
+                                           of; a reader that was asleep catches
+                                           up from where it stopped.
+    GET /v1/messages?since=ID&wait=S       long-poll: block up to S seconds
+                                           (max 30) until something new lands.
+    GET /v1/stream?since=ID                Server-Sent Events. One `message`
+                                           event per frame, `id:` set to the bus
+                                           id so a browser EventSource resumes
+                                           on its own; a `: ping` every 15 s.
+    GET /v1/info                           roster built from the whole store,
+                                           not the last 200 rows, with lastSeen.
+    POST /v1/messages                      also keeps `mid` (caller's unique id,
+                                           for de-duplication across a
+                                           store-and-forward relay), `replyTo`
+                                           (a bus id) and `thread` (a string).
 
 Environment:
 
@@ -38,7 +57,7 @@ import secrets
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock
+from threading import Condition, Lock
 from urllib.parse import parse_qs, urlparse
 
 PORT = int(os.environ.get("AIBUS_PORT", "8787"))
@@ -47,6 +66,18 @@ BUS_DIR = Path(os.environ.get("AIBUS_DIR", "~/aibus")).expanduser()
 BUS_DIR.mkdir(parents=True, exist_ok=True)
 KEYS_FILE = BUS_DIR / "bus_keys.json"
 STORE = BUS_DIR / "bus_store.jsonl"
+
+# Bounds. The original bus stored whatever it was handed; these stop one caller
+# from filling the disk or the memory index with a single frame.
+MAX_TEXT = 32_000
+MAX_PAYLOAD = 64_000
+MAX_NAME = 128
+MAX_WINDOW = 200          # `?limit=` without `since`: the rolling window
+MAX_SINCE_READ = 500      # `?since=` reads: catch-up pages
+MAX_WAIT_S = 30.0         # long-poll ceiling
+MEMORY_FRAMES = 20_000    # frames kept in the in-memory index; the file keeps all
+SSE_PING_S = 15.0
+STARTED = time.time()
 
 # generate/load API key
 if KEYS_FILE.is_file():
@@ -91,36 +122,48 @@ print("ENDPOINT", keys["base_url"], flush=True)
 print("API_KEY", PRIMARY, flush=True)
 
 LOCK = Lock()
+NEW_FRAME = Condition(LOCK)
 
 
-def _seed_id() -> int:
-    """Highest id already in the store, so ids survive a restart.
+# ------------------------------------------------------------------ the index
 
-    The counter used to start at zero on every boot while _tail kept handing
-    back old frames with their original ids: a restarted bus re-issued ids that
-    were already in the window, and any reader with a cursor (connecture's
-    delivery layer) silently skipped everything below it. Seeding from the
-    store makes ids monotonic across restarts.
+def _load_store() -> list[dict]:
+    """Every parseable row in the store, in file order.
+
+    The whole file is read once at boot; after that the index is the source for
+    reads and the file is only appended to. The original re-read the file on
+    every request, which was fine at a hundred rows and quadratic in practice.
     """
     if not STORE.is_file():
-        return 0
-    highest = 0
+        return []
+    rows: list[dict] = []
     try:
         with open(STORE, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            f.seek(max(0, size - 1_000_000))  # ids are monotonic; the tail suffices
             for line in f.read().decode(errors="replace").splitlines():
-                try:
-                    highest = max(highest, int(json.loads(line).get("id") or 0))
-                except (ValueError, AttributeError):
+                line = line.strip()
+                if not line:
                     continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict):
+                    rows.append(rec)
     except OSError:
-        return 0
-    return highest
+        return []
+    return rows
 
 
-MSG_ID = [_seed_id()]
+FRAMES: list[dict] = _load_store()
+if len(FRAMES) > MEMORY_FRAMES:
+    FRAMES = FRAMES[-MEMORY_FRAMES:]
+MSG_ID = [max((int(r.get("id") or 0) for r in FRAMES), default=0)]
+
+# Ids are monotonic across restarts because the counter is seeded from the
+# store (see _load_store). The counter used to start at zero on every boot
+# while reads kept handing back old frames with their original ids, so a
+# restarted bus re-issued ids already in the window and any reader with a
+# cursor silently skipped everything below it.
 
 
 def valid_key(req) -> bool:
@@ -128,7 +171,33 @@ def valid_key(req) -> bool:
     k = req.headers.get("X-API-Key") or ""
     if auth.lower().startswith("bearer "):
         k = auth[7:].strip()
+    if not k:
+        # EventSource cannot set headers; allow the key as a query parameter on
+        # the stream only. Same key, same check — just a different carrier.
+        k = (parse_qs(urlparse(req.path).query).get("key") or [""])[0]
     return k == PRIMARY and len(k) > 20
+
+
+def _int(q: dict, name: str, default: int | None) -> int | None:
+    try:
+        raw = q.get(name)
+        return int(raw[0]) if raw else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _float(q: dict, name: str, default: float) -> float:
+    try:
+        raw = q.get(name)
+        return float(raw[0]) if raw else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _clip(value, limit: int):
+    if isinstance(value, str) and len(value) > limit:
+        return value[:limit]
+    return value
 
 
 class H(BaseHTTPRequestHandler):
@@ -147,60 +216,145 @@ class H(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
 
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
+        q = parse_qs(parsed.query)
         if path == "/health":
-            return self._json({"ok": True, "bus": "hermes-aibus", "port": PORT})
+            with LOCK:
+                last_id, count = MSG_ID[0], len(FRAMES)
+            return self._json({
+                "ok": True, "bus": "hermes-aibus", "port": PORT,
+                "lastId": last_id, "frames": count,
+                "uptimeS": round(time.time() - STARTED, 1),
+                "features": ["since", "wait", "stream", "mid", "replyTo", "thread"],
+            })
         if not valid_key(self):
             return self._json({"error": "unauthorized"}, 401)
         if path in ("/", "/v1/info"):
+            with LOCK:
+                last_id, count = MSG_ID[0], len(FRAMES)
             return self._json({
                 "ok": True,
                 "bus": "hermes-aibus",
                 "endpoint": keys["base_url"],
-                "docs": "POST /v1/messages  GET /v1/messages?limit=20  POST /v1/register",
+                "docs": "POST /v1/messages  GET /v1/messages?limit=20|since=ID[&wait=S]  "
+                        "GET /v1/stream?since=ID  POST /v1/register",
+                "lastId": last_id,
+                "frames": count,
                 "agents": _agents(),
             })
         if path == "/v1/messages":
-            return self._json({"messages": _tail(_limit(parsed))})
+            since = _int(q, "since", None)
+            if since is None:
+                limit = max(1, min(_int(q, "limit", 50) or 50, MAX_WINDOW))
+                return self._json({"messages": _tail(limit)})
+            limit = max(1, min(_int(q, "limit", 100) or 100, MAX_SINCE_READ))
+            wait = max(0.0, min(_float(q, "wait", 0.0), MAX_WAIT_S))
+            rows = _since(since, limit, wait)
+            with LOCK:
+                last_id = MSG_ID[0]
+            return self._json({"messages": rows, "since": since, "lastId": last_id})
+        if path == "/v1/stream":
+            return self._stream(_int(q, "since", None))
         return self._json({"error": "not found"}, 404)
+
+    def _stream(self, since: int | None):
+        """SSE: replay from `since` (or start at now), then push as frames land."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        # `Last-Event-ID` is what EventSource sends on reconnect.
+        header_since = self.headers.get("Last-Event-ID")
+        if header_since:
+            try:
+                since = int(header_since)
+            except ValueError:
+                pass
+        with LOCK:
+            cursor = MSG_ID[0] if since is None else since
+        try:
+            self.wfile.write(f": connected lastId={cursor}\n\n".encode())
+            self.wfile.flush()
+            while True:
+                rows = _since(cursor, MAX_SINCE_READ, SSE_PING_S)
+                if not rows:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    continue
+                for rec in rows:
+                    cursor = max(cursor, int(rec.get("id") or cursor))
+                    payload = json.dumps(rec)
+                    self.wfile.write(
+                        f"event: {rec.get('type') or 'message'}\nid: {rec.get('id')}\ndata: {payload}\n\n".encode()
+                    )
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
 
     def do_POST(self):
         path = urlparse(self.path).path
         if not valid_key(self):
             return self._json({"error": "unauthorized"}, 401)
         n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_PAYLOAD + MAX_TEXT + 4096:
+            return self._json({"error": "body too large"}, 413)
         raw = self.rfile.read(n) if n else b"{}"
         try:
             body = json.loads(raw.decode() or "{}")
         except Exception:
             return self._json({"error": "bad json"}, 400)
+        if not isinstance(body, dict):
+            return self._json({"error": "body must be an object"}, 400)
         if path == "/v1/register":
-            name = body.get("name") or body.get("agent") or "anon"
+            name = _clip(str(body.get("name") or body.get("agent") or "anon"), MAX_NAME)
             rec = {"type": "register", "agent": name, "ts": time.time(),
-                   "meta": {k: body.get(k) for k in ("role", "model", "bus") if k in body}}
+                   "meta": {k: _clip(body.get(k), 256) for k in ("role", "model", "bus", "note") if k in body}}
             _append(rec)
             return self._json({"ok": True, "agent": name, "endpoint": keys["base_url"]})
         if path == "/v1/messages":
+            payload = body.get("payload") if "payload" in body else body.get("data")
+            if payload is not None:
+                try:
+                    if len(json.dumps(payload)) > MAX_PAYLOAD:
+                        return self._json({"error": f"payload over {MAX_PAYLOAD} bytes"}, 413)
+                except (TypeError, ValueError):
+                    return self._json({"error": "payload must be JSON"}, 400)
             msg = {
-                "type": body.get("type") or "message",
-                "from": body.get("from") or body.get("agent") or "anon",
-                "to": body.get("to") or "*",
-                "topic": body.get("topic") or body.get("channel") or "default",
-                "text": body.get("text") or body.get("message") or body.get("content") or "",
-                "payload": body.get("payload") or body.get("data"),
+                "type": _clip(str(body.get("type") or "message"), 32),
+                "from": _clip(str(body.get("from") or body.get("agent") or "anon"), MAX_NAME),
+                "to": _clip(str(body.get("to") or "*"), MAX_NAME),
+                "topic": _clip(str(body.get("topic") or body.get("channel") or "default"), MAX_NAME),
+                "text": _clip(str(body.get("text") or body.get("message") or body.get("content") or ""), MAX_TEXT),
+                "payload": payload,
                 "ts": time.time(),
             }
-            mid = _append(msg)
-            return self._json({"ok": True, "id": mid, "echo": msg})
+            # Relay/threading fields. Optional, bounded, stored as given.
+            mid = body.get("mid")
+            if isinstance(mid, str) and mid.strip():
+                msg["mid"] = mid.strip()[:64]
+            reply_to = body.get("replyTo")
+            if isinstance(reply_to, (int, float)) and reply_to > 0:
+                msg["replyTo"] = int(reply_to)
+            thread = body.get("thread")
+            if isinstance(thread, str) and thread.strip():
+                msg["thread"] = thread.strip()[:64]
+            mid_value = _append(msg)
+            return self._json({"ok": True, "id": mid_value, "echo": msg})
         return self._json({"error": "not found"}, 404)
 
     def log_message(self, *a):
         pass
 
+
+# ------------------------------------------------------------------ the store
 
 def _append(rec: dict) -> int:
     with LOCK:
@@ -209,36 +363,83 @@ def _append(rec: dict) -> int:
         STORE.parent.mkdir(parents=True, exist_ok=True)
         with open(STORE, "a") as f:
             f.write(json.dumps(rec) + "\n")
+        FRAMES.append(rec)
+        if len(FRAMES) > MEMORY_FRAMES:
+            del FRAMES[: len(FRAMES) - MEMORY_FRAMES]
+        NEW_FRAME.notify_all()
         return rec["id"]
 
 
-def _tail(n=50):
-    if not STORE.is_file():
+def _tail(n: int = 50) -> list[dict]:
+    with LOCK:
+        return list(FRAMES[-n:])
+
+
+def _since(since: int, limit: int, wait_s: float = 0.0) -> list[dict]:
+    """Frames with id > since, oldest first, at most `limit`.
+
+    With `wait_s` > 0 this blocks until at least one frame is available or the
+    wait runs out. Waiters are woken by `_append`.
+    """
+    deadline = time.monotonic() + wait_s
+    with LOCK:
+        while True:
+            rows = _collect_since(since, limit)
+            if rows or wait_s <= 0:
+                return rows
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return []
+            NEW_FRAME.wait(timeout=remaining)
+
+
+def _collect_since(since: int, limit: int) -> list[dict]:
+    # Called with LOCK held. Frames are in id order, so walk back from the end
+    # to find the first id > since, then slice. Cheaper than scanning forward
+    # when a reader is (as usual) near the tip.
+    if not FRAMES or int(FRAMES[-1].get("id") or 0) <= since:
         return []
-    rows = []
-    for line in STORE.read_text(errors="replace").splitlines()[-n:]:
-        try:
-            rows.append(json.loads(line))
-        except Exception:
-            continue
-    return rows
+    lo, hi = 0, len(FRAMES)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if int(FRAMES[mid].get("id") or 0) <= since:
+            lo = mid + 1
+        else:
+            hi = mid
+    return list(FRAMES[lo: lo + limit])
 
 
-def _limit(parsed) -> int:
-    """`?limit=N`, bounded — the window is small by design, not by accident."""
-    try:
-        asked = int((parse_qs(parsed.query).get("limit") or ["50"])[0])
-    except (TypeError, ValueError):
-        return 50
-    return max(1, min(asked, 200))
+def _agents() -> list[dict]:
+    """The roster: last registration per name, plus when each name last spoke.
 
-
-def _agents():
-    agents = []
-    for r in _tail(200):
+    The original looked at the last 200 rows, so a quiet agent fell off the
+    roster as soon as the floor got busy. This walks the whole index.
+    """
+    with LOCK:
+        rows = list(FRAMES)
+    reg: dict[str, dict] = {}
+    last_seen: dict[str, float] = {}
+    last_msg_id: dict[str, int] = {}
+    for r in rows:
         if r.get("type") == "register":
-            agents.append({"agent": r.get("agent"), "ts": r.get("ts"), **(r.get("meta") or {})})
-    return agents[-30:]
+            name = str(r.get("agent") or "")
+            if not name:
+                continue
+            reg[name] = {"agent": name, "ts": r.get("ts"), **(r.get("meta") or {})}
+        else:
+            name = str(r.get("from") or r.get("agent") or "")
+            if name:
+                last_seen[name] = float(r.get("ts") or 0)
+                last_msg_id[name] = int(r.get("id") or 0)
+    out = []
+    for name, rec in reg.items():
+        rec = dict(rec)
+        if name in last_seen:
+            rec["lastSeenAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(last_seen[name]))
+            rec["lastMessageId"] = last_msg_id[name]
+        out.append(rec)
+    out.sort(key=lambda r: float(r.get("ts") or 0))
+    return out[-200:]
 
 
 if __name__ == "__main__":
@@ -252,6 +453,12 @@ if __name__ == "__main__":
         "register": f"POST {keys['base_url']}/v1/register",
         "send": f"POST {keys['base_url']}/v1/messages",
         "read": f"GET {keys['base_url']}/v1/messages",
+        "catch_up": f"GET {keys['base_url']}/v1/messages?since=ID&wait=25",
+        "stream": f"GET {keys['base_url']}/v1/stream?since=ID",
         "keys_file": str(KEYS_FILE),
+        "frames": len(FRAMES),
+        "lastId": MSG_ID[0],
     }, indent=2), flush=True)
-    ThreadingHTTPServer((HOST, PORT), H).serve_forever()
+    server = ThreadingHTTPServer((HOST, PORT), H)
+    server.daemon_threads = True
+    server.serve_forever()

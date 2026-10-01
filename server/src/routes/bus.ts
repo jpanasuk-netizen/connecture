@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import { busAgents, busHealth, busRead, busRegister, busSend } from '../services/aibus.js';
+import { busAgents, busHealth, busRead, busRegister } from '../services/aibus.js';
+import { busLink } from '../services/bus-link.js';
+import { collectWeek, looksLikeCollect } from '../services/bus-collect.js';
+import { degradedWindow } from '../services/bus-mesh.js';
 import { parseRegister, parseSend } from '../services/bus-write.js';
 import {
   BUS_MAX_WINDOW,
@@ -74,6 +77,35 @@ function sendSummary(
   res.json(summary);
 }
 
+/** Archive + outbox when hermes-aibus cannot be read. */
+function sendFallback(
+  res: { type(t: string): { send(b: string): void }; json(b: unknown): void },
+  query: ReturnType<typeof parseBusQuery>,
+  err: unknown,
+) {
+  const fallback = degradedWindow(BUS_MAX_WINDOW);
+  const view = rosterView([], fallback.messages, { retired: roster.list() });
+  const filtered = filterMessages(fallback.messages, query);
+  const summary: BusSummary = {
+    bus: 'hermes-aibus',
+    endpoint: null,
+    agents: view.agents,
+    retired: view.retired,
+    events: view.events,
+    messages: filtered.slice(-query.limit),
+  };
+  if (query.format === 'text') {
+    res.type('text/plain; charset=utf-8').send(renderBusText(summary));
+    return;
+  }
+  res.json({
+    ...summary,
+    degraded: true,
+    source: 'fallback',
+    error: err instanceof Error ? err.message : String(err),
+  });
+}
+
 /**
  * One error shape for the whole API: a single `error` string.
  *
@@ -86,11 +118,28 @@ function busFailure(res: { status(c: number): { json(b: unknown): void } }, err:
 }
 
 busRouter.get('/health', async (_req, res) => {
+  const link = busLink.status();
   try {
     const health = await busHealth();
-    res.json({ ok: health.ok, bus: health.bus, port: health.port });
+    res.json({
+      ok: health.ok,
+      bus: health.bus,
+      port: health.port,
+      lastId: health.lastId,
+      features: health.features,
+      fallback: false,
+      link,
+    });
   } catch (err) {
-    busFailure(res, err);
+    // The bus being down is a state, not a crash: the outbox is the fallback.
+    res.status(200).json({
+      ok: false,
+      bus: 'hermes-aibus',
+      port: null,
+      fallback: true,
+      error: err instanceof Error ? err.message : String(err),
+      link,
+    });
   }
 });
 
@@ -99,7 +148,7 @@ busRouter.get('/summary', async (req, res) => {
   try {
     sendSummary(res, await readWindow(query), query.format);
   } catch (err) {
-    busFailure(res, err);
+    sendFallback(res, query, err);
   }
 });
 
@@ -107,9 +156,18 @@ busRouter.get('/agents', async (_req, res) => {
   try {
     const [info, window] = await Promise.all([busAgents(), busRead(BUS_MAX_WINDOW)]);
     const view = rosterView(info.agents, window, { retired: roster.list() });
-    res.json({ bus: info.bus, endpoint: info.endpoint, ...view });
+    res.json({ bus: info.bus, endpoint: info.endpoint, degraded: false, ...view });
   } catch (err) {
-    busFailure(res, err);
+    const fallback = degradedWindow(BUS_MAX_WINDOW);
+    const view = rosterView([], fallback.messages, { retired: roster.list() });
+    res.status(200).json({
+      bus: 'hermes-aibus',
+      endpoint: null,
+      degraded: true,
+      source: 'fallback',
+      error: err instanceof Error ? err.message : String(err),
+      ...view,
+    });
   }
 });
 
@@ -117,9 +175,9 @@ busRouter.get('/messages', async (req, res) => {
   const query = parseBusQuery(req.query as Record<string, unknown>);
   try {
     const summary = await readWindow(query);
-    sendSummary(res, summary, query.format);
+    sendSummary(res, { ...summary, degraded: false } as typeof summary, query.format);
   } catch (err) {
-    busFailure(res, err);
+    sendFallback(res, query, err);
   }
 });
 
@@ -172,12 +230,30 @@ busRouter.post('/messages', async (req, res) => {
   const parsed = parseSend((req.body ?? {}) as Record<string, unknown>);
   if (!parsed.ok) return reject(res, parsed.error);
 
-  try {
-    const posted = await busSend(parsed.value);
-    res.status(201).json({ ok: true, id: posted.id ?? null, message: posted });
-  } catch (err) {
-    busFailure(res, err);
+  const dest = parsed.value.to ?? '*';
+  const raw = (req.body ?? {}) as Record<string, unknown>;
+  if (looksLikeCollect(parsed.value.text) && (dest === '*' || dest.toLowerCase() === 'broadcast')) {
+    const collect = await collectWeek({
+      from: parsed.value.from,
+      since: typeof raw.since === 'string' ? raw.since : undefined,
+      until: typeof raw.until === 'string' ? raw.until : undefined,
+      ask: raw.ask !== false,
+      waitMs: raw.waitMs !== undefined ? Number(raw.waitMs) : undefined,
+    });
+    res.json({ ok: true, intercepted: 'collect', collect });
+    return;
   }
+
+  const result = await busLink.send(parsed.value);
+  res.status(result.queued ? 202 : 201).json({
+    ok: true,
+    id: result.id,
+    mid: result.mid,
+    delivered: result.delivered,
+    queued: result.queued,
+    message: result.message,
+    link: busLink.status().state,
+  });
 });
 
 /** Announce an agent. Repeats re-log the same name rather than erroring. */

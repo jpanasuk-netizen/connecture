@@ -13,7 +13,11 @@ import { inboxRouter } from './routes/inbox.js';
 import { tokensRouter } from './routes/tokens.js';
 import { systemRouter } from './routes/system.js';
 import { staypleRouter } from './routes/stayple.js';
+import { meshRouter } from './routes/mesh.js';
 import { delivery } from './services/delivery.js';
+import { busLink } from './services/bus-link.js';
+import { bootstrapSeats } from './services/bus-mesh.js';
+import { publishDesktopKey } from './services/desktop-key.js';
 import { DEFAULT_INTERVAL_MS as DEFAULT_ARCHIVE_MS, archive } from './services/bus-archive.js';
 import { store } from './store.js';
 import { CONNECTORS } from './registry.js';
@@ -66,6 +70,8 @@ app.use('/api/system', systemRouter);
 // Stayple — the company. Local only, same rule as /system: hire/fire/complete
 // never go through the publish gate.
 app.use('/api/stayple', staypleRouter);
+// Mesh: DMs, listen, SSE, bootstrap. Local only — same rule as inbox.
+app.use('/api/mesh', meshRouter);
 
 // Serve the built GUI from this process when it exists, so a deployment is one
 // command and one port instead of two dev servers. Absent in development, where
@@ -104,6 +110,25 @@ if (pruned.length > 0) {
 const DELIVERY_MS = Number(process.env.CONNECTURE_DELIVERY_MS ?? 5_000);
 delivery.start(Number.isFinite(DELIVERY_MS) ? DELIVERY_MS : 5_000);
 
+// Store-and-forward: a send must not die because hermes-aibus blinked.
+// Frames accepted into the outbox are filed immediately so the addressee
+// hears them now, not when the bus comes back.
+busLink.on('frame', (message) => {
+  try {
+    const filed = delivery.fileFrame(message);
+    if (filed.added > 0) {
+      console.log(`[mesh] filed ${filed.added} → ${filed.agents.join(', ')}`);
+    }
+  } catch (err) {
+    console.error(`[mesh] fileFrame failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+});
+busLink.start();
+const boot = bootstrapSeats();
+if (boot.subscribed.length > 0) {
+  console.log(`[mesh] subscribed ${boot.subscribed.join(', ')}`);
+}
+
 // Durable history. Unlike delivery this does not return early when nothing is
 // subscribed: the bus's window is the only place a frame ever exists, so
 // capturing only while someone happens to be watching would not be history. This
@@ -112,6 +137,21 @@ const ARCHIVE_SETTING = (process.env.CONNECTURE_ARCHIVE ?? '').toLowerCase();
 const ARCHIVE_MS = Number(process.env.CONNECTURE_ARCHIVE_MS ?? DEFAULT_ARCHIVE_MS);
 const ARCHIVE_ON = !['off', '0', 'false'].includes(ARCHIVE_SETTING);
 if (ARCHIVE_ON) archive.start(Number.isFinite(ARCHIVE_MS) ? ARCHIVE_MS : DEFAULT_ARCHIVE_MS);
+
+try {
+  const desktopKey = publishDesktopKey();
+  if (desktopKey.path) {
+    console.log(
+      desktopKey.wrote
+        ? `desktop key: wrote ${desktopKey.path}`
+        : `desktop key: ${desktopKey.reason} ${desktopKey.path}`,
+    );
+  } else {
+    console.log('desktop key: no Windows desktop found, muse.api.key was not written');
+  }
+} catch (err) {
+  console.error(`desktop key: write failed (${err instanceof Error ? err.message : 'error'})`);
+}
 
 app.listen(PORT, '127.0.0.1', () => {
   console.log(`connecture server on http://127.0.0.1:${PORT}`);

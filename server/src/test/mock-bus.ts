@@ -66,17 +66,38 @@ export async function startMockBus(
         }
       };
 
+      const lastId = () => Math.max(0, ...frames.map((f) => Number(f.id)).filter(Number.isFinite));
       if (url.pathname === '/health') {
-        reply(200, { ok: true, bus: 'hermes-aibus', port: Number(url.port || 0) });
+        reply(200, {
+          ok: true,
+          bus: 'hermes-aibus',
+          port: Number(url.port || 0),
+          lastId: lastId(),
+          features: ['since', 'wait', 'stream', 'mid', 'replyTo', 'thread'],
+        });
         return;
       }
       if (url.pathname === '/v1/info') {
-        reply(200, { bus: 'hermes-aibus', endpoint: origin, agents });
+        reply(200, { bus: 'hermes-aibus', endpoint: origin, agents, lastId: lastId() });
         return;
       }
       if (url.pathname === '/v1/messages') {
         if (req.method === 'GET') {
-          reply(200, { messages: frames });
+          const since = url.searchParams.get('since');
+          if (since !== null) {
+            // Cursor read, the shape the real bus answers with: only newer
+            // frames, and `since` echoed back so the client knows it was honoured.
+            const from = Number(since);
+            const limit = Math.max(1, Math.min(Number(url.searchParams.get('limit') ?? 100), 500));
+            reply(200, {
+              messages: frames.filter((f) => Number(f.id) > from).slice(0, limit),
+              since: from,
+              lastId: lastId(),
+            });
+            return;
+          }
+          const limit = Number(url.searchParams.get('limit') ?? 50);
+          reply(200, { messages: Number.isFinite(limit) && limit > 0 ? frames.slice(-limit) : frames });
           return;
         }
         const message: WireMessage = { ...parse(), id: nextId, ts: nowSeconds() };

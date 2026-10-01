@@ -84,6 +84,8 @@ describe('matchMessage', () => {
     expect(matchMessage({ id: 1, to: '*', from: 'B' }, scoped)).toBe(false);
     // Empty list means every topic.
     expect(matchMessage({ id: 1, to: '*', from: 'B', topic: 'anything' }, sub())).toBe(true);
+    // Addressed mail still files, even on a topic the filter would drop.
+    expect(matchMessage({ id: 1, to: 'Muse', from: 'B', topic: 'default' }, scoped)).toBe(true);
   });
 
   it('honours broadcasts: false', () => {
@@ -659,5 +661,37 @@ describe('Delivery', () => {
     h.d.subscribe({ agent: 'Muse', webhook: 'http://h.test/x' });
     const saved = readFileSync(file, 'utf8');
     expect(JSON.parse(saved).subscriptions.Muse.webhook).toBe('http://h.test/x');
+  });
+
+  it('files a point-to-point message for the addressee, not the sender', () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'muse' });
+    h.d.subscribe({ agent: 'leo' });
+    const filed = h.d.fileFrame({
+      from: 'leo',
+      to: 'muse',
+      text: 'direct',
+      mid: 'm-1',
+      queued: true,
+    });
+    expect(filed.agents).toEqual(['muse']);
+    expect(h.d.inbox('muse')[0]).toMatchObject({ text: 'direct', local: true, mid: 'm-1' });
+    expect(h.d.inbox('leo')).toHaveLength(0);
+  });
+
+  it('does not file the same mid twice when the bus later echoes it', () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'muse' });
+    h.d.fileFrame({ from: 'leo', to: 'muse', text: 'once', mid: 'm-dup' });
+    h.d.fileFrame({ id: 44, from: 'leo', to: 'muse', text: 'once', mid: 'm-dup' });
+    expect(h.d.inbox('muse')).toHaveLength(1);
+  });
+
+  it('creates an implicit inbox for an addressed name nobody subscribed', () => {
+    const h = harness();
+    const filed = h.d.fileFrame({ from: 'leo', to: 'gaddesk', text: 'wake up', mid: 'm-imp' });
+    expect(filed.agents).toEqual(['gaddesk']);
+    expect(h.d.get('gaddesk')?.implicit).toBe(true);
+    expect(h.d.inbox('gaddesk')[0].text).toBe('wake up');
   });
 });

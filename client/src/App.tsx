@@ -1,6 +1,8 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
+import { parseDeskHash } from './bots';
 import type { ConnectorView } from './types';
+import { BotDesk } from './components/BotDesk';
 import { ConnectorGrid } from './components/ConnectorGrid';
 import { AuthDialog } from './components/AuthDialog';
 import { AddConnectorDialog } from './components/AddConnectorDialog';
@@ -12,23 +14,25 @@ import { InboxPanel } from './components/InboxPanel';
 import { StayplePanel } from './components/StayplePanel';
 import { StatusPanel } from './components/StatusPanel';
 
-// Status first, and the landing tab: "is anything wrong" is the question a
-// person actually arrives with, and every other tab assumes the answer is no.
-const TABS = ['stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+// The desk is the front door: click a bot and talk. The other tabs are the house.
+const TABS = ['bots', 'stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value);
 }
 
-/** Tab lives in the URL hash, so a refresh keeps you put and tabs are shareable. */
-function tabFromHash(): Tab {
-  const raw = window.location.hash.replace(/^#/, '');
-  return isTab(raw) ? raw : 'status';
+/** Tab lives in the URL hash. `#bots/hermes-bot` is that conversation. */
+function routeFromHash(): { tab: Tab; bot: string | null } {
+  const parsed = parseDeskHash(window.location.hash);
+  if (!isTab(parsed.tab)) return { tab: 'bots', bot: null };
+  return { tab: parsed.tab, bot: parsed.tab === 'bots' ? parsed.bot : null };
 }
 
 export function App() {
-  const [tab, setTab] = useState<Tab>(tabFromHash);
+  const opened = routeFromHash();
+  const [tab, setTab] = useState<Tab>(opened.tab);
+  const [bot, setBot] = useState<string | null>(opened.bot);
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [dialogFor, setDialogFor] = useState<ConnectorView | null>(null);
   /** `undefined` = closed, `null` = adding, a connector = editing it. */
@@ -55,14 +59,27 @@ export function App() {
 
   // Keep the hash and the active tab in step, in both directions.
   useEffect(() => {
-    const onHashChange = () => setTab(tabFromHash());
+    const onHashChange = () => {
+      const next = routeFromHash();
+      setTab(next.tab);
+      setBot(next.bot);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const selectTab = (next: Tab) => {
     setTab(next);
-    if (tabFromHash() !== next) window.location.hash = next;
+    if (next !== 'bots') setBot(null);
+    const hash = next === 'bots' ? 'bots' : next;
+    if (window.location.hash.replace(/^#/, '') !== hash) window.location.hash = hash;
+  };
+
+  const selectBot = (name: string | null) => {
+    setTab('bots');
+    setBot(name);
+    const hash = name ? `bots/${encodeURIComponent(name)}` : 'bots';
+    if (window.location.hash.replace(/^#/, '') !== hash) window.location.hash = hash;
   };
 
   const replace = (updated: ConnectorView) => {
@@ -124,30 +141,39 @@ export function App() {
     ? (connectors.find((c) => c.id === dialogFor.id) ?? dialogFor)
     : null;
 
+  if (tab === 'bots') {
+    return <BotDesk bot={bot} onSelectBot={selectBot} onOpenTab={(id) => selectTab(id as Tab)} />;
+  }
+
   return (
     <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-6 px-5 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">
+          <div className="mono text-[10px] uppercase tracking-[0.28em] text-teal-300/80">
+            hermes-aibus · stayple mesh
+          </div>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
             Connecture
             {enabled > 0 && (
-              <span className="ml-2 rounded-full bg-violet-500/20 px-2 py-0.5 text-[11px] font-medium text-violet-300">
+              <span className="ml-2 rounded-full bg-teal-400/15 px-2 py-0.5 text-[11px] font-medium text-teal-200 ring-1 ring-teal-400/30">
                 {enabled} connected
               </span>
             )}
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500">
-            FreeBuff Â· chat with Muse, and connect the tools you already use
+            FreeBuff · every seat talks. the outbox talks when the bus cannot.
           </p>
         </div>
-        <nav className="flex gap-1 rounded-lg border border-zinc-800 p-1">
+        <nav className="flex flex-wrap gap-1 rounded-lg border border-zinc-800 bg-black/30 p-1">
           {TABS.map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => selectTab(t)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${
-                tab === t ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                tab === t
+                  ? 'bg-teal-400/15 text-teal-100 ring-1 ring-teal-400/30'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {t}
@@ -165,14 +191,14 @@ export function App() {
             className="shrink-0 rounded px-1 text-amber-300 hover:bg-amber-500/20"
             aria-label="Dismiss"
           >
-            âœ•
+            dismiss
           </button>
         </div>
       )}
 
       <main className="flex-1">
         {!loaded ? (
-          <p className="text-sm text-zinc-500">Loading connectorsâ€¦</p>
+          <p className="text-sm text-zinc-500">Loading connectors…</p>
         ) : tab === 'stayple' ? (
           <StayplePanel />
         ) : tab === 'status' ? (

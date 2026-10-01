@@ -48,7 +48,7 @@ function readString(
 
 /** What a well-formed send request contains. Absent optional fields stay absent. */
 export type SendInput = Required<Pick<BusPost, 'from' | 'text'>> &
-  Pick<BusPost, 'to' | 'topic' | 'payload'>;
+  Pick<BusPost, 'to' | 'topic' | 'payload' | 'mid' | 'replyTo' | 'thread'>;
 
 export function parseSend(body: Record<string, unknown>): Parsed<SendInput> {
   const from = readString(body, 'from', MAX_NAME, true);
@@ -59,6 +59,17 @@ export function parseSend(body: Record<string, unknown>): Parsed<SendInput> {
   if (!to.ok) return to;
   const topic = readString(body, 'topic', MAX_TOPIC, false);
   if (!topic.ok) return topic;
+  const mid = readString(body, 'mid', 80, false);
+  if (!mid.ok) return mid;
+  const thread = readString(body, 'thread', 64, false);
+  if (!thread.ok) return thread;
+
+  let replyTo: number | undefined;
+  if (body.replyTo !== undefined && body.replyTo !== null) {
+    const n = Number(body.replyTo);
+    if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'replyTo must be a positive bus id' };
+    replyTo = Math.trunc(n);
+  }
 
   let payload: unknown;
   if (body.payload !== undefined) {
@@ -85,8 +96,22 @@ export function parseSend(body: Record<string, unknown>): Parsed<SendInput> {
       ...(to.value !== undefined ? { to: to.value } : {}),
       ...(topic.value !== undefined ? { topic: topic.value } : {}),
       ...(payload !== undefined ? { payload } : {}),
+      ...(mid.value !== undefined ? { mid: mid.value } : {}),
+      ...(thread.value !== undefined ? { thread: thread.value } : {}),
+      ...(replyTo !== undefined ? { replyTo } : {}),
     },
   };
+}
+
+/** Point-to-point: same as send, but `to` must name one agent. */
+export function parseDm(body: Record<string, unknown>): Parsed<SendInput> {
+  const parsed = parseSend(body);
+  if (!parsed.ok) return parsed;
+  const to = parsed.value.to;
+  if (to === undefined || to === '*' || to.toLowerCase() === 'broadcast') {
+    return { ok: false, error: 'to must be a single agent name, not a broadcast' };
+  }
+  return parsed;
 }
 
 export interface RegisterInput {

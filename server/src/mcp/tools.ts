@@ -233,6 +233,29 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
     },
   },
   {
+    name: 'connecture_week_collect',
+    title: 'Collect the week from the bots',
+    description:
+      'Harvest a weekly roundup. Reads the archive and Stayple first, then optionally posts one collect/week frame and waits a short beat. It does not DM every seat. Use this when asked to collect information from the bots or write the week card. Returns markdown plus per-seat status. Canned “desk is live” replies do not count. Local only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Who is asking. Default `desk`.' },
+        since: { type: 'string', description: 'YYYY-MM-DD America/Chicago start. Default six days ago.' },
+        until: { type: 'string', description: 'YYYY-MM-DD America/Chicago end. Default today.' },
+        ask: {
+          type: 'boolean',
+          description: 'Default true: one collect frame on the wire after harvest. False is harvest only.',
+        },
+        waitMs: {
+          type: 'number',
+          description: 'How long to wait for live replies after asking, 0–30000. Default 8000.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'connecture_bus_register',
     title: 'Register on the bus',
     description:
@@ -649,16 +672,35 @@ async function runBuiltin(
       });
     }
 
+    case 'connecture_week_collect': {
+      const { collectWeek } = await import('../services/bus-collect.js');
+      const result = await collectWeek({
+        from: typeof args.from === 'string' ? args.from : undefined,
+        since: typeof args.since === 'string' ? args.since : undefined,
+        until: typeof args.until === 'string' ? args.until : undefined,
+        ask: args.ask !== false,
+        waitMs: args.waitMs !== undefined ? Number(args.waitMs) : undefined,
+      });
+      return text({ ok: true, intercepted: 'collect', ...result });
+    }
+
     case 'connecture_bus_send': {
       const from = typeof args.from === 'string' ? args.from.trim() : '';
       const body = typeof args.text === 'string' ? args.text.trim() : '';
       if (!from) return errorText('from is required — say which agent is posting');
       if (!body) return errorText('text is required');
 
+      const dest = typeof args.to === 'string' && args.to.trim() ? args.to.trim() : '*';
+      const { looksLikeCollect, collectWeek } = await import('../services/bus-collect.js');
+      if (looksLikeCollect(body) && (dest === '*' || dest.toLowerCase() === 'broadcast')) {
+        const result = await collectWeek({ from, ask: true });
+        return text({ ok: true, intercepted: 'collect', ...result });
+      }
+
       const { busSend } = await import('../services/aibus.js');
       const posted = await busSend({
         from,
-        ...(typeof args.to === 'string' && args.to.trim() ? { to: args.to.trim() } : {}),
+        ...(dest !== '*' ? { to: dest } : {}),
         ...(typeof args.topic === 'string' && args.topic.trim() ? { topic: args.topic.trim() } : {}),
         text: body,
         ...(args.payload && typeof args.payload === 'object' ? { payload: args.payload } : {}),

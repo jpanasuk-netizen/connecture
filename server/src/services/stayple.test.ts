@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -97,5 +97,144 @@ describe('stayple', () => {
     expect(parked.status).toBe('parked');
     const back = stayple.rehire(emp.id);
     expect(back.status).toBe('active');
+  });
+
+  it('opens with a mission, a short goal list, and reporting lines', () => {
+    const v = stayple.view();
+    expect(v.company.mission.length).toBeGreaterThan(20);
+    expect(v.goals.map((g) => g.id)).toEqual(['g-wire', 'g-receipt', 'g-week']);
+    const byBus = (name: string) => v.employees.find((e) => e.busName === name);
+    const leo = byBus('leo');
+    const hermes = byBus('hermes-bot');
+    const grok = byBus('grok-build');
+    const cynthia = byBus('cynthia-res');
+    const muse = byBus('muse');
+    const annie = byBus('annie++');
+    const taproot = byBus('taproot');
+    const gaddesk = byBus('gaddesk');
+    const cursor = byBus('cursor');
+    const gemini = byBus('gemini');
+    const webmuse = byBus('webmuse');
+    expect(leo?.reportsTo).toBeNull();
+    expect(hermes?.reportsTo).toBe(leo?.id);
+    expect(grok?.reportsTo).toBe(hermes?.id);
+    expect(muse?.reportsTo).toBe(cynthia?.id);
+    expect(annie?.reportsTo).toBe(taproot?.id);
+    expect(gaddesk?.reportsTo).toBe(leo?.id);
+    expect(cursor?.reportsTo).toBeNull();
+    expect(gemini?.reportsTo).toBeNull();
+    expect(webmuse?.reportsTo).toBeNull();
+  });
+
+  it('lets a ticket point at a goal and refuses an unknown one', () => {
+    const v = stayple.view();
+    const goal = v.goals[0];
+    const t = stayple.openTicket({ title: 'Sit on the wire', brief: 'listen', goalId: goal.id });
+    expect(t.goalId).toBe(goal.id);
+    expect(() => stayple.openTicket({ title: 'Nope', goalId: 'missing' })).toThrow(/no such goal/i);
+    const cleared = stayple.pointAtGoal(t.id, null);
+    expect(cleared.goalId).toBeNull();
+    const again = stayple.pointAtGoal(t.id, v.goals[1].id);
+    expect(again.goalId).toBe(v.goals[1].id);
+  });
+
+  it('refuses a second checkout while the ticket is in progress', () => {
+    const a = stayple.hire({ name: 'Ada', harness: 'hermes', role: 'One', department: 'Engineering' });
+    const b = stayple.hire({ name: 'Bea', harness: 'grok', role: 'Two', department: 'Engineering' });
+    const t = stayple.openTicket({ title: 'Hold the lock', brief: 'one seat' });
+    const held = stayple.checkout(t.id, a.id);
+    expect(held.status).toBe('in_progress');
+    expect(held.assigneeId).toBe(a.id);
+    expect(stayple.checkout(t.id, a.id).assigneeId).toBe(a.id);
+    expect(() => stayple.checkout(t.id, b.id)).toThrow(/already checked out by Ada/i);
+    expect(() => stayple.assign(t.id, b.id)).toThrow(/already checked out by Ada/i);
+    const still = stayple.view().tickets.find((x) => x.id === t.id);
+    expect(still?.assigneeId).toBe(a.id);
+    expect(still?.status).toBe('in_progress');
+  });
+
+  it('still requires evidence and a human gate after checkout', () => {
+    const a = stayple.hire({ name: 'Ada', harness: 'hermes', role: 'One', department: 'Engineering' });
+    const open = stayple.openTicket({ title: 'Ship quietly', brief: 'no receipt yet' });
+    stayple.checkout(open.id, a.id);
+    expect(() => stayple.complete(open.id, '')).toThrow(/evidence/i);
+    const gated = stayple.openTicket({ title: 'Send it', brief: 'mail', gate: 'human' });
+    stayple.checkout(gated.id, a.id);
+    expect(() => stayple.complete(gated.id, 'smtp log')).toThrow(/human/i);
+    const done = stayple.complete(gated.id, 'smtp log', { humanApproved: true });
+    expect(done.status).toBe('done');
+    expect(done.evidence).toBe('smtp log');
+  });
+
+  it('migrates an existing company without dropping employees or tickets', async () => {
+    const prior = {
+      company: {
+        name: 'Stayple',
+        motto: 'keep me',
+        foundedAt: '2020-01-01T00:00:00.000Z',
+        departments: ['Ops'],
+      },
+      employees: [
+        {
+          id: 'emp-leo',
+          name: 'Leo-Bot',
+          harness: 'hermes',
+          role: 'Dispatch lead',
+          department: 'Dispatch',
+          busName: 'leo',
+          status: 'active',
+          hiredAt: '2020-01-01T00:00:00.000Z',
+          notes: 'keep',
+        },
+        {
+          id: 'emp-hermes',
+          name: 'Hermes',
+          harness: 'hermes',
+          role: 'Coding partner',
+          department: 'Engineering',
+          busName: 'hermes-bot',
+          status: 'active',
+          hiredAt: '2020-01-01T00:00:00.000Z',
+          notes: '',
+        },
+      ],
+      tickets: [
+        {
+          id: 't-old',
+          title: 'Old work',
+          brief: 'do not drop',
+          department: 'Ops',
+          assigneeId: 'emp-leo',
+          status: 'assigned',
+          gate: 'none',
+          evidence: null,
+          createdAt: '2020-01-02T00:00:00.000Z',
+          updatedAt: '2020-01-02T00:00:00.000Z',
+        },
+      ],
+      log: [{ at: '2020-01-01T00:00:00.000Z', kind: 'founded', detail: 'company opened' }],
+    };
+    writeFileSync(join(dir, 'stayple.json'), JSON.stringify(prior));
+    vi.resetModules();
+    const mod = await import('./stayple.js');
+    const v = mod.stayple.view();
+    expect(v.employees.map((e) => e.id)).toEqual(['emp-leo', 'emp-hermes']);
+    expect(v.employees[0].notes).toBe('keep');
+    expect(v.employees[1].reportsTo).toBe('emp-leo');
+    expect(v.employees[0].reportsTo).toBeNull();
+    expect(v.tickets).toHaveLength(1);
+    expect(v.tickets[0].id).toBe('t-old');
+    expect(v.tickets[0].title).toBe('Old work');
+    expect(v.tickets[0].goalId).toBeNull();
+    expect(v.tickets[0].assigneeId).toBe('emp-leo');
+    expect(v.company.motto).toBe('keep me');
+    expect(v.company.mission.length).toBeGreaterThan(20);
+    expect(v.goals.length).toBe(3);
+    const disk = JSON.parse(readFileSync(join(dir, 'stayple.json'), 'utf-8')) as {
+      employees: { id: string }[];
+      tickets: { id: string; goalId: string | null }[];
+    };
+    expect(disk.employees.map((e) => e.id)).toEqual(['emp-leo', 'emp-hermes']);
+    expect(disk.tickets[0].goalId).toBeNull();
   });
 });

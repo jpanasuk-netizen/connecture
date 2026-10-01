@@ -60,7 +60,7 @@ describe('MessageRow', () => {
       </ul>,
     );
     const row = within(screen.getByRole('listitem'));
-    expect(row.getByText('hermes')).toBeInTheDocument();
+    expect(row.getByText('from: hermes')).toBeInTheDocument();
     expect(row.getByText('joined')).toBeInTheDocument();
     expect(row.getByText('worker · gpt')).toBeInTheDocument();
     expect(container.textContent).not.toContain('?');
@@ -73,8 +73,8 @@ describe('MessageRow', () => {
         <MessageRow message={{ id: 3, from: 'Muse', to: '*', text: 'hello all' } as BusMessage} />
       </ul>,
     );
-    expect(screen.getByText('→ hermes')).toBeInTheDocument();
-    expect(screen.getByText('broadcast')).toBeInTheDocument();
+    expect(screen.getByText('to: hermes')).toBeInTheDocument();
+    expect(screen.getByText('to: *')).toBeInTheDocument();
   });
 
   it('shows the archive seq next to the bus id, which are different numbers', () => {

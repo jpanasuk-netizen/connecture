@@ -7,6 +7,10 @@ import type {
   InboxSubscription,
   InboxTickReport,
   InboxView,
+  CollectResult,
+  MeshListenResult,
+  MeshSendResult,
+  MeshView,
   ConnectorView,
   MintedToken,
   TokenScope,
@@ -345,6 +349,47 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  /** Broadcast or addressed send. Queues locally when the bus is down. */
+  busSend: (payload: {
+    from: string;
+    text: string;
+    to?: string;
+    topic?: string;
+    payload?: unknown;
+  }) =>
+    json<MeshSendResult>('/bus/messages', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  // -------------------------------------------------------------------- mesh
+
+  /** Seats, link state, outbox. Local only. */
+  mesh: () => json<MeshView>('/mesh'),
+
+  meshBootstrap: () => json<MeshView & { ok: boolean; subscribed: string[]; already: string[] }>(
+    '/mesh/bootstrap',
+    { method: 'POST' },
+  ),
+
+  meshReplay: () => json<{ state: string; drained: number }>('/mesh/replay', { method: 'POST' }),
+
+  /** Point-to-point. Requires `to`. */
+  meshDm: (payload: { from: string; to: string; text: string; topic?: string }) =>
+    json<MeshSendResult>('/mesh/dm', { method: 'POST', body: JSON.stringify(payload) }),
+
+  meshCollect: (payload?: { from?: string; since?: string; until?: string; ask?: boolean; waitMs?: number }) =>
+    json<CollectResult>('/mesh/collect', { method: 'POST', body: JSON.stringify(payload ?? {}) }),
+
+  meshLastCollect: () => json<CollectResult>('/mesh/collect'),
+
+  meshListen: (seat: string, opts?: { since?: number; limit?: number }) => {
+    const query = new URLSearchParams({ seat });
+    if (opts?.since !== undefined) query.set('since', String(opts.since));
+    if (opts?.limit !== undefined) query.set('limit', String(opts.limit));
+    return json<MeshListenResult>(`/mesh/listen?${query.toString()}`);
+  },
+
   // ------------------------------------------------------------------ system
 
   /**
@@ -446,11 +491,24 @@ export const api = {
     brief?: string;
     department?: string;
     assigneeId?: string | null;
+    goalId?: string | null;
     gate?: 'none' | 'human';
   }) => json<{ ticket: StaypleTicket }>('/stayple/tickets', { method: 'POST', body: JSON.stringify(payload) }),
 
   staypleAssign: (id: string, assigneeId: string | null) =>
     json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/assign`, { method: 'POST', body: JSON.stringify({ assigneeId }) }),
+
+  staypleCheckout: (id: string, assigneeId: string) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/checkout`, {
+      method: 'POST',
+      body: JSON.stringify({ assigneeId }),
+    }),
+
+  staypleGoal: (id: string, goalId: string | null) =>
+    json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/goal`, {
+      method: 'POST',
+      body: JSON.stringify({ goalId }),
+    }),
 
   staypleStatus: (id: string, status: string) =>
     json<{ ticket: StaypleTicket }>(`/stayple/tickets/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),

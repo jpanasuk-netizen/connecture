@@ -13,6 +13,7 @@ import {
 import { CONNECTORS } from '../registry.js';
 import { store } from '../store.js';
 import { busConfig, busHealth } from '../services/aibus.js';
+import { publishDesktopKey } from '../services/desktop-key.js';
 import { gateTokenExists, gateTokenPath, readGateToken, rotateGateToken } from '../services/gate-token.js';
 import { delivery } from '../services/delivery.js';
 import {
@@ -432,6 +433,7 @@ setupRouter.post('/muse', (_req, res) => {
 setupRouter.post('/rotate-token', (_req, res) => {
   try {
     const { token, replaced } = rotateGateToken();
+    const desktopKey = publishDesktopKey(token);
     const url = publicUrl();
     const muse = inspectMuseSettings();
     let museUpdated = false;
@@ -461,6 +463,8 @@ setupRouter.post('/rotate-token', (_req, res) => {
       token,
       hadPrevious: replaced !== null,
       tokenPath: gateTokenPath(),
+      desktopKeyPath: desktopKey.path,
+      desktopKeyWrote: desktopKey.wrote,
       museUpdated,
       museNote,
       muse: inspectMuseSettings(),

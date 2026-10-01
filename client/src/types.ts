@@ -602,6 +602,72 @@ export interface BusWindow {
   messages: BusMessage[];
   retired: BusRetiredName[];
   events: number;
+  degraded?: boolean;
+  source?: string;
+  error?: string;
+}
+
+export interface MeshSeat {
+  agent: string;
+  role: string;
+  harness: string;
+  subscribed: boolean;
+  pending: number;
+  implicit: boolean;
+}
+
+export interface MeshLink {
+  state: 'up' | 'down' | 'unknown';
+  lastOkAt: string | null;
+  lastError: string | null;
+  outbox: { queued: number; oldestQueuedAt: string | null };
+  features: string[];
+}
+
+export interface MeshView {
+  api?: string;
+  link: MeshLink;
+  seats: MeshSeat[];
+  inbox: { loop: { running: boolean; intervalMs: number | null }; subscriptions: number };
+}
+
+export interface MeshListenResult {
+  agent: string;
+  count: number;
+  messages: InboxMessage[];
+}
+
+export interface CollectSeat {
+  agent: string;
+  role: string;
+  status: 'wrote' | 'replied' | 'silent';
+  lines: string[];
+  sources: string[];
+}
+
+export interface CollectResult {
+  ok?: boolean;
+  week: { since: string; until: string; tz: string };
+  asked: boolean;
+  thread: string;
+  askedAt: string;
+  seats: CollectSeat[];
+  days: { date: string; lines: string[] }[];
+  silent: string[];
+  markdown: string;
+}
+
+export interface MeshSendResult {
+  ok: boolean;
+  kind?: string;
+  intercepted?: string;
+  collect?: CollectResult;
+  delivered?: boolean;
+  queued?: boolean;
+  id?: number | null;
+  mid?: string;
+  message?: BusMessage;
+  link?: string;
 }
 
 /**
@@ -943,9 +1009,18 @@ export interface StaypleEmployee {
   role: string;
   department: string;
   busName: string | null;
+  /** Employee id this seat reports to. Null is the top of the line. */
+  reportsTo: string | null;
   status: 'active' | 'parked' | 'retired';
   hiredAt: string;
   notes: string;
+}
+
+export interface StaypleGoal {
+  id: string;
+  title: string;
+  detail: string;
+  status: 'open' | 'met';
 }
 
 export interface StaypleTicket {
@@ -954,6 +1029,7 @@ export interface StaypleTicket {
   brief: string;
   department: string;
   assigneeId: string | null;
+  goalId: string | null;
   status: 'open' | 'assigned' | 'in_progress' | 'review' | 'done' | 'blocked';
   gate: 'none' | 'human';
   evidence: string | null;
@@ -961,10 +1037,21 @@ export interface StaypleTicket {
   updatedAt: string;
 }
 
+/** Live only when the archive has a recent frame for this seat. */
+export interface StaypleSeatWire {
+  employeeId: string;
+  busName: string | null;
+  pulse: 'live' | 'silent';
+  lastSeenAt: string | null;
+  listening: boolean;
+}
+
 export interface StaypleView {
-  company: { name: string; motto: string; foundedAt: string; departments: string[] };
+  company: { name: string; motto: string; mission: string; foundedAt: string; departments: string[] };
+  goals: StaypleGoal[];
   employees: StaypleEmployee[];
   tickets: StaypleTicket[];
   log: { at: string; kind: string; detail: string }[];
-  counts: { employees: number; parked: number; open: number; done: number; gated: number };
+  counts: { employees: number; parked: number; open: number; done: number; gated: number; goals?: number };
+  wire: { source: 'archive'; liveWindowMs: number; seats: StaypleSeatWire[] };
 }

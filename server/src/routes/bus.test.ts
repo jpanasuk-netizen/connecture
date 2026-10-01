@@ -32,6 +32,8 @@ beforeEach(async () => {
   vi.resetModules();
   rmSync(join(home, 'roster.json'), { force: true });
   rmSync(join(home, 'bus-log.jsonl'), { force: true });
+  rmSync(join(home, 'outbox.json'), { force: true });
+  rmSync(join(home, 'delivery.json'), { force: true });
   bus = await startMockBus({
     agents: [
       { agent: 'Muse', role: 'agent', ts: 1_000 },
@@ -153,6 +155,22 @@ describe('GET /api/bus/archive', () => {
   });
 });
 
+describe('POST /api/bus/messages collect intercept', () => {
+  it('harvests a week card instead of posting the collect phrase as chatter', async () => {
+    const posted = await h.post('/messages', {
+      from: 'desk',
+      text: 'go collect all this information from the bots',
+      since: '2026-09-22',
+      until: '2026-09-28',
+      ask: false,
+      waitMs: 0,
+    });
+    expect(posted.status).toBe(200);
+    expect(posted.body.intercepted).toBe('collect');
+    expect(posted.body.collect.markdown).toMatch(/Desk week 2026-09-22/);
+  });
+});
+
 describe('GET /api/bus/messages', () => {
   it('filters over the widest window the bus will give, not over the caller’s limit', async () => {
     bus.setFrames([
@@ -172,14 +190,28 @@ describe('GET /api/bus/messages', () => {
 });
 
 describe('when the bus is unreachable', () => {
-  it('is a 502 naming the fix, not a crash', async () => {
+  it('falls back instead of 502 — history and the outbox stay readable', async () => {
     const dead = await startMockBus();
     state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
     await dead.close();
 
     const { status, body } = await h.get('/agents');
 
-    expect(status).toBe(502);
+    expect(status).toBe(200);
+    expect(body.degraded).toBe(true);
+    expect(body.source).toBe('fallback');
     expect(body.error).toMatch(/no bus listening at .*is hermes-aibus running\?/);
+  });
+
+  it('accepts a send into the outbox so a DM is not lost', async () => {
+    const dead = await startMockBus();
+    state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
+    await dead.close();
+
+    const posted = await h.post('/messages', { from: 'leo', to: 'muse', text: 'still talking' });
+    expect(posted.status).toBe(202);
+    expect(posted.body.queued).toBe(true);
+    expect(posted.body.delivered).toBe(false);
+    expect(posted.body.mid).toMatch(/^m-/);
   });
 });

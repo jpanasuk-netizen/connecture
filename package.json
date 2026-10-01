@@ -17,7 +17,8 @@
     "test": "npm run test -w server && npm run test -w client",
     "start:prod": "NODE_ENV=production npm start",
     "ship": "npm run typecheck && npm test && npm run build",
-    "doctor": "node server/scripts/doctor.mjs"
+    "doctor": "node server/scripts/doctor.mjs",
+    "desktop": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File desktop/install-windows.ps1"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

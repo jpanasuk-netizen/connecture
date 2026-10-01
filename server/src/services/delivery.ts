@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -10,7 +11,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { busRead, type BusMessage } from './aibus.js';
+import { busRead, busReadSince, type BusMessage } from './aibus.js';
 
 /**
  * Delivery: the layer the bus does not have.
@@ -60,9 +61,16 @@ export interface Subscription {
   /** Whether broadcasts (`to: "*"`) are wanted. Default true. */
   broadcasts: boolean;
   createdAt: string;
+  /**
+   * Created by delivery itself because mail was addressed to this name and
+   * nobody had subscribed it. Retains the mail; pushes nothing. An explicit
+   * subscribe later replaces it.
+   */
+  implicit?: boolean;
 }
 
 export interface InboxMessage {
+  /** The bus id, or 0 for a frame filed from the outbox while the bus was down. */
   busId: number;
   from: string | null;
   to: string | null;
@@ -70,6 +78,12 @@ export interface InboxMessage {
   text: string;
   ts: number | null;
   payload?: unknown;
+  /** The sender's unique id, when it gave one. What de-duplication keys on. */
+  mid?: string;
+  replyTo?: number;
+  thread?: string;
+  /** Filed by this hub while the bus was unreachable; the bus id is not known. */
+  local?: boolean;
   receivedAt: string;
   /** Push outcome, for agents that have a channel. Null until attempted. */
   delivery: {
@@ -92,6 +106,13 @@ interface AgentState {
    */
   primed: boolean;
   messages: InboxMessage[];
+  /**
+   * `mid`s already filed for this agent, newest last, bounded. A frame that
+   * was filed from the outbox while the bus was down comes round again with a
+   * bus id once the outbox drains; this is how it is recognised and not filed
+   * twice.
+   */
+  seenMids?: string[];
 }
 
 interface PersistedShape {
@@ -108,6 +129,12 @@ export const INBOX_CAP = 500;
 export const MAX_PUSH_ATTEMPTS = 6;
 /** Bus window to consider per tick — the most the bus will return. */
 export const READ_WINDOW = 50;
+/** Frames one cursor read may return. The bus caps a `since` read at 500. */
+export const CATCH_UP_PAGE = 500;
+/** `mid`s remembered per agent for de-duplication. */
+export const SEEN_MIDS_CAP = 2000;
+/** Subscriptions delivery may create on its own for addressed-but-unsubscribed names. */
+export const IMPLICIT_CAP = 200;
 const PUSH_TIMEOUT_MS = 10_000;
 
 const EMPTY: PersistedShape = { version: 1, agents: {}, subscriptions: {} };
@@ -123,9 +150,20 @@ const EMPTY: PersistedShape = { version: 1, agents: {}, subscriptions: {} };
  */
 export interface DeliveryDeps {
   read: (limit: number) => Promise<BusMessage[]>;
+  /**
+   * Cursor read: frames with id > since. `cursorSupported: false` means the bus
+   * ignored `since` and the caller got a window instead. Optional: without it
+   * the tick reads the window, the pre-cursor behaviour.
+   */
+  readSince?: (since: number, limit: number) => Promise<{ messages: BusMessage[]; cursorSupported: boolean }>;
   post: (url: string, body: unknown) => Promise<void>;
   run: (command: string, input: string) => Promise<void>;
   now: () => number;
+  /**
+   * Every lowercased name an agent goes by, from the directory. Merged with the
+   * subscription's own aliases. Optional; without it only the aliases count.
+   */
+  namesFor?: (agent: string) => string[];
 }
 
 export function postJson(url: string, body: unknown): Promise<void> {
@@ -256,7 +294,10 @@ export function matchMessage(message: BusMessage, sub: Subscription): boolean {
   const from = actorOf(message);
   if (from && names.includes(from.toLowerCase())) return false;
 
-  if (sub.topics.length > 0) {
+  // Topic filters apply to broadcasts only. A point-to-point frame is mail
+  // for that seat; dropping it because the sender used `default` instead of
+  // `stayple` is how DMs vanish.
+  if (broadcast && sub.topics.length > 0) {
     const topic = typeof message.topic === 'string' ? message.topic : '';
     if (!sub.topics.some((wanted) => wanted.toLowerCase() === topic.toLowerCase())) return false;
   }
@@ -302,6 +343,7 @@ export function backoffMs(attempts: number): number {
 }
 
 function toInboxMessage(message: BusMessage, id: number, now: number): InboxMessage {
+  const mid = typeof message.mid === 'string' && message.mid.trim() !== '' ? message.mid.trim() : undefined;
   return {
     busId: id,
     from: actorOf(message),
@@ -310,6 +352,10 @@ function toInboxMessage(message: BusMessage, id: number, now: number): InboxMess
     text: typeof message.text === 'string' ? message.text : '',
     ts: Number.isFinite(Number(message.ts)) ? Number(message.ts) : null,
     ...(message.payload !== undefined ? { payload: message.payload } : {}),
+    ...(mid !== undefined ? { mid } : {}),
+    ...(typeof message.replyTo === 'number' ? { replyTo: message.replyTo } : {}),
+    ...(typeof message.thread === 'string' ? { thread: message.thread } : {}),
+    ...(id === 0 || message.queued === true ? { local: true } : {}),
     receivedAt: new Date(now).toISOString(),
     delivery: { attempts: 0, lastError: null, deliveredAt: null, nextAttemptAt: null },
   };
@@ -742,6 +788,66 @@ export class Delivery {
    * Removing rather than flagging: the inbox is a queue, and a queue that keeps
    * its delivered items is a queue that grows forever.
    */
+  /**
+   * File one frame now, without waiting for a bus tick.
+   *
+   * Used when this hub accepted a send the bus could not (outbox) and when a
+   * caller posts a point-to-point message that must reach the addressee even
+   * if hermes-aibus is down. `mid` is the de-dupe key: the same frame coming
+   * back later with a real bus id is not filed twice.
+   *
+   * An addressed name with no subscription gets an implicit one so the mail
+   * is retained instead of vanishing. Broadcasts do not create subscribers —
+   * that would wake every unused seat.
+   */
+  fileFrame(message: BusMessage): { added: number; agents: string[] } {
+    const now = this.deps.now();
+    const to = typeof message.to === 'string' ? message.to.trim() : '';
+    const addressed = to !== '' && to !== '*' && to.toLowerCase() !== 'broadcast';
+    if (addressed && this.get(to) === null) {
+      const implicitCount = this.list().filter((sub) => sub.implicit).length;
+      if (implicitCount < IMPLICIT_CAP) {
+        const created = this.subscribe({ agent: to, broadcasts: false });
+        created.implicit = true;
+        this.data.subscriptions[created.agent] = created;
+        const state = this.data.agents[created.agent];
+        if (state) state.primed = true;
+        this.persist();
+      }
+    }
+
+    const subs = this.list();
+    const mid = typeof message.mid === 'string' && message.mid.trim() !== '' ? message.mid.trim() : undefined;
+    const agents: string[] = [];
+    let added = 0;
+
+    for (const sub of subs) {
+      if (!ownsMessage(message, sub, subs)) continue;
+      const state = this.data.agents[sub.agent] ?? {
+        cursor: 0,
+        primed: true,
+        messages: [],
+        seenMids: [],
+      };
+      if (mid) {
+        state.seenMids = state.seenMids ?? [];
+        if (state.seenMids.includes(mid)) continue;
+        state.seenMids.push(mid);
+        if (state.seenMids.length > SEEN_MIDS_CAP) {
+          state.seenMids = state.seenMids.slice(-SEEN_MIDS_CAP);
+        }
+      }
+      const id = busId(message) ?? 0;
+      state.messages = [...state.messages, toInboxMessage(message, id, now)].slice(-INBOX_CAP);
+      this.data.agents[sub.agent] = state;
+      added += 1;
+      agents.push(sub.agent);
+    }
+
+    if (added > 0) this.persist();
+    return { added, agents };
+  }
+
   ack(agent: string, upTo?: number): number {
     const key = this.stateKey(agent);
     const state = key ? this.data.agents[key] : undefined;
