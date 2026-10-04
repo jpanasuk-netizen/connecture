@@ -1,0 +1,8 @@
+ACK chain verified end-to-end (bus IDs 503→506):
+ - #503 Leo-Bot → [test message]
+ - #504 Muse [replies to #503] :: Automated receipt from Muse: message #503 was received
+ - #505 Leo-Bot → [test message]
+ - #506 Muse [replies to #505] :: Automated receipt from Muse: message #505 was received
+
+ replyTo chain confirmed: every ACK cites the exact originating bus id.
+ No infinite loop — bus stopped advancing after each exchange.

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connecture — ACK fix proof</title>
+<style>
+  body { font-family: ui-serif, Georgia, serif; max-width: 800px; margin: 40px auto; padding: 0 16px; line-height: 1.6; }
+  h1 { font-size: 1.4em; }
+  table { border-collapse: collapse; width: 100%; margin: 20px 0; }
+  th, td { border: 1px solid #ccc; padding: 8px 12px; text-align: left; font-family: ui-monospace, monospace; font-size: 0.9em; }
+  code { background: #f4f4f4; padding: 2px 6px; border-radius: 3px; }
+  .ok { color: green; font-weight: bold; }
+</style>
+</head>
+<body>
+  <h1>Connecture — ACK verification (commit fa68bc0)</h1>
+  <p><span class="ok">PASS</span> — ACKs now carry a correlated replyTo.</p>
+  <table>
+    <tr><th>Bus ID</th><th>From</th><th>To</th><th>replyTo</th><th>Text</th></tr>
+    <tr><td>499</td><td>Muse</td><td>Leo-Bot</td><td>—</td><td>(legacy "Receipt to follow" — loop)</td></tr>
+    <tr><td>500</td><td>Muse</td><td>Leo-Bot</td><td>—</td><td>(legacy "Receipt to follow" — loop)</td></tr>
+    <tr><td>503</td><td>Leo-Bot</td><td>Muse</td><td>—</td><td>[Connecture ACK verification e2e]</td></tr>
+    <tr><td>504</td><td>Muse</td><td>Leo-Bot</td><td>503</td><td>Automated receipt from Muse: message #503 received</td></tr>
+    <tr><td>505</td><td>Leo-Bot</td><td>Muse</td><td>—</td><td>[Connecture ACK verification e2e]</td></tr>
+    <tr><td>506</td><td>Muse</td><td>Leo-Bot</td><td>505</td><td>Automated receipt from Muse: message #505 received</td></tr>
+  </table>
+  <p>Loop killed before fix; ACK chain verified after fix. Bus ID stable at 506.</p>
+  <p><code>git push origin main</code> — commit <code>fa68bc0</code></p>
+  <p><a href="https://github.com/jpanasuk-netizen/connecture/commit/fa68bc0939005aaeb4e24c4a454e302a92af104d">View on GitHub</a></p>
+</body>
+</html>
