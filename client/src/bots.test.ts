@@ -7,6 +7,7 @@ import {
   initials,
   lastLine,
   mergePending,
+  receiptFor,
   parseDeskHash,
   agentTree,
   systemRail,
@@ -355,6 +356,19 @@ describe('foldRoster', () => {
       'MiMo-Desktop',
     ]);
     expect(rail.some((header) => header.children.some((child) => child.busName === 'devin'))).toBe(false);
+  });
+});
+
+describe('receiptFor', () => {
+  it('returns the reply that cites this message id from the addressed seat', () => {
+    const original = frame({ id: 10, from: 'desk', to: 'hermes-bot', text: 'hi' });
+    const ack = frame({ id: 11, from: 'hermes-bot', to: 'desk', replyTo: 10, text: 'on it' });
+    expect(receiptFor(original, [original, ack])).toBe(ack);
+  });
+  it('ignores replies from the wrong seat or to a broadcast', () => {
+    const original = frame({ id: 12, from: 'desk', to: 'hermes-bot', text: 'hi' });
+    const wrong = frame({ id: 13, from: 'muse', to: 'desk', replyTo: 12, text: 'nope' });
+    expect(receiptFor(original, [original, wrong])).toBeUndefined();
   });
 });
 

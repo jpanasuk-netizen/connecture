@@ -2,20 +2,31 @@
 
 **Owner: FreeBuff.**
 
-A GUI client for **Muse** (Meta's Muse Code agent) driven over the **MSP wire protocol**,
-plus a connector hub for agents, knowledge, and platforms.
+One desk. Every bot. You stop hopping apps just to say something.
 
-It is an MSP client, not a CLI wrapper: it spawns `muse serve` and speaks the protocol
-directly, so sessions, turns, approvals, models and the live view stream are all real
-protocol traffic.
+Connecture is the front door. The left rail is the cast, in this order: **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Muse CLI**, **Muse.ai web**, **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
+
+A header only opens and closes. The chat is the person under it.
+
+What a send actually does:
+
+- **Gemini** answers from the Gemini Spark window that is already signed in. If that window is closed, the desk says so. It does not dress up a dead API key as Gemini.
+- **Grok Bot people** get the line typed into their own chat in the Grok Bot app. That roster is the whole sidebar, not only whoever spoke today: Leo-Bot, SEO Bot, BTCC, BizDevIdeaBot, thetubebot, Annie++, Headshot, Eve, GadDesk, OpsLog, TapRoot, Cynthia-Res, ProposalCloser, FreeModelsBot, localbiz2pitch, MoneyBot, CorrectionBot, BTCC desk, Scratch lab, plus Hermes Bot, Grok Build, and FreeBuff on their own headers. GadDesk sits under grokbot - leo.
+- **Anyone can hand a line to anyone else.** From Leo, "tell Gemini hi" puts a copy with both of them and brings the answer back into the thread you had open.
+- **Xiaomi MiMo** is down. The desk says that. It does not invent a MiMo reply.
+- **Every other seat** answers through the backup model when that key is set, and otherwise leaves a receipt. A receipt is not a live session in that product.
+
+House, in the corner, is the rest of the machine: a real Muse client on the MSP wire, a connector hub, the bus, and Thunderbird. The pages below are that machinery. The thing you open is the desk.
 
 ## Quick start
 
 ```bash
 npm install
 npm run build
-npm start          # GUI and API together on 127.0.0.1:8765
+npm start          # desk and API together on 127.0.0.1:8765
 ```
+
+Then open <http://localhost:8765/#bots>.
 
 For development, run the two dev servers instead:
 
@@ -37,35 +48,35 @@ Wondering what it would take to host this for other people? See
 assumptions that block it, and what it would cost to run (short version: compute
 is cents per tenant; the cost is being a service).
 
-Open <http://localhost:8786>. Tabs are hash-routed, so they are deep-linkable and survive a
-refresh: `#bots`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
+Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#bots`,
+`#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
+`#bots/hermes-bot` opens that conversation. `#bots/gemini` opens Gemini.
+
+Typecheck: `npm run typecheck` · Build: `npm run build` · Tests: `npm test`
+
+The server's tests run in node; the client's run in jsdom (`npm run test -w client`).
 
 ## Desktop
 
 Double-click **Connecture** on the Windows desktop, or run `desktop/Connecture.cmd`.
-It starts the server in WSL if it is down, then opens an app window on the bot desk.
-Click a seat and talk. That send is a direct message on the bus from `desk`.
-`#bots/hermes-bot` opens that conversation. House, in the corner, is the rest of the app.
+If `client/dist` is missing it builds it. If `http://localhost:8765/api/health` is down
+it starts `npm start` in WSL. Then it opens an app window on the desk.
+
+A send from the desk is a direct message on the bus from `desk`, topic `talk`. The seat
+answers on that same thread. You do not get a silent composer.
 
 **Use `localhost`, not `127.0.0.1`, from a Windows browser.** On this WSL2 setup the name
 `localhost` is forwarded into the distro but the literal `127.0.0.1` is not, so
 `http://127.0.0.1:8786` answers nothing while `http://localhost:8786` works (as does the
-distro's own IP, e.g. `http://172.24.214.47:8786`). `npm run dev:client` therefore runs with
-`--host`, which binds every interface. The client only ever needs port 8786: it calls `/api`
-same-origin and Vite proxies that to the API on 8765 inside the distro.
+distro's own IP). `npm run dev:client` binds every interface. The dev client only needs
+port 8786: it calls `/api` same-origin and Vite proxies that to the API on 8765.
+The desktop window uses port **8765**, which is the server serving `client/dist`.
 
 The **Thunderbird** tab is fully operational: address books with per-book counts and
 synced/writable flags, the pooled plan with warnings, a rolling daily-allowance meter, batch
 selection with a recipient preview, compose, dry run, and a real send that stays locked until
 you type the exact confirmation phrase. It also shows why a control is unavailable — e.g.
 list creation disables itself while Thunderbird holds the profile open.
-
-Typecheck: `npm run typecheck` · Build: `npm run build` · Tests: `npm test`
-
-The server's tests run in node; the client's run in jsdom (`npm run test -w client`), covering
-the panels whose logic lives in component state — the traffic view's cursor and filter rules, the
-archive's backward paging, the roster's disabled states, the token panel's validation, and the
-inbox.
 
 ## The MSP protocol
 
@@ -572,25 +583,25 @@ placeholders and the list of set keys.
 
 ```
 connecture/
+├── desktop/                    Windows launcher (Connecture.cmd)
 ├── schema/                     generated MSP bundle (manifest, JSON Schema, .d.ts)
 ├── plugin/                     Agent Plugins 1.0.0 package (plugin.json + .mcp.json)
 ├── server/
-│   ├── scripts/                probe-msp.mjs, verify-mcp-mount.mjs, verify-thunderbird.ts
+│   ├── scripts/                probe-msp.mjs, grok-file.ps1, gemini-spark.ps1
 │   └── src/
-│       ├── index.ts            Express app (127.0.0.1:8765)
+│       ├── index.ts            Express app (127.0.0.1:8765), serves client/dist
 │       ├── protocol.ts         MSP subset types
 │       ├── registry.ts         the connector registry
 │       ├── store.ts            ~/.connecture state
 │       ├── mcp/                MCP server (protocol, tools, transports, self-config)
-│       ├── services/           msp-client (MSP transport), msp-state (view fold),
-│       │                       connector probes, vault (notes), thunderbird, mailer,
-│       │                       paste-import
-│       ├── util/uuid.ts        UUIDv7 minting
-│       └── routes/             connectors, msp (+ SSE), mcp (streamable HTTP), thunderbird
+│       ├── services/           seats, talk-reply, grok-file, gemini-spark,
+│       │                       msp-client, connector probes, vault, thunderbird
+│       └── routes/             mesh (desk DMs), connectors, msp, mcp, thunderbird
 └── client/src/
+    ├── bots.ts                 the rail: who sits under which system
     ├── App.tsx                 tabs + shared connector state
     ├── api.ts                  typed fetch client
-    └── components/             ConnectorGrid, AuthDialog, MusePanel, MuseTranscript,
+    └── components/             BotDesk, Guy, MusePanel, ConnectorGrid,
                                 ThunderbirdPanel
 ```
 

@@ -38,7 +38,9 @@ def bus_post(payload: dict) -> None:
 def ask_model(prompt: str, system: str) -> str | None:
     """Try the local Hermes CLI first (it is the house brain), then Vyce."""
     # 2) Vyce chat completions — the key that tested 200 tonight.
-    key = os.environ.get("VYCE_API_KEY", "sk-52465f1b5667b05b9a7414b9b438fd5eba6f6dd7ae2c05e4")
+    key = os.environ.get("VYCE_API_KEY")
+    if not key:
+        return None
     body = {
         "model": FALLBACK_MODEL,
         "messages": [
@@ -86,8 +88,13 @@ def main() -> None:
     topic = str(msg.get("topic") or "stayple")
     if not text:
         return
-    # Never talk to yourself on a roll-call echo.
-    if frm == me:
+    # A reply is a terminal receipt, not another work order. Never answer one:
+    # two subscribed desks otherwise acknowledge each other's acknowledgements
+    # indefinitely. Do not answer messages with no bus ID, which cannot be ACKed.
+    message_id = msg.get("id")
+    if frm.casefold() == me.casefold() or msg.get("replyTo") is not None:
+        return
+    if isinstance(message_id, bool) or not isinstance(message_id, int) or message_id < 1:
         return
 
     system = (
@@ -100,7 +107,7 @@ def main() -> None:
 
     reply = ask_model(prompt, system)
     if not reply:
-        reply = f"({me}) heard you, {frm} — desk is live. Receipt to follow."
+        reply = f"Automated receipt from {me}: message #{message_id} was received; no work result is verified."
 
     bus_post(
         {
@@ -108,6 +115,8 @@ def main() -> None:
             "to": frm,
             "topic": topic if topic != "stayple.rollcall" else "stayple",
             "text": reply,
+            "replyTo": message_id,
+            "mid": f"connecture-reply-{me.casefold()}-{message_id}",
         }
     )
 

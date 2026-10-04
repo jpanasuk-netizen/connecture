@@ -60,6 +60,19 @@ describe('parseSend', () => {
     expect(parsed.ok).toBe(false);
   });
 
+  it('accepts only positive safe integer reply ids without coercion or truncation', () => {
+    expect(parseSend({ from: 'Muse', text: 'hi', replyTo: 7 })).toEqual({
+      ok: true,
+      value: { from: 'Muse', text: 'hi', replyTo: 7 },
+    });
+    for (const replyTo of [0, 0.5, 1.5, -1, '7', true, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(parseSend({ from: 'Muse', text: 'hi', replyTo })).toEqual({
+        ok: false,
+        error: 'replyTo must be a positive bus id',
+      });
+    }
+  });
+
   it('accepts a payload within the cap', () => {
     const parsed = parseSend({ from: 'Muse', text: 'hi', payload: { ok: true } });
     expect(parsed.ok && parsed.value.payload).toEqual({ ok: true });

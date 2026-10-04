@@ -133,6 +133,16 @@ function stamp(message: BusMessage): number {
   return stampToMs(message.ts) ?? 0;
 }
 
+/** A recipient's correlated reply is evidence of receipt, not proof the work is complete. */
+export function receiptFor(message: BusMessage, frames: BusMessage[]): BusMessage | undefined {
+  if (typeof message.id !== 'number' || !message.to || message.to === '*') return undefined;
+  return frames.find((frame) =>
+    frame.replyTo === message.id &&
+    sameName(String(frame.from ?? ''), String(message.to)) &&
+    sameName(String(frame.to ?? ''), String(message.from ?? '')),
+  );
+}
+
 /** Oldest first, one copy of each frame. Archive and the live window overlap on purpose. */
 export function conversation(frames: BusMessage[], bot: string, desk = DESK_NAME): BusMessage[] {
   const seen = new Set<string>();

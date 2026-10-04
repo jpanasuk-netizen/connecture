@@ -66,9 +66,11 @@ export function parseSend(body: Record<string, unknown>): Parsed<SendInput> {
 
   let replyTo: number | undefined;
   if (body.replyTo !== undefined && body.replyTo !== null) {
-    const n = Number(body.replyTo);
-    if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'replyTo must be a positive bus id' };
-    replyTo = Math.trunc(n);
+    const n = body.replyTo;
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) {
+      return { ok: false, error: 'replyTo must be a positive bus id' };
+    }
+    replyTo = n;
   }
 
   let payload: unknown;

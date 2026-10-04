@@ -8,6 +8,7 @@ import {
   harnessLook,
   headerForBus,
   mergePending,
+  receiptFor,
   sameName,
   seatLine,
   systemRail,
@@ -356,6 +357,7 @@ export function BotDesk({
                     const who = mine ? 'You' : fromHere ? active.name : from;
                     const when = clock(message.ts);
                     const sentOn = fromHere && to !== '' && to !== '*' && !sameName(to, DESK_NAME);
+                    const receipt = receiptFor(message, lines);
                     return (
                       <li key={`${message.id ?? 'local'}-${index}`} className={mine ? 'mine' : 'theirs'}>
                         {mine ? null : <Guy name={who} harness={fromHere ? active.harness : 'custom'} size={28} />}
@@ -367,6 +369,8 @@ export function BotDesk({
                             {message.queued === true ? ' · queued' : ''}
                             {sentOn ? ` · to ${to}` : ''}
                             {!mine && message.to === '*' ? ' · to everyone' : ''}
+                            {receipt ? ` · receipt from ${to} (#${receipt.id ?? '?'})` : ''}
+                            {typeof message.replyTo === 'number' ? ` · replies to #${message.replyTo}` : ''}
                           </span>
                         </div>
                       </li>
