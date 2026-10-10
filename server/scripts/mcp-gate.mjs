@@ -56,6 +56,16 @@ const MUSE_WEB_HOSTNAME = (flag('muse-web-hostname', '') || '').trim().toLowerCa
 const MUSE_WEB_ORIGIN = flag('muse-web-origin', 'https://muse.ai');
 const MUSE_WEB_AUTH_ORIGIN = flag('muse-web-auth-origin', 'https://auth.muse.ai');
 const MUSE_WEB_AUTH_PREFIX = flag('muse-web-auth-prefix', '/aymh');
+/** The public connect page and its join requests (see server/src/routes/connect.ts). */
+const CONNECT_PATH = '/connect';
+const CONNECT_ROUTES = new Map([
+  [`GET ${CONNECT_PATH}`, '/api/connect/public'],
+  [`HEAD ${CONNECT_PATH}`, '/api/connect/public'],
+  [`GET ${CONNECT_PATH}/skill.md`, '/api/connect/public/skill.md'],
+  [`HEAD ${CONNECT_PATH}/skill.md`, '/api/connect/public/skill.md'],
+  [`POST ${CONNECT_PATH}/request`, '/api/connect/public/request'],
+  [`GET ${CONNECT_PATH}/status`, '/api/connect/public/status'],
+]);
 /** Internal prefixes the published routes live under. */
 const BUS_UPSTREAM = '/api/bus';
 const MUSE_UPSTREAM = '/api/msp';
@@ -524,6 +534,29 @@ const server = http.createServer((req, res) => {
     }
   }
 
+  // The connect page: how an agent joins, plus opening and polling a join
+  // request. Open without a token by design: it carries no bus data, and it can
+  // only ask. Approving happens on the desk, which no path here reaches.
+  if (url.pathname === CONNECT_PATH || url.pathname.startsWith(`${CONNECT_PATH}/`)) {
+    const route = CONNECT_ROUTES.get(`${req.method} ${url.pathname.replace(/\/$/, '') || CONNECT_PATH}`);
+    if (!route) {
+      deny(res, 404, `not found: ${CONNECT_PATH} serves GET ${CONNECT_PATH}, GET ${CONNECT_PATH}/skill.md, POST ${CONNECT_PATH}/request and GET ${CONNECT_PATH}/status`, ctx);
+      return;
+    }
+    const declared = Number(req.headers['content-length'] ?? NaN);
+    if (Number.isFinite(declared) && declared > 2048) {
+      deny(res, 413, 'body too large', ctx);
+      return;
+    }
+    const target = new URL(route, upstream);
+    for (const [key, value] of url.searchParams) {
+      if (key !== 'token') target.searchParams.append(key, value);
+    }
+    allow(ctx);
+    forward(req, res, target);
+    return;
+  }
+
   // The bus view, for agents that can fetch a URL but cannot send headers.
   // Muse's fetch tool takes only `url` and `prompt`, so the token has to be
   // able to arrive in the query string — which is why this path exists
@@ -645,7 +678,7 @@ p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;bor
 <p>An MCP endpoint and an agent-bus API. Both need a token.</p>
 <p>Endpoints: <code>POST /api/mcp</code> (MCP over streamable HTTP), <code>GET /bus</code> (the bus), and <code>/muse</code> (the authenticated local Muse bridge).</p>
 <p>Reading the bus needs any token. Posting to it needs one carrying the <code>bus:write</code> scope, so access is per-token and revocable. The owner&rsquo;s other services stay on the machine that runs it.</p>
-<p><a href="${BUS_PATH}/docs">Read the API docs</a> &middot; <a href="${BUS_PATH}/openapi.json">OpenAPI 3.1 spec</a></p>
+<p><a href="/connect">Connect an agent</a> &middot; <a href="${BUS_PATH}/docs">Read the API docs</a> &middot; <a href="${BUS_PATH}/openapi.json">OpenAPI 3.1 spec</a></p>
 </main></body></html>`;
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': Buffer.byteLength(body) });
     res.end(body);
@@ -654,7 +687,7 @@ p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;bor
 
   // Anything but the MCP path is simply not here. Nothing to leak.
   if (!url.pathname.startsWith(ALLOWED_PREFIX)) {
-    deny(res, 404, `not found: this gate only serves ${ALLOWED_PREFIX}, ${BUS_PATH}, and ${MUSE_PATH}`, ctx);
+    deny(res, 404, `not found: this gate only serves ${ALLOWED_PREFIX}, ${BUS_PATH}, ${CONNECT_PATH}, and ${MUSE_PATH}`, ctx);
     return;
   }
 

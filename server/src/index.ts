@@ -14,6 +14,7 @@ import { tokensRouter } from './routes/tokens.js';
 import { systemRouter } from './routes/system.js';
 import { staypleRouter } from './routes/stayple.js';
 import { meshRouter } from './routes/mesh.js';
+import { connectRouter } from './routes/connect.js';
 import { delivery } from './services/delivery.js';
 import { busLink } from './services/bus-link.js';
 import { bootstrapSeats } from './services/bus-mesh.js';
@@ -72,6 +73,9 @@ app.use('/api/system', systemRouter);
 app.use('/api/stayple', staypleRouter);
 // Mesh: DMs, listen, SSE, bootstrap. Local only — same rule as inbox.
 app.use('/api/mesh', meshRouter);
+// Connect: the public join page (gate publishes /connect -> /api/connect/public)
+// and the local approval desk at /api/connect/desk. See routes/connect.ts.
+app.use('/api/connect', connectRouter);
 
 // Serve the built GUI from this process when it exists, so a deployment is one
 // command and one port instead of two dev servers. Absent in development, where
