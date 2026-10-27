@@ -490,6 +490,16 @@ const server = http.createServer((req, res) => {
   const now = Date.now();
   const ip = clientKey(req);
   const ctx = { path: url.pathname, method: req.method ?? 'GET', ip, identity: null, scope: null };
+  // Keep every host on this gate out of search results. Google crawled /bus
+  // (401s, one URL with an empty token= param). Every response carries
+  // noindex, and robots.txt disallows the whole host.
+  res.setHeader('x-robots-tag', 'noindex, nofollow');
+  if (url.pathname === '/robots.txt') {
+    const robots = 'User-agent: *\nDisallow: /\n';
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': Buffer.byteLength(robots) });
+    res.end(robots);
+    return;
+  }
 
   const requestHost = String(req.headers.host ?? '').split(':')[0].toLowerCase();
   const isMuseWeb = MUSE_WEB_HOSTNAME !== '' && requestHost === MUSE_WEB_HOSTNAME;
