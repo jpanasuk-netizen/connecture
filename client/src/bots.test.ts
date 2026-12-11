@@ -196,6 +196,7 @@ describe('systemRail', () => {
       'Freebuff',
       'Cursor',
       'Gemini',
+      'Command Code',
       'Muse CLI',
       'Muse.ai web',
       'Xiaomi MiMo',
