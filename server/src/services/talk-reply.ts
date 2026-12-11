@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { busLink } from './bus-link.js';
+import { commandCodeSay } from './commandcode.js';
 import { fileInGrok, grokBotName } from './grok-file.js';
 import { geminiSparkSay } from './gemini-spark.js';
 import { namedSeat } from './seats.js';
@@ -12,6 +13,8 @@ export interface TalkDeps {
   nvidiaKey: () => string;
   fetch: typeof fetch;
   sparkSay?: (text: string) => Promise<string | null>;
+  commandCodeKey?: () => string;
+  commandCodeModel?: () => string;
 }
 
 /** A desk text should come back as a reply. A reply must not answer itself. */
@@ -87,6 +90,13 @@ async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<st
 /** The words that go back into the chat. Never empty. */
 export async function composeReply(seat: string, text: string, deps: TalkDeps): Promise<string> {
   try {
+    if (compact(seat) === 'commandcode') {
+      return commandCodeSay(text, {
+        key: deps.commandCodeKey?.() ?? '',
+        model: deps.commandCodeModel?.() ?? '',
+        fetch: deps.fetch,
+      });
+    }
     if (isMimo(seat)) {
       return 'MiMo is down right now. The message landed here, and that lane will answer when it is back.';
     }
@@ -107,6 +117,8 @@ function liveDeps(): TalkDeps {
   const env = hermesEnv();
   return {
     nvidiaKey: () => env.NVIDIA_API_KEY || '',
+    commandCodeKey: () => process.env.COMMANDCODE_API_KEY || '',
+    commandCodeModel: () => process.env.COMMANDCODE_MODEL || '',
     fetch: globalThis.fetch.bind(globalThis),
     sparkSay: (text) => geminiSparkSay(text),
   };

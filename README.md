@@ -313,6 +313,29 @@ npm run test -w server   # 23 of the 81 tests cover the fold rules
   `~/.local/share/opencode/auth.json`. The connector reports what is configured instead of
   storing keys of its own, since `opencode auth login` owns them.
 
+### Command Code bus connection
+
+Connecture can route a desk `talk` message addressed to `commandcode` through
+Command Code's [Provider API](https://commandcode.ai/docs/provider). Set
+`COMMANDCODE_API_KEY` and `COMMANDCODE_MODEL` in the **Connecture server's**
+environment before starting it. Choose a model ID from Command Code's Provider
+API model catalogue that supports Chat Completions and is available to your account.
+The key stays in the environment;
+do not put it in this repository. A missing key or model, denied account access or
+credits, and a timed out call produce a clear reply on the bus.
+
+With Connecture and its bus running, send one prompt and check the returned bus
+message with:
+
+```bash
+COMMANDCODE_API_KEY=... COMMANDCODE_MODEL=... npm run test:commandcode -w server
+```
+
+The script uses `CONNECTURE_URL` if the server is not at `http://127.0.0.1:8765`.
+It fails if the bus cannot accept the prompt or Command Code does not return text.
+The account needs Provider API access and credits; the script makes one billable
+request. `npm run test -w server` also runs the mocked routing and error tests.
+
 ### Inference providers
 
 Six providers, all described in one **data table** (`services/inference-providers.ts`) and

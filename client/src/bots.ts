@@ -262,6 +262,7 @@ const SYSTEM_SPECS: { id: string; label: string; keys: string[] }[] = [
   { id: 'freebuff', label: 'Freebuff', keys: ['freebuff'] },
   { id: 'cursor', label: 'Cursor', keys: ['cursor'] },
   { id: 'gemini', label: 'Gemini', keys: ['gemini'] },
+  { id: 'commandcode', label: 'Command Code', keys: ['commandcode'] },
   { id: 'muse', label: 'Muse CLI', keys: ['muse', 'musecli'] },
   { id: 'muse-web', label: 'Muse.ai web', keys: ['webmuse', 'museai', 'museweb', 'museaiweb'] },
   { id: 'mimo', label: 'Xiaomi MiMo', keys: ['mimo', 'xiaomimimo', 'xiaiomimimo'] },
@@ -283,6 +284,7 @@ function harnessBucket(bot: DeskBot): string {
   const blob = `${bot.busName} ${bot.name} ${bot.harness}`.toLowerCase();
   if (blob.includes('cursor')) return 'cursor';
   if (blob.includes('gemini')) return 'gemini';
+  if (blob.includes('commandcode') || blob.includes('command code')) return 'commandcode';
   if (blob.includes('webmuse') || blob.includes('muse.ai') || blob.includes('museai')) return 'muse-web';
   if (bot.harness === 'muse') return 'muse';
   if (bot.harness === 'mimo' || blob.includes('mimo') || blob.includes('xiaomi')) return 'mimo';
@@ -410,6 +412,7 @@ function inferHarness(name: string, role: string): string {
 }
 
 const TALK_SEATS: { name: string; busName: string; harness: string; role: string; department: string }[] = [
+  { name: 'Command Code', busName: 'commandcode', harness: 'commandcode', role: 'Provider API', department: 'Engineering' },
   { name: 'Cursor', busName: 'cursor', harness: 'claude-code', role: 'Editor', department: 'Engineering' },
   { name: 'Gemini', busName: 'gemini', harness: 'codex', role: 'Spark', department: 'Engineering' },
   { name: 'Muse.ai web', busName: 'webmuse', harness: 'muse', role: 'Web agent', department: 'Growth' },

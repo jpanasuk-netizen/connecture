@@ -52,6 +52,38 @@ describe('shouldAnswer', () => {
 });
 
 describe('composeReply', () => {
+  it('routes a desk prompt to Command Code and returns its reply', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, { choices: [{ message: { content: 'Hello from Command Code' } }] }),
+    );
+    const reply = await composeReply('commandcode', 'Say hello', {
+      ...deps(fetchImpl),
+      commandCodeKey: () => 'test-key',
+      commandCodeModel: () => 'test-model',
+    });
+    expect(reply).toBe('Hello from Command Code');
+    expect(fetchImpl).toHaveBeenCalledWith(
+      'https://api.commandcode.ai/provider/v1/chat/completions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ authorization: 'Bearer test-key' }),
+        body: JSON.stringify({ model: 'test-model', messages: [{ role: 'user', content: 'Say hello' }], stream: false }),
+      }),
+    );
+  });
+
+  it('reports a missing key and denied credits without a stand-in reply', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(403, { error: { code: 'upgrade_required' } }));
+    const missing = await composeReply('commandcode', 'hello', {
+      ...deps(fetchImpl), commandCodeModel: () => 'test-model',
+    });
+    expect(missing).toContain('COMMANDCODE_API_KEY');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    const denied = await composeReply('commandcode', 'hello', {
+      ...deps(fetchImpl), commandCodeKey: () => 'test-key', commandCodeModel: () => 'test-model',
+    });
+    expect(denied).toContain('credits');
+  });
   it('answers Gemini from the Spark session', async () => {
     const fetchImpl = vi.fn();
     const text = await composeReply('gemini', 'hi', {
