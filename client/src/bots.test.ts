@@ -196,6 +196,7 @@ describe('systemRail', () => {
       'Freebuff',
       'Cursor',
       'Gemini',
+      'Command Code',
       'Muse CLI',
       'Muse.ai web',
       'Xiaomi MiMo',
@@ -225,6 +226,7 @@ describe('systemRail', () => {
     expect(rail.find((header) => header.id === 'cursor')?.bot?.name).toBe('Cursor');
     expect(rail.find((header) => header.id === 'cursor')?.busName).toBe('cursor');
     expect(rail.find((header) => header.id === 'gemini')?.bot?.name).toBe('Gemini');
+    expect(rail.find((header) => header.id === 'commandcode')?.bot?.name).toBe('Command Code');
     expect(rail.find((header) => header.id === 'muse-web')?.bot?.name).toBe('Muse.ai web');
     expect(rail.find((header) => header.id === 'muse-web')?.busName).toBe('webmuse');
     expect(rail.find((header) => header.id === 'hermes')?.bot).toBeNull();
