@@ -35,6 +35,7 @@ export interface RouteHarness {
   url: string;
   get: (path: string) => Promise<HttpResult>;
   post: (path: string, body?: unknown) => Promise<HttpResult>;
+  patch: (path: string, body?: unknown) => Promise<HttpResult>;
   del: (path: string) => Promise<HttpResult>;
   close: () => Promise<void>;
 }
@@ -83,6 +84,7 @@ export async function mount(mountPath: string, router: Router): Promise<RouteHar
     url: base,
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body),
+    patch: (path, body) => request('PATCH', path, body),
     del: (path) => request('DELETE', path),
     close: () =>
       new Promise<void>((resolve, reject) => {

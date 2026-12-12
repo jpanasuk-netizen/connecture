@@ -9,6 +9,7 @@ export interface SeatSpec {
 
 export const SEATS: SeatSpec[] = [
   { seat: 'commandcode', label: 'Command Code', aliases: ['command code', 'commandcode'] },
+  { seat: 'islo', label: 'Islo', aliases: ['islo'] },
   { seat: 'webmuse', label: 'Muse.ai web', aliases: ['muse.ai web', 'muse web', 'muse.ai'] },
   { seat: 'muse', label: 'Muse CLI', aliases: ['muse cli', 'musecli', 'muse'] },
   { seat: 'gemini', label: 'Gemini', aliases: ['gemini spark', 'geminispark', 'gemini'] },

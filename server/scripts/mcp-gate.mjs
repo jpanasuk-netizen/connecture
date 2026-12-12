@@ -330,7 +330,13 @@ const museWebAuth = new URL(MUSE_WEB_AUTH_ORIGIN);
 
 function forward(req, res, target, extraHeaders = {}) {
   const incomingHost = req.headers.host;
-  const headers = { ...req.headers, ...extraHeaders, host: target.host };
+  // Every `x-connecture-*` header is this gate speaking to the upstream: the
+  // scope, the token's privileges, the agent it is bound to. A caller's own
+  // copy is dropped before ours are added. Overwriting was not enough — the
+  // agent header is only set for a bound token, so an unbound one could have
+  // sent its own and been taken for whoever it named.
+  const inbound = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !name.toLowerCase().startsWith('x-connecture-')));
+  const headers = { ...inbound, ...extraHeaders, host: target.host };
   // Keep the public name visible to the upstream so generated links (the API
   // docs, the OpenAPI server URL) name the address the caller actually used.
   if (typeof incomingHost === 'string' && incomingHost !== '') headers['x-forwarded-host'] = incomingHost;

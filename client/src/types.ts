@@ -491,6 +491,7 @@ export type TokenScope =
   | 'vault:read'
   | 'vault:write'
   | 'vault:edit'
+  | 'chat'
   | 'mcp'
   | 'inbox';
 

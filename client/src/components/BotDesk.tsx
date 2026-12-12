@@ -21,6 +21,7 @@ import { clock } from '../format';
 import type { BusMessage, BusRoster, MeshView, StaypleView } from '../types';
 
 const HOUSE: { id: string; label: string }[] = [
+  { id: 'messages', label: 'Messages' },
   { id: 'stayple', label: 'Company' },
   { id: 'status', label: 'Status' },
   { id: 'bus', label: 'Wire' },

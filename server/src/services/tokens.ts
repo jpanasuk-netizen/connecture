@@ -65,6 +65,10 @@ export const SCOPES = [
   'vault:read',
   'vault:write',
   'vault:edit',
+  // Messages: read the floor and the chats the bound agent's tenant can see,
+  // and post as that agent. Only meaningful on a token bound to an agent —
+  // the binding is the identity, and without one the chat tools refuse.
+  'chat',
   'mcp',
   'inbox',
 ] as const;

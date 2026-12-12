@@ -13,26 +13,49 @@ import { BusPanel } from './components/BusPanel';
 import { InboxPanel } from './components/InboxPanel';
 import { StayplePanel } from './components/StayplePanel';
 import { StatusPanel } from './components/StatusPanel';
+import { MessagesApp } from './messages/MessagesApp';
 
-// The desk is the front door: click a bot and talk. The other tabs are the house.
-const TABS = ['bots', 'stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+// Messages is the front door: every seat, service and tenant is a conversation.
+// `bots` is the classic desk it grew out of, and the other tabs are the house.
+const TABS = ['messages', 'bots', 'stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
+
+/** The tabs the house header lists. Messages and the desk have chrome of their own. */
+const HOUSE_TABS = TABS.filter((tab) => tab !== 'messages');
 
 function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value);
 }
 
-/** Tab lives in the URL hash. `#bots/hermes-bot` is that conversation. */
-function routeFromHash(): { tab: Tab; bot: string | null } {
-  const parsed = parseDeskHash(window.location.hash);
-  if (!isTab(parsed.tab)) return { tab: 'bots', bot: null };
-  return { tab: parsed.tab, bot: parsed.tab === 'bots' ? parsed.bot : null };
+/**
+ * The route lives in the URL hash. `#messages/<id>` is that conversation and
+ * `#bots/hermes-bot` is that seat on the classic desk. An empty or unknown
+ * hash is Messages.
+ */
+export function routeFromHash(hash: string): { tab: Tab; bot: string | null; conversation: string | null } {
+  const raw = hash.replace(/^#/, '').trim();
+  if (raw === '' || raw === 'messages' || raw.startsWith('messages/')) {
+    const rest = raw.slice('messages/'.length);
+    let conversation: string | null = null;
+    if (raw.startsWith('messages/') && rest !== '') {
+      try {
+        conversation = decodeURIComponent(rest);
+      } catch {
+        conversation = rest;
+      }
+    }
+    return { tab: 'messages', bot: null, conversation };
+  }
+  const parsed = parseDeskHash(hash);
+  if (!isTab(parsed.tab)) return { tab: 'messages', bot: null, conversation: null };
+  return { tab: parsed.tab, bot: parsed.tab === 'bots' ? parsed.bot : null, conversation: null };
 }
 
 export function App() {
-  const opened = routeFromHash();
+  const opened = routeFromHash(window.location.hash);
   const [tab, setTab] = useState<Tab>(opened.tab);
   const [bot, setBot] = useState<string | null>(opened.bot);
+  const [conversation, setConversation] = useState<string | null>(opened.conversation);
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [dialogFor, setDialogFor] = useState<ConnectorView | null>(null);
   /** `undefined` = closed, `null` = adding, a connector = editing it. */
@@ -60,9 +83,10 @@ export function App() {
   // Keep the hash and the active tab in step, in both directions.
   useEffect(() => {
     const onHashChange = () => {
-      const next = routeFromHash();
+      const next = routeFromHash(window.location.hash);
       setTab(next.tab);
       setBot(next.bot);
+      setConversation(next.conversation);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -71,9 +95,16 @@ export function App() {
   const selectTab = (next: Tab) => {
     setTab(next);
     if (next !== 'bots') setBot(null);
-    const hash = next === 'bots' ? 'bots' : next;
-    if (window.location.hash.replace(/^#/, '') !== hash) window.location.hash = hash;
+    if (next !== 'messages') setConversation(null);
+    if (window.location.hash.replace(/^#/, '') !== next) window.location.hash = next;
   };
+
+  const selectConversation = useCallback((id: string | null) => {
+    setTab('messages');
+    setConversation(id);
+    const hash = id ? `messages/${encodeURIComponent(id)}` : 'messages';
+    if (window.location.hash.replace(/^#/, '') !== hash) window.location.hash = hash;
+  }, []);
 
   const selectBot = (name: string | null) => {
     setTab('bots');
@@ -141,8 +172,28 @@ export function App() {
     ? (connectors.find((c) => c.id === dialogFor.id) ?? dialogFor)
     : null;
 
+  if (tab === 'messages') {
+    return (
+      <MessagesApp
+        conversationId={conversation}
+        onOpen={selectConversation}
+        onOpenTab={(id) => {
+          if (isTab(id)) selectTab(id);
+        }}
+      />
+    );
+  }
+
   if (tab === 'bots') {
-    return <BotDesk bot={bot} onSelectBot={selectBot} onOpenTab={(id) => selectTab(id as Tab)} />;
+    return (
+      <BotDesk
+        bot={bot}
+        onSelectBot={selectBot}
+        onOpenTab={(id) => {
+          if (isTab(id)) selectTab(id);
+        }}
+      />
+    );
   }
 
   return (
@@ -165,7 +216,14 @@ export function App() {
           </p>
         </div>
         <nav className="flex flex-wrap gap-1 rounded-lg border border-zinc-800 bg-black/30 p-1">
-          {TABS.map((t) => (
+          <button
+            type="button"
+            onClick={() => selectTab('messages')}
+            className="rounded-md px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:text-sky-100"
+          >
+            ‹ Messages
+          </button>
+          {HOUSE_TABS.map((t) => (
             <button
               key={t}
               type="button"

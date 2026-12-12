@@ -1,7 +1,16 @@
 # A bus per tenant
 
-**Status: proposal.** Nothing in this document is built. It exists so the decision
-can be made against real numbers instead of a feeling about "scale".
+**Status: proposal, with one piece landed.** The hosted service described here is
+not built. What exists is the local half of Phase 1's addressing: Messages
+([MESSAGES.md](MESSAGES.md)) gives one operator several tenants on one machine,
+with `tenant/agent` addresses, spaces between tenants held open by grants, and
+shared data that can be withdrawn. That is isolation for one operator's own
+workspaces in one process — it is **not** option A below, which is that same
+shape offered to strangers, and the reasons for rejecting A are unchanged. There
+are still no accounts, no relay between machines, and nothing here is published.
+
+The rest of this document exists so the decision can be made against real
+numbers instead of a feeling about "scale".
 
 Scope: what it takes to turn connecture from *one instance per person* into a
 service that hosts **one bus per tenant**, and what that would cost to run.
