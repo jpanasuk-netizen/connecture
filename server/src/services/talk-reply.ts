@@ -158,6 +158,24 @@ function withoutSpark(): TalkDeps {
   return { ...liveDeps(), sparkSay: async () => null };
 }
 
+/**
+ * What this seat says back to one line, without posting it anywhere.
+ *
+ * This is the non-relay half of `speakBack`, kept separate so Messages can put
+ * the same words into a conversation it owns: the line is filed in the seat's
+ * own app first (Grok Bot keeps it, Gemini Spark may answer it), and only then
+ * does the fallback chain run. Never empty, for the same reason a desk send
+ * never is — a silent seat is indistinguishable from a broken one.
+ *
+ * `prompt` is what a model lane is given when it differs from the line itself:
+ * the person's words go into the seat's own app verbatim, while a model can
+ * use a brief of the chat around them.
+ */
+export async function answerFor(seat: string, text: string, prompt = text): Promise<string> {
+  const said = await fileAccount(seat, text).catch(() => null);
+  return said ?? (await composeReply(seat, prompt, withoutSpark()));
+}
+
 /** Post the seat's reply onto the desk thread. Failures stay in the log. */
 export async function speakBack(seat: string, text: string, replyTo?: number): Promise<void> {
   const relay = relayRequest(seat, text);

@@ -4,7 +4,15 @@
 
 One desk. Every bot. You stop hopping apps just to say something.
 
-Connecture is the front door. The left rail is the cast, in this order: **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Muse CLI**, **Muse.ai web**, **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
+**It opens on Messages.** Every seat, every part of connecture and every tenant
+is a conversation: a list of chats, a thread of bubbles, tapbacks, typing dots,
+read receipts. The chats know what the others are doing — a notice says when
+another chat is on the same subject, the concierge speaks up when a question
+was already answered somewhere else, and Wire, Vault and the rest pitch in when
+a line is plainly about them. Tenants keep their chats to themselves and share
+data through spaces they can close. See **[docs/MESSAGES.md](docs/MESSAGES.md)**.
+
+The classic desk is still at `#bots`, and this is how it works. Connecture is the front door. The left rail is the cast, in this order: **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Muse CLI**, **Muse.ai web**, **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
 
 A header only opens and closes. The chat is the person under it.
 
@@ -26,7 +34,7 @@ npm run build
 npm start          # desk and API together on 127.0.0.1:8765
 ```
 
-Then open <http://localhost:8765/#bots>.
+Then open <http://localhost:8765/> for Messages, or <http://localhost:8765/#bots> for the classic desk.
 
 For development, run the two dev servers instead:
 
@@ -48,9 +56,10 @@ Wondering what it would take to host this for other people? See
 assumptions that block it, and what it would cost to run (short version: compute
 is cents per tenant; the cost is being a service).
 
-Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#bots`,
-`#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`.
-`#bots/hermes-bot` opens that conversation. `#bots/gemini` opens Gemini.
+Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#messages`,
+`#bots`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`. An
+empty hash is Messages. `#messages/<id>` opens that conversation,
+`#bots/hermes-bot` opens that seat on the classic desk, and `#bots/gemini` opens Gemini.
 
 Typecheck: `npm run typecheck` · Build: `npm run build` · Tests: `npm test`
 
@@ -598,7 +607,7 @@ them back, so the live profile is never touched.
 
 Connector selection and credentials live in `~/.connecture/state.json`, mode `0600`.
 Mail history lives in `~/.connecture/mail-log.json`; address-book backups go to
-`~/.connecture/thunderbird-backups/`.
+`~/.connecture/thunderbird-backups/`. Conversations live in `~/.connecture/messages.db`.
 Credential values are **never** returned by the API — the client only receives masked
 placeholders and the list of set keys.
 
@@ -616,11 +625,13 @@ connecture/
 │       ├── protocol.ts         MSP subset types
 │       ├── registry.ts         the connector registry
 │       ├── store.ts            ~/.connecture state
+│       ├── messages/           conversations: store, tenants, services, pitching in, chat tools
 │       ├── mcp/                MCP server (protocol, tools, transports, self-config)
 │       ├── services/           seats, talk-reply, grok-file, gemini-spark,
 │       │                       msp-client, connector probes, vault, thunderbird
-│       └── routes/             mesh (desk DMs), connectors, msp, mcp, thunderbird
+│       └── routes/             messages, mesh (desk DMs), connectors, msp, mcp, thunderbird
 └── client/src/
+    ├── messages/               the Messages screen
     ├── bots.ts                 the rail: who sits under which system
     ├── App.tsx                 tabs + shared connector state
     ├── api.ts                  typed fetch client

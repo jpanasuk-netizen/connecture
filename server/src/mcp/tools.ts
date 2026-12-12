@@ -1,4 +1,5 @@
 import type { McpToolDefinition, McpToolResult } from './protocol.js';
+import { CHAT_TOOLS, isChatTool, runChatTool } from '../messages/tools.js';
 import { listConnectors, testConnector } from '../services/connectors.js';
 import { CONNECTORS } from '../registry.js';
 import { customStore } from '../custom.js';
@@ -335,6 +336,9 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
       additionalProperties: false,
     },
   },
+  // Messages: how an agent sees what every chat is doing, and pitches in.
+  // Local mount only — see messages/tools.ts for why they are not published.
+  ...CHAT_TOOLS,
 ];
 
 export interface ToolListing {
@@ -352,6 +356,29 @@ export interface ToolListing {
  */
 export interface ToolOptions {
   allowProxy?: boolean;
+  /** 'public' for a request that came through the gate. Absent means the local mount. */
+  scope?: 'full' | 'public';
+  /** The agent the presenting token is bound to, on a published request. */
+  agent?: string | null;
+}
+
+/**
+ * Who a chat tool acts as.
+ *
+ * On the local mount the caller says (`as`) and is believed, as with the bus
+ * tools. Through the gate that would let any token holder speak as anyone, so
+ * there the identity is the token's bound agent and whatever `as` the caller
+ * sent is discarded — not checked against the binding, discarded, so there is
+ * no value of it that changes who is speaking.
+ */
+export function chatArgs(args: Record<string, unknown>, opts: ToolOptions): Record<string, unknown> {
+  if (opts.scope !== 'public') return args;
+  if (!opts.agent) {
+    throw new Error(
+      'this token is not bound to an agent, so there is nobody for it to speak as. Mint a token with the chat scope and an agent name, and use that.',
+    );
+  }
+  return { ...args, as: opts.agent };
 }
 
 /**
@@ -442,6 +469,12 @@ export async function callTool(
   opts: ToolOptions = {},
 ): Promise<McpToolResult> {
   try {
+    if (isChatTool(name)) {
+      // Loaded on first use: the conversation store is opened by the runtime,
+      // and a process that never touches a chat tool should not open it.
+      const { messages } = await import('../messages/runtime.js');
+      return text(await runChatTool(messages(), name, chatArgs(args, opts)));
+    }
     const builtin = await runBuiltin(name, args);
     if (builtin) return builtin;
 

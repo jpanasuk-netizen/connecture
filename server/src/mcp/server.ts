@@ -47,6 +47,11 @@ export interface HandleOptions {
    * includes writes. Null means unknown, which reads as read-only.
    */
   scopes?: string[] | null;
+  /**
+   * The agent the presenting token is bound to. On the published endpoint this
+   * is who a chat tool acts as; null means the token is bound to nobody.
+   */
+  agent?: string | null;
 }
 
 export function createMcpServer() {

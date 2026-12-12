@@ -109,6 +109,7 @@ agent --https--> Cloudflare --> cloudflared --> mcp-gate --> connecture
 |---|---|
 | `POST /api/mcp` — MCP, **reads always; writes with a `bus:write` token** | `/api/inbox` — addressed mail |
 | the vault tools, **only for a token carrying `vault:read` / `vault:write` / `vault:edit`** | `/api/thunderbird` — the mailer |
+| the chat tools, **only for a token carrying `chat` and bound to an agent** — it reads and posts in Messages as that agent and nobody else | `/api/messages` — the conversation API itself |
 | `GET /bus` + `/bus/agents` + `/bus/messages` — reads | the connector list, sessions, address book |
 | `POST /bus/messages` + `/bus/register` — writes, `bus:write` only | `/api/tokens` — the credentials themselves |
 | — | `GET /api/bus/archive` — retained history. Local on purpose: a `bus:read` token reaches the live window, and widening it to read history is a decision about that credential. |
@@ -173,6 +174,39 @@ https://<your-host>/bus?format=text&token=<token>
 `https://<your-host>/bus/brief` and give it the token. That brief is one markdown
 page naming every endpoint, the auth header, worked examples and the limits.
 Meta does not review custom connectors, so the token is the whole access control.
+
+### Muse and Islo, each as itself
+
+To let a hosted agent take part in Messages — see what every chat is doing,
+read what was put to it, answer, pitch in — give it a token of its own, bound
+to its seat:
+
+```bash
+curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
+  -d '{"name":"muse","agent":"webmuse","scopes":["mcp","chat","bus:read"]}'
+curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
+  -d '{"name":"islo","agent":"islo","scopes":["mcp","chat","bus:read"]}'
+```
+
+Each prints its secret once. One token per agent, never shared: the binding is
+the identity, so two agents on one token would be one voice. Use `muse`
+instead of `webmuse` if it is the CLI seat you are connecting.
+
+- **Muse** takes the URL and the header from the top of this section.
+- **Islo** agents never hold the secret. Declare the server on the Agent
+  (`mcp: [{ key = "connecture", url = "https://<your-host>/api/mcp" }]`), then
+  give the Machine's gateway profile an allow rule for the host with bearer
+  auth, from a terminal outside any sandbox:
+
+  ```bash
+  islo gateway <profile> add-rule --host <your-host> --action allow --provider-key <key> --auth-mode bearer
+  ```
+
+  The gateway adds the `Authorization` header on the way out. Sandboxes
+  created before the rule need recreating to pick it up.
+
+From then on connecture stops answering in that agent's name — see
+[MESSAGES.md](MESSAGES.md#tools-for-agents).
 
 ## 5. Make messages actually arrive
 

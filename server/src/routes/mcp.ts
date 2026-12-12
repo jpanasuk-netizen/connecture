@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { createMcpServer } from '../mcp/server.js';
-import { scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
+import { agentFromHeaders, scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
 import { PROXY_HEADER } from '../services/mcp-connector.js';
 
 export const mcpRouter: Router = Router();
@@ -52,11 +52,14 @@ mcpRouter.post('/', async (req, res) => {
   // credential that presented itself: a read-only token cannot even see the
   // write tools, while a bus:write token gets them.
   const scopes = scopesFromHeaders((name) => req.header(name));
+  // Who the token is bound to. Only read for a published request: a loopback
+  // caller sends no such header, and there the chat tools take `as` on trust.
+  const agent = scope === 'public' ? agentFromHeaders((name) => req.header(name)) : null;
 
   const responses: unknown[] = [];
   for (const frame of frames) {
     try {
-      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes });
+      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes, agent });
       if (response) responses.push(response);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

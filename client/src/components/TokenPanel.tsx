@@ -26,6 +26,7 @@ const SCOPE_LABEL: Record<TokenScope, string> = {
   'vault:read': 'search and read vault notes',
   'vault:write': 'capture a new note (never overwrites one)',
   'vault:edit': 'append to, or replace, a note that exists',
+  chat: 'take part in Messages as the agent it is bound to',
   mcp: 'call the published MCP tools',
   inbox: 'read one agent’s retained mail',
 };

@@ -16,6 +16,8 @@ import { staypleRouter } from './routes/stayple.js';
 import { meshRouter } from './routes/mesh.js';
 import { connectRouter } from './routes/connect.js';
 import { uiPage, uiRouter } from './routes/ui.js';
+import { createMessagesRouter } from './routes/messages.js';
+import { messages, startMessages } from './messages/runtime.js';
 import { delivery } from './services/delivery.js';
 import { busLink } from './services/bus-link.js';
 import { bootstrapSeats } from './services/bus-mesh.js';
@@ -77,6 +79,10 @@ app.use('/api/mesh', meshRouter);
 // Connect: the public join page (gate publishes /connect -> /api/connect/public)
 // and the local approval desk at /api/connect/desk. See routes/connect.ts.
 app.use('/api/connect', connectRouter);
+// Messages: every seat, service and tenant as a conversation. Local only — the
+// gate forwards none of it, and the tenant a caller names is believed for that
+// reason alone. See routes/messages.ts.
+app.use('/api/messages', createMessagesRouter(messages()));
 // The owner's console. Local only: the gate forwards neither /ui nor /api/ui.
 app.use('/api/ui', uiRouter);
 app.get('/ui', uiPage);
@@ -132,6 +138,9 @@ busLink.on('frame', (message) => {
   }
 });
 busLink.start();
+// After the link, so the conversation store hears every frame the link accepts
+// from here on, and before the seats are bootstrapped so nothing is missed.
+startMessages();
 const boot = bootstrapSeats();
 if (boot.subscribed.length > 0) {
   console.log(`[mesh] subscribed ${boot.subscribed.join(', ')}`);

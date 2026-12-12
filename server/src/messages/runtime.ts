@@ -1,0 +1,236 @@
+import { busAgents } from '../services/aibus.js';
+import { archive } from '../services/bus-archive.js';
+import { busLink } from '../services/bus-link.js';
+import { listConnectors } from '../services/connectors.js';
+import { delivery } from '../services/delivery.js';
+import { stayple } from '../services/stayple.js';
+import { gatePart, publicUrl, probeTunnel } from '../services/system.js';
+import { listTokens } from '../services/tokens.js';
+import { readNoteFile, resolveInVault, searchVault, vaultRoot } from '../services/vault.js';
+import { openDatabase } from './db.js';
+import { defaultSeats, type DirectorySources } from './directory.js';
+import { liveLanes } from './lanes.js';
+import { Messages, type MachineReaders, type WireFrame } from './service.js';
+import { MessageStore } from './store.js';
+
+/**
+ * Messages, wired to this machine.
+ *
+ * `service.ts` knows nothing about the bus, the vault or the gate — it is
+ * handed readers. This is the one file that hands it the real ones, and the
+ * one place the conversation store meets the rest of connecture:
+ *
+ *   - **Out:** a line addressed to someone on the bus leaves through `busLink`,
+ *     so it is stored-and-forwarded like every other send.
+ *   - **In, at once:** every frame `busLink` accepts — from the classic desk,
+ *     from an MCP tool, from a seat's reply — is handed over as it happens.
+ *   - **In, eventually:** frames posted straight to the bus by an agent never
+ *     pass through `busLink`. The archive is the one loop that reads the bus
+ *     while idle, so those are picked up from it, on a cursor kept in the
+ *     store. The first run walks the whole archive, which is why a machine
+ *     with history opens Messages to chats that are already full.
+ *
+ * Nothing here is imported by a test: the store it opens is the real one.
+ */
+
+const machine: MachineReaders = {
+  wire() {
+    const status = busLink.status();
+    return {
+      state: status.state,
+      queued: status.outbox.queued,
+      oldestQueuedAt: status.outbox.oldestQueuedAt,
+      lastOkAt: status.lastOkAt,
+      lastError: status.lastError,
+    };
+  },
+  vaultRoot() {
+    try {
+      return vaultRoot().root;
+    } catch {
+      return null;
+    }
+  },
+  vault(query, limit) {
+    const found = searchVault({ query, limit });
+    return { root: found.root, matches: found.matches };
+  },
+  note(path) {
+    const { root } = vaultRoot();
+    const note = readNoteFile(root, resolveInVault(root, path), path);
+    return { path: note.path, body: note.content };
+  },
+  remote() {
+    return listTokens()
+      .filter((token) => token.revokedAt === null && token.agent !== null && token.scopes.includes('chat'))
+      .map((token) => token.agent as string);
+  },
+  mailroom() {
+    return {
+      running: delivery.status().running,
+      subscriptions: delivery.list().length,
+      pending: delivery.pending().map((entry) => ({ agent: entry.agent, pending: entry.pending })),
+    };
+  },
+  async gate() {
+    const [part, url] = [await gatePart(), publicUrl()];
+    const tokens = listTokens();
+    return {
+      state: part.state,
+      detail: part.detail,
+      port: part.port,
+      publicUrl: url,
+      reachable: url === null ? null : await probeTunnel(url),
+      tokens: {
+        active: tokens.filter((token) => token.revokedAt === null).length,
+        revoked: tokens.filter((token) => token.revokedAt !== null).length,
+      },
+    };
+  },
+  connectors() {
+    return listConnectors().map((c) => ({ id: c.id, name: c.name, status: c.status, enabled: c.state.enabled }));
+  },
+  company() {
+    const view = stayple.view();
+    const names = new Map(view.employees.map((employee) => [employee.id, employee.name]));
+    return {
+      name: view.company.name,
+      mission: view.company.mission,
+      employees: view.counts.employees,
+      done: view.counts.done,
+      gated: view.counts.gated,
+      open: view.tickets
+        .filter((ticket) => ticket.status !== 'done')
+        .map((ticket) => ({
+          title: ticket.title,
+          status: ticket.status,
+          assignee: ticket.assigneeId ? (names.get(ticket.assigneeId) ?? null) : null,
+          gated: ticket.gate === 'human',
+        })),
+    };
+  },
+};
+
+const sources: DirectorySources = {
+  seats: defaultSeats,
+  employees() {
+    try {
+      return stayple.view().employees;
+    } catch {
+      return [];
+    }
+  },
+  async roster() {
+    return (await busAgents()).agents;
+  },
+  tenantName: () => process.env.CONNECTURE_TENANT_NAME?.trim() || 'House',
+  ownerName: () => process.env.CONNECTURE_OWNER_NAME?.trim() || 'Desk',
+};
+
+let instance: Messages | null = null;
+
+/** The one Messages for this process, opened on first use. */
+export function messages(): Messages {
+  if (instance) return instance;
+  const store = new MessageStore(openDatabase());
+  instance = new Messages({
+    store,
+    lanes: liveLanes,
+    machine,
+    wire: {
+      async send(post) {
+        const sent = await busLink.send(post);
+        return { delivered: sent.delivered, queued: sent.queued, id: sent.id, mid: sent.mid };
+      },
+    },
+  });
+  instance.bootstrap(sources);
+  return instance;
+}
+
+/** The archive hands back at most this many frames at once, so the import walks in windows of it. */
+const ARCHIVE_PAGE = 500;
+const ARCHIVE_CURSOR = 'wire.archiveSeq';
+/** How often the archive is checked for frames that never went through `busLink`. */
+const ARCHIVE_POLL_MS = 2_000;
+/** How often the cast is re-read from the seats, the org chart and the roster. */
+const DIRECTORY_MS = 60_000;
+
+/**
+ * Walk the archive forward from the stored cursor.
+ *
+ * `archive.read` keeps the *newest* frames when more than a page match, so
+ * each read is fenced with `until` to make the page the oldest one instead —
+ * otherwise a first run over a full archive would skip everything but its tail.
+ */
+export function drainArchive(m: Messages): number {
+  let cursor = Number(m.store.getMeta(ARCHIVE_CURSOR) ?? '0');
+  if (!Number.isFinite(cursor)) cursor = 0;
+  let taken = 0;
+  for (;;) {
+    const page = archive.read({ since: cursor, until: cursor + ARCHIVE_PAGE, limit: ARCHIVE_PAGE });
+    for (const frame of page.messages) {
+      m.ingest(frame as WireFrame, { archiveSeq: frame.seq });
+      taken += 1;
+    }
+    const newest = page.newestSeq ?? 0;
+    // An archive that was cleared has a newest seq below the cursor. Following
+    // it back down is what lets the next frame it captures be seen at all.
+    const next = Math.min(cursor + ARCHIVE_PAGE, newest);
+    if (next === cursor) break;
+    cursor = next;
+    m.store.setMeta(ARCHIVE_CURSOR, String(cursor));
+    if (cursor >= newest) break;
+  }
+  return taken;
+}
+
+/** Start the loops that keep Messages in step with the bus. Returns the function that stops them. */
+export function startMessages(): () => void {
+  const m = messages();
+
+  const onFrame = (frame: WireFrame): void => {
+    try {
+      m.ingest(frame);
+    } catch (err) {
+      console.error(`[messages] ingest failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  const onDrained = (event: { mid: string; id: number | null }): void => m.settle(event.mid, event.id);
+  const onState = (): void => m.wireChanged();
+  busLink.on('frame', onFrame);
+  busLink.on('drained', onDrained);
+  busLink.on('state', onState);
+
+  const pull = (): void => {
+    try {
+      drainArchive(m);
+    } catch (err) {
+      console.error(`[messages] archive import failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  pull();
+  const archiveTimer = setInterval(pull, ARCHIVE_POLL_MS);
+  archiveTimer.unref?.();
+
+  const refresh = (): void => {
+    try {
+      m.bootstrap(sources);
+      m.sweep();
+    } catch (err) {
+      console.error(`[messages] directory sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (busLink.isUp()) void m.refreshRoster(sources);
+  };
+  void m.refreshRoster(sources);
+  const directoryTimer = setInterval(refresh, DIRECTORY_MS);
+  directoryTimer.unref?.();
+
+  return () => {
+    clearInterval(archiveTimer);
+    clearInterval(directoryTimer);
+    busLink.off('frame', onFrame);
+    busLink.off('drained', onDrained);
+    busLink.off('state', onState);
+  };
+}
