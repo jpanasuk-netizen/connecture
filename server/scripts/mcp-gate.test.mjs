@@ -482,6 +482,28 @@ describe('the MCP surface', () => {
     expect(forwarded.headers['x-connecture-scopes']).toBe('mcp');
     expect(forwarded.headers.authorization).toBeUndefined();
   });
+
+  it('drops an agent name the caller supplies, so an unbound token cannot pick who it is', async () => {
+    upstream.seen.length = 0;
+    const res = await fetch(`${gate.base}/api/mcp`, {
+      method: 'POST',
+      headers: {
+        ...auth(NAMED.mcpOnly.secret),
+        'content-type': 'application/json',
+        // The token is bound to nobody. The chat tools act as whoever this
+        // header names, so it must never be the caller's to set.
+        'x-connecture-agent': 'leo',
+        'X-Connecture-Anything-Else': 'also not theirs',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'tools/list' }),
+    });
+
+    expect(res.status).toBe(200);
+    const forwarded = lastSeen();
+    expect(forwarded.headers['x-connecture-agent']).toBeUndefined();
+    expect(forwarded.headers['x-connecture-anything-else']).toBeUndefined();
+    expect(forwarded.headers['x-connecture-scope']).toBe('public');
+  });
 });
 
 describe('credentials', () => {
