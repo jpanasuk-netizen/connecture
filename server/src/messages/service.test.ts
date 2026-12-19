@@ -706,6 +706,52 @@ describe('a space between tenants', () => {
 });
 
 describe('frames arriving from the bus', () => {
+  it('alerts only the addressed owner, including in a shared chat, without repeating an echo', () => {
+    const rig = makeRig();
+    const guest = acme(rig);
+    const group = rig.m.start(rig.desk, { members: ['leo', guest.owner.id], title: 'Launch' });
+    const frame = { id: 90, from: 'leo', to: 'Desk', thread: group.id, mid: 'd1', text: 'private details' };
+    const line = rig.m.ingest(frame);
+    rig.m.ingest(frame, { archiveSeq: 51 });
+    expect(rig.events.filter(({ event }) => event.type === 'bus-notice')).toEqual([{
+      audience: { tenants: [rig.home.id] },
+      event: { type: 'bus-notice', conversationId: group.id, sender: 'house/leo', busId: 90, seq: line!.seq },
+    }]);
+  });
+
+  it('keeps muted, historic, broadcast, self and agent-to-agent traffic quiet', () => {
+    const rig = makeRig();
+    const chat = direct(rig, 'leo');
+    const frame = { from: 'leo', to: 'desk', text: 'hello' };
+    rig.m.ingest({ ...frame, id: 1, mid: 'a', to: 'gemini' });
+    rig.m.ingest({ ...frame, id: 2, mid: 'b', to: '*' });
+    rig.m.ingest({ ...frame, id: 3, mid: 'c', from: 'desk' });
+    rig.m.ingest({ ...frame, id: 4, mid: 'd', ts: rig.clock.now / 1_000 - 3_600 });
+    rig.store.setPrefs(chat.id, rig.desk.id, { muted: true });
+    rig.m.ingest({ ...frame, id: 5, mid: 'e' });
+    expect(rig.events.filter(({ event }) => event.type === 'bus-notice')).toEqual([]);
+  });
+
+  it('alerts once when a queued reply reaches the bus, and skips replies already read', async () => {
+    const rig = makeRig();
+    rig.wire.mode = 'down';
+    const chat = direct(rig, 'leo');
+    const notices = () => rig.events.filter(({ event }) => event.type === 'bus-notice');
+    await rig.m.send(rig.desk, chat.id, { text: 'check the plan' });
+    await rig.m.idle();
+    expect(notices()).toHaveLength(0);
+    rig.m.settle(rig.wire.posts[0].mid, 101);
+    rig.m.settle(rig.wire.posts[1].mid, 102);
+    rig.m.settle(rig.wire.posts[1].mid, 102);
+    expect(notices().map(({ event }) => event)).toEqual([
+      { type: 'bus-notice', conversationId: chat.id, sender: 'house/leo', busId: 102, seq: 2 },
+    ]);
+    rig.m.ingest({ from: 'leo', to: 'desk', text: 'more', queued: true, mid: 'later' });
+    rig.m.read(rig.desk, chat.id);
+    rig.m.settle('later', 103);
+    expect(notices()).toHaveLength(1);
+  });
+
   it('lands a line between two seats in a chat the owner can watch but is never nagged about', () => {
     const rig = makeRig();
     rig.m.ingest({ id: 7, from: 'leo', to: 'hermes-bot', text: 'can you take the deploy', ts: rig.clock.now / 1000, mid: 'ext-1' });

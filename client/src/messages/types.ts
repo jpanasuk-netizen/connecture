@@ -297,6 +297,7 @@ export type StreamEvent =
   | { type: 'hello'; tenantId: string; viewer: string; at: string }
   | { type: 'message'; conversationId: string; message: Message }
   | { type: 'message-updated'; conversationId: string; message: Message }
+  | { type: 'bus-notice'; conversationId: string; sender: string; busId: number; seq: number }
   | { type: 'conversation'; conversation: ConversationSummary }
   | { type: 'conversation-removed'; conversationId: string }
   | { type: 'typing'; conversationId: string; member: string; state: ActivityState | 'stopped' }

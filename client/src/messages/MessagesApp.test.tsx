@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, member, message, VIEWER } from './fixtures';
 import type { ConversationDetail, StreamEvent, Tenant } from './types';
 
@@ -154,5 +154,85 @@ describe('Messages', () => {
     api.messages.mockRejectedValue(new Error('no such conversation'));
     render(<App open="c-elsewhere" />);
     expect(await screen.findByText('That conversation is not in House.')).toBeInTheDocument();
+  });
+});
+
+describe('direct bus alerts', () => {
+  const notice = { type: 'bus-notice', conversationId: 'c1', sender: 'house/leo', busId: 31, seq: 2 } satisfies StreamEvent;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('skips the visible chat and opens the addressed chat from the alert', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    render(<MessagesApp conversationId="c1" onOpen={onOpen} onOpenTab={vi.fn()} />);
+    await screen.findByRole('region', { name: 'Conversation with Leo-Bot' });
+    act(() => stream.emit(notice));
+    expect(screen.queryByText(/New bus message/)).not.toBeInTheDocument();
+    act(() => stream.emit({ ...notice, conversationId: 'c2', sender: 'house/gemini' }));
+    await user.click(screen.getByRole('button', { name: /Gemini.*Open chat/ }));
+    expect(onOpen).toHaveBeenCalledWith('c2');
+    expect(screen.queryByText(/New bus message/)).not.toBeInTheDocument();
+  });
+
+  it('clears an alert when dismissed or read, ignoring earlier read markers', async () => {
+    const user = userEvent.setup();
+    render(<App open={null} />);
+    await screen.findByText('ready when you are');
+    act(() => stream.emit(notice));
+    await user.click(screen.getByRole('button', { name: 'Dismiss bus alert' }));
+    expect(screen.queryByText(/New bus message/)).not.toBeInTheDocument();
+    act(() => stream.emit({ ...notice, busId: 32, seq: 3 }));
+    const read = { type: 'read', conversationId: 'c1', member: VIEWER, seq: 2 } satisfies StreamEvent;
+    act(() => stream.emit(read));
+    expect(screen.getByText(/New bus message/)).toBeInTheDocument();
+    act(() => stream.emit({ ...read, seq: 3 }));
+    expect(screen.queryByText(/New bus message/)).not.toBeInTheDocument();
+  });
+
+  it('asks on opt-in and shows just the sender on the desktop while hidden', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn();
+    const shown = vi.fn();
+    const close = vi.fn();
+    let desktop: Desktop;
+    class Desktop {
+      static permission = 'default';
+      static requestPermission = vi.fn(async () => (Desktop.permission = 'granted'));
+      constructor(title: string, options: NotificationOptions) {
+        desktop = this;
+        shown(title, options);
+      }
+      close = close;
+      onclick?: () => void;
+    }
+    vi.stubGlobal('Notification', Desktop);
+    vi.spyOn(window, 'focus').mockImplementation(() => undefined);
+    render(<MessagesApp conversationId={null} onOpen={onOpen} onOpenTab={vi.fn()} />);
+    await screen.findByText('ready when you are');
+    await user.click(screen.getByRole('button', { name: /Messages.*House/ }));
+    const toggle = screen.getByRole('menuitemcheckbox', { name: /Desktop alerts/ });
+    expect(Desktop.requestPermission).not.toHaveBeenCalled();
+    await user.click(toggle);
+    expect(Desktop.requestPermission).toHaveBeenCalledOnce();
+    expect(toggle).toBeChecked();
+    act(() => stream.emit(notice));
+    expect(shown).not.toHaveBeenCalled();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => stream.emit({ ...notice, busId: 32 }));
+    expect(shown).toHaveBeenCalledExactlyOnceWith('Connecture', {
+      body: 'New bus message from Leo-Bot', tag: `connecture-${VIEWER}-32`,
+    });
+    act(() => desktop.onclick?.());
+    expect(window.focus).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledWith('c1');
+    await user.click(toggle);
+    act(() => stream.emit({ ...notice, busId: 33 }));
+    expect(shown).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
   });
 });

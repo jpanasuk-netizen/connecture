@@ -1,3 +1,4 @@
+import { busNameKey } from '../services/muse-seats.js';
 import { namedSeat } from '../services/seats.js';
 import {
   colorFor,
@@ -791,6 +792,19 @@ export class Messages {
     const audience = this.audienceOf(conv);
     this.hub.publish(audience, { type: 'message', conversationId: conv.id, message: this.messageView(row) });
     this.hub.publish(audience, { type: 'conversation-changed', conversationId: conv.id });
+    this.notifyRecipient(row);
+  }
+
+  /** A shared chat has many readers. Only the person addressed gets an alert. */
+  private notifyRecipient(row: MessageRow): void {
+    const id = row.payload?.busRecipient;
+    if (!id || row.sender === id || row.status !== 'delivered' || !row.busId || row.busQueued) return;
+    const recipient = this.store.member(id);
+    const { conversationId, sender, busId, seq } = row;
+    if (!recipient || !this.store.canSee(recipient, conversationId) || !this.store.isParticipant(conversationId, id)) return;
+    const prefs = this.store.prefs(conversationId, id);
+    if (prefs.muted || prefs.lastReadSeq >= seq) return;
+    this.hub.publish({ tenants: [recipient.tenantId] }, { type: 'bus-notice', conversationId, sender, busId, seq });
   }
 
   /** A housekeeping line: who joined, who left, what was withdrawn. */
@@ -896,7 +910,7 @@ export class Messages {
   private isRemote(member: MemberRow): boolean {
     if (member.kind !== 'agent') return false;
     const names = new Set([member.id, compactName(member.handle), ...(member.busName ? [compactName(member.busName)] : [])]);
-    return this.machine.remote().some((name) => names.has(name.trim().toLowerCase()) || names.has(compactName(name)));
+    return this.machine.remote().some((name) => names.has(busNameKey(name)) || names.has(compactName(name)));
   }
 
   private isHomeAgent(member: MemberRow): boolean {
@@ -1127,7 +1141,10 @@ export class Messages {
       kind: invited ? 'text' : 'pitch',
       text: text.slice(0, 4000),
       replyTo: line.id,
-      payload: invited ? null : { pitchFor: line.id },
+      payload: {
+        ...(!invited ? { pitchFor: line.id } : {}),
+        ...(back && asker.kind === 'human' ? { busRecipient: asker.id } : {}),
+      },
     });
     const mirrored = await this.mirrorReply(conv, message, member, back, busId);
     this.store.touchMember(member.id, this.iso());
@@ -1828,6 +1845,7 @@ export class Messages {
       text,
       replyTo,
       status: frame.queued === true ? 'queued' : 'delivered',
+      payload: !history && addressee?.kind === 'human' ? { busRecipient: addressee.id } : null,
       mid,
       busId,
       busQueued: frame.queued === true,
@@ -1870,6 +1888,7 @@ export class Messages {
     if (row.status !== before) {
       const conv = this.store.conversation(row.conversationId) as ConversationRow;
       this.hub.publish(this.audienceOf(conv), { type: 'message-updated', conversationId: conv.id, message: this.messageView(row) });
+      this.notifyRecipient(row);
     }
   }
 

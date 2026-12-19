@@ -730,14 +730,16 @@ async function runBuiltin(
         return text({ ok: true, intercepted: 'collect', ...result });
       }
 
-      const { busSend } = await import('../services/aibus.js');
-      const posted = await busSend({
+      // Let the in-process inbox and Messages hear the same confirmed post
+      // immediately. Keep the tool's existing error response on a bus outage.
+      const { busLink } = await import('../services/bus-link.js');
+      const { message: posted } = await busLink.send({
         from,
         ...(dest !== '*' ? { to: dest } : {}),
         ...(typeof args.topic === 'string' && args.topic.trim() ? { topic: args.topic.trim() } : {}),
         text: body,
         ...(args.payload && typeof args.payload === 'object' ? { payload: args.payload } : {}),
-      });
+      }, { queueOnFailure: false });
       return text({ ok: true, id: posted.id ?? null, from: posted.from ?? from, to: posted.to ?? '*' });
     }
 

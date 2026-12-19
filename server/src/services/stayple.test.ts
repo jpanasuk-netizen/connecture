@@ -33,6 +33,23 @@ describe('stayple', () => {
     expect(v.company.name).toBe('Stayple');
     expect(v.employees.length).toBeGreaterThanOrEqual(8);
     expect(v.employees.every((e) => e.harness.length > 0)).toBe(true);
+    expect(v.employees.filter((e) => e.harness === 'muse').map((e) => e.busName).sort()).toEqual(['muse', 'webmuse', 'winmuse']);
+  });
+
+  it('upgrades the old Muse lineup once and preserves existing ids and custom names', () => {
+    const { company, goals, employees, tickets, log } = stayple.view();
+    const cli = employees.find((e) => e.busName === 'muse')!;
+    cli.name = 'Muse';
+    const web = employees.find((e) => e.busName === 'webmuse')!;
+    web.name = 'Custom web';
+    writeFileSync(stayple.file, JSON.stringify({
+      company, goals, tickets, log, employees: employees.filter((e) => e.busName !== 'winmuse'),
+    }));
+    const next = stayple.view().employees;
+    expect(next.find((e) => e.id === cli.id)).toMatchObject({ name: 'Muse CLI', busName: 'muse' });
+    expect(next.find((e) => e.id === web.id)).toEqual(web);
+    expect(next.filter((e) => e.busName === 'winmuse')).toHaveLength(1);
+    expect(stayple.view().employees).toEqual(next);
   });
 
   it('treats harness as a badge — hermes, grok, and muse are all employees', () => {

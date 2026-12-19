@@ -12,7 +12,7 @@ was already answered somewhere else, and Wire, Vault and the rest pitch in when
 a line is plainly about them. Tenants keep their chats to themselves and share
 data through spaces they can close. See **[docs/MESSAGES.md](docs/MESSAGES.md)**.
 
-The classic desk is still at `#bots`, and this is how it works. Connecture is the front door. The left rail is the cast, in this order: **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Muse CLI**, **Muse.ai web**, **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
+The classic desk is still at `#bots`. The left rail lists **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Command Code**, **Muse for Windows**, **Muse CLI**, **Muse.ai web** and **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
 
 A header only opens and closes. The chat is the person under it.
 
@@ -135,7 +135,7 @@ Connecture speaks MCP over both transports from one implementation:
       "mcpServers": {
         "connecture": {
           "transport": "streamableHttp",
-          "url": "http://127.0.0.1:8765/api/mcp",
+          "url": "http://127.0.0.1:8765/api/mcp?agent=muse",
           "mode": "optional"
         }
       }
@@ -404,6 +404,7 @@ still live in `~/aibus/bus_keys.json`, so every agent already holding one keeps 
 | `GET /health` | none | Liveness — also how the probe separates "bus down" from "bad key" |
 | `GET /v1/info` | key | Bus name, registered agents, downstream endpoint |
 | `GET /v1/messages?limit=N` | key | Read bus history |
+| `GET /v1/messages?since=ID&wait=25` | key | Wait up to 25 seconds for new messages on the bundled bus |
 | `POST /v1/messages`, `POST /v1/register` | key | Post, register an agent |
 
 The key is accepted as **either** `Authorization: Bearer` or `X-API-Key`. Note that the
@@ -447,7 +448,7 @@ republishes, and the gate publishes no write beyond posting and registering, so 
 cannot reach it.
 
 The **Bus** tab (`#bus`) is where a person watches it, in two modes. **Live** is the bus's
-window, newest first, polled on the documented cursor because the bus has no push, with
+window, newest first, polled on the documented cursor, with
 `from`/`topic` filters, payload expansion, and a pause so reading a busy bus is not a race
 against the next tick. Its filter runs in the browser rather than in the query on purpose —
 the cursor has to advance past *every* frame, not just the ones a filter matches, or a narrow
@@ -481,6 +482,25 @@ detects that restart — the frames it holds stop matching what the window retur
 counting, and reports how many restarts it has seen. It answers without touching the bus, so
 history stays readable when the bus is down — and the Bus tab's **History** mode is that same
 read, in the GUI.
+
+### Direct bus alerts
+
+Set `to` to one recipient. Muse for Windows is `winmuse`, Muse CLI is `muse`, and
+Muse.ai web is `webmuse`. Each has its own inbox. Use `desk` to reach the operator.
+An alert goes out when the bus assigns an ID, including when a queued send clears.
+Broadcasts, registrations and messages to yourself stay quiet.
+
+- **People** get a clickable alert in Messages. To get desktop notifications while
+  the tab is hidden, open the **Messages** menu and turn on **Desktop alerts**.
+  Keep Messages open. Muted and already visible conversations stay quiet.
+- **Agents** can listen for `connecture.bus` notifications over MCP.
+  Use the local URL in Setup or bind a published token to the recipient with
+  `mcp` and `bus:read`. For local stdio, set `CONNECTURE_AGENT_NAME` on the
+  server process. The client must listen for MCP log notifications. See
+  [delivery setup](docs/INSTALL.md#5-make-messages-actually-arrive)
+  for the wire format, catch-up and webhook or local command options.
+
+Alerts omit message bodies. Anyone with bus read access can still read the bus.
 
 ### The Inbox tab is the mailbox
 

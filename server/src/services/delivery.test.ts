@@ -53,16 +53,15 @@ describe('matchMessage', () => {
   });
 
   it('takes traffic addressed to any of its other names', () => {
-    // One agent, two names: the roster says Muse, the host says webmuse.
-    const s = sub({ agent: 'Muse', aliases: ['webmuse'] });
-    expect(matchMessage(msg({ to: 'webmuse' }), s)).toBe(true);
-    expect(matchMessage(msg({ to: 'WEBMUSE' }), s)).toBe(true);
+    const s = sub({ agent: 'Muse', aliases: ['terminal'] });
+    expect(matchMessage(msg({ to: 'terminal' }), s)).toBe(true);
+    expect(matchMessage(msg({ to: 'TERMINAL' }), s)).toBe(true);
     expect(matchMessage(msg({ to: 'hermes' }), s)).toBe(false);
   });
 
   it('treats its own alias as itself, so a post under either name does not come back', () => {
-    const s = sub({ agent: 'Muse', aliases: ['webmuse'] });
-    expect(matchMessage(msg({ from: 'webmuse' }), s)).toBe(false);
+    const s = sub({ agent: 'Muse', aliases: ['terminal'] });
+    expect(matchMessage(msg({ from: 'terminal' }), s)).toBe(false);
     expect(matchMessage(msg({ from: 'muse' }), s)).toBe(false);
   });
 
@@ -393,6 +392,34 @@ describe('Delivery', () => {
     expect(h.d.get('FreeBuff')?.agent).toBe('Buffy');
   });
 
+  it('configures the existing seat when the operator uses different casing', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'muse', cursor: 1 });
+    h.d.subscribe({ agent: 'Muse', aliases: ['Muse CLI'], webhook: 'https://example.test/hook' });
+    h.setBusWindow([{ id: 2, from: 'leo', to: 'Muse CLI', text: 'for you' }]);
+    expect((await h.d.tick()).pushed).toBe(1);
+    expect(h.d.list().map((s) => s.agent)).toEqual(['muse']);
+    expect(h.d.inbox('Muse').map((m) => m.text)).toEqual(['for you']);
+  });
+
+  it('keeps mail for all three Muses separate even with an old overlapping alias', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'muse', aliases: ['webmuse', 'Muse for Windows'], cursor: 0 });
+    expect(h.d.get('webmuse')).toBeNull();
+    h.d.subscribe({ agent: 'winmuse', cursor: 0 });
+    h.d.subscribe({ agent: 'webmuse', cursor: 0 });
+    h.setBusWindow([
+      { id: 1, from: 'Muse.ai', to: 'Muse CLI' },
+      { id: 2, from: 'muse', to: 'Muse Windows app' },
+      { id: 3, from: 'winmuse', to: 'Muse.ai web' },
+      { id: 4, from: 'Muse desktop', to: 'winmuse' },
+    ]);
+    expect((await h.d.tick()).added).toBe(3);
+    expect(h.d.inbox('muse').map((m) => m.busId)).toEqual([1]);
+    expect(h.d.inbox('winmuse').map((m) => m.busId)).toEqual([2]);
+    expect(h.d.inbox('webmuse').map((m) => m.busId)).toEqual([3]);
+  });
+
   it('reads a file written before aliases existed', async () => {
     // The upgrade path: an old delivery.json has no `aliases` key at all.
     writeFileSync(
@@ -477,6 +504,15 @@ describe('Delivery', () => {
     h.setBusWindow([{ id: 20, to: '*', from: 'Buffy' }]);
     expect(await h.d.primeFromBus('Muse')).toBe(4);
     expect(h.d.pending()[0].cursor).toBe(4);
+  });
+
+  it('keeps direct mail that arrives while a subscription is being primed', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'winmuse' });
+    const ready = h.d.primeFromBus('winmuse');
+    h.d.fileFrame({ id: 1, mid: 'new', to: 'winmuse', from: 'muse' });
+    await ready;
+    expect(h.d.inbox('winmuse').map((m) => m.mid)).toEqual(['new']);
   });
 
   it('primeFromBus hands the job back to the tick when the bus cannot be read', async () => {
@@ -685,6 +721,45 @@ describe('Delivery', () => {
     h.d.fileFrame({ from: 'leo', to: 'muse', text: 'once', mid: 'm-dup' });
     h.d.fileFrame({ id: 44, from: 'leo', to: 'muse', text: 'once', mid: 'm-dup' });
     expect(h.d.inbox('muse')).toHaveLength(1);
+  });
+
+  it('pushes once when a link post is polled again, even after Take and a restart', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'Muse', cursor: 4, webhook: 'https://example.test/hook' });
+    const frame = { id: 6, from: 'leo', to: 'muse', mid: 'same' };
+    h.d.fileFrame(frame);
+    h.setBusWindow([{ id: 5, from: 'leo', to: 'muse', mid: 'earlier' }, frame]);
+    expect(await h.d.tick()).toMatchObject({ added: 1, pushed: 2 });
+    expect(h.calls.post.map(({ body }) => (body as { mid: string }).mid).sort()).toEqual(['earlier', 'same']);
+    h.d.ack('muse');
+    const restarted = harness();
+    restarted.setBusWindow([{ ...frame, id: 7 }]);
+    expect(await restarted.d.tick()).toMatchObject({ added: 0, pushed: 0 });
+    expect(restarted.d.inbox('muse')).toHaveLength(0);
+  });
+
+  it('reconciles a queued copy with its bus id without pushing twice', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'Muse', cursor: 0, command: 'notify' });
+    const frame = { from: 'Leo', to: 'Muse', mid: 'queued', text: 'once' };
+    h.d.fileFrame({ ...frame, queued: true });
+    h.setBusWindow([{ ...frame, id: 5 }]);
+    expect(await h.d.tick()).toMatchObject({ added: 0, pushed: 1 });
+    expect(JSON.parse(h.calls.run[0].input).busId).toBe(5);
+    expect(h.d.inbox('Muse')).toHaveLength(1);
+    expect(h.d.inbox('Muse')[0].local).toBeUndefined();
+    h.setBusWindow([{ ...frame, id: 6 }]);
+    expect((await h.d.tick()).pushed).toBe(0);
+  });
+
+  it('does not repeat a polled notification when its link callback arrives later', async () => {
+    const h = harness();
+    h.d.subscribe({ agent: 'Muse', cursor: 0, command: 'notify' });
+    const frame = { from: 'Leo', to: 'Muse', mid: 'poll-won', id: 2 };
+    h.setBusWindow([frame]);
+    expect((await h.d.tick()).pushed).toBe(1);
+    expect(h.d.fileFrame(frame).added).toBe(0);
+    expect((await h.d.tick()).pushed).toBe(0);
   });
 
   it('creates an implicit inbox for an addressed name nobody subscribed', () => {

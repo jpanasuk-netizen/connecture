@@ -1,3 +1,4 @@
+import { museSeat } from '../../../server/src/services/muse-seats';
 import { harnessLook } from '../bots';
 
 type Shape = 'hex' | 'pebble' | 'blob' | 'cloud' | 'squircle' | 'tablet' | 'wedge' | 'teardrop';
@@ -31,6 +32,7 @@ const FACES: Record<string, { color: string; shape: Shape }> = {
   cursor: { color: '#c9a227', shape: 'squircle' },
   gemini: { color: '#4c8dff', shape: 'hex' },
   muse: { color: '#b388ff', shape: 'cloud' },
+  winmuse: { color: '#509de8', shape: 'squircle' },
   webmuse: { color: '#7c5cff', shape: 'teardrop' },
   mimo: { color: '#ff8a3d', shape: 'wedge' },
 };
@@ -48,7 +50,7 @@ function compact(name: string): string {
 /** A round little bot, one face per person, in that bot's own color. */
 export function Guy({ name, harness, size = 32 }: { name: string; harness: string; size?: number }) {
   const n = mix(name || 'bot');
-  const known = FACES[compact(name)] ?? FACES[compact(harness)];
+  const known = FACES[museSeat(name)?.seat ?? compact(name)] ?? FACES[compact(harness)];
   const color = known?.color ?? harnessLook(harness).ring;
   const shape: Shape = known?.shape ?? (['blob', 'pebble', 'hex', 'cloud', 'squircle', 'tablet', 'wedge', 'teardrop'] as Shape[])[n % 8];
   const wink = (n >>> 5) % 5 === 0;

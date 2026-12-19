@@ -28,6 +28,8 @@ const TENANT_KEY = 'connecture.messages.tenant';
 const READ_DELAY_MS = 350;
 const DETAIL_DELAY_MS = 250;
 
+type BusNotice = Extract<StreamEvent, { type: 'bus-notice' }>;
+
 export interface Chat {
   tenants: Tenant[];
   tenant: Tenant | null;
@@ -40,6 +42,8 @@ export interface Chat {
   loaded: boolean;
   error: string | null;
   clearError: () => void;
+  notice: BusNotice | null;
+  dismissNotice: () => void;
   /** The open chat's details, or null while it loads or when none is open. */
   detail: ConversationDetail | null;
   /** True when the open chat id is not one this tenant can see. */
@@ -85,6 +89,8 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
   const [error, setError] = useState<string | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [missing, setMissing] = useState(false);
+  const [notice, setNotice] = useState<BusNotice | null>(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
 
   const tenant = useMemo(() => tenants.find((item) => item.slug === slug) ?? null, [tenants, slug]);
 
@@ -207,6 +213,7 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     if (!tenant) return;
     const forSlug = tenant.slug;
     dispatch({ type: 'reset', viewer: tenant.owner });
+    setNotice(null);
     setDetail(null);
     setMissing(false);
     setLoaded(false);
@@ -219,8 +226,17 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     if (openRef.current) void loadThread(forSlug, openRef.current);
 
     const onEvent = (event: StreamEvent) => {
+      if (slugRef.current !== forSlug) return;
       const open = openRef.current;
       const watching = open && document.visibilityState === 'visible' ? open : null;
+      if (event.type === 'bus-notice') {
+        if (watching !== event.conversationId && event.sender !== tenant.owner) setNotice(event);
+        return;
+      }
+      if (event.type === 'conversation-removed' || (event.type === 'read' && event.member === tenant.owner)) {
+        setNotice((prior) => prior?.conversationId === event.conversationId &&
+          (event.type === 'conversation-removed' || event.seq >= prior.seq) ? null : prior);
+      }
       dispatch({ type: 'stream', event, now: Date.now(), watching });
       if (event.type === 'conversation-removed' && event.conversationId === open) onGoneRef.current();
       if (!open) return;
@@ -246,6 +262,7 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     setDetail(null);
     setMissing(false);
     if (!slug || !openId) return;
+    setNotice((prior) => prior?.conversationId === openId ? null : prior);
     void loadThread(slug, openId).then(markRead);
     // `slug` changes are handled by the tenant effect above, which reloads the open thread itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,6 +440,8 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     loaded,
     error,
     clearError: () => setError(null),
+    notice: tenant?.owner === state.viewer ? notice : null,
+    dismissNotice,
     detail,
     missing,
     loadOlder,

@@ -173,10 +173,10 @@ describe('TokenPanel', () => {
     await open();
     expect(screen.queryByText(/reads no inbox/)).not.toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/inbox/));
+    await user.click(screen.getByRole('checkbox', { name: /inbox/ }));
     expect(screen.getByText(/reads no inbox/)).toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText('agent (optional, for inbox)'), 'hermes');
+    await user.type(screen.getByLabelText('Agent for alerts, chat and inbox'), 'hermes');
     expect(screen.queryByText(/reads no inbox/)).not.toBeInTheDocument();
 
     createToken.mockResolvedValue({ token: 's', record: token('t'), note: 'n' });

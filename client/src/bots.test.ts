@@ -197,6 +197,7 @@ describe('systemRail', () => {
       'Cursor',
       'Gemini',
       'Command Code',
+      'Muse for Windows',
       'Muse CLI',
       'Muse.ai web',
       'Xiaomi MiMo',
@@ -221,12 +222,14 @@ describe('systemRail', () => {
     expect(rail.find((header) => header.id === 'gemini')?.children).toEqual([]);
   });
 
-  it('gives Cursor, Gemini, and Muse.ai web someone to talk to when the bus has no seat', () => {
+  it('gives Cursor, Gemini, and all three Muses someone to talk to when the bus has no seat', () => {
     const rail = systemRail(withTalkSeats([]));
     expect(rail.find((header) => header.id === 'cursor')?.bot?.name).toBe('Cursor');
     expect(rail.find((header) => header.id === 'cursor')?.busName).toBe('cursor');
     expect(rail.find((header) => header.id === 'gemini')?.bot?.name).toBe('Gemini');
     expect(rail.find((header) => header.id === 'commandcode')?.bot?.name).toBe('Command Code');
+    expect(rail.find((header) => header.id === 'muse-windows')?.bot).toMatchObject({ name: 'Muse for Windows', busName: 'winmuse' });
+    expect(rail.find((header) => header.id === 'muse')?.bot).toMatchObject({ name: 'Muse CLI', busName: 'muse' });
     expect(rail.find((header) => header.id === 'muse-web')?.bot?.name).toBe('Muse.ai web');
     expect(rail.find((header) => header.id === 'muse-web')?.busName).toBe('webmuse');
     expect(rail.find((header) => header.id === 'hermes')?.bot).toBeNull();
@@ -282,6 +285,19 @@ describe('foldRoster', () => {
   function row(agent: string, activity: 'live' | 'idle' | 'stale'): BusRoster['agents'][number] {
     return { agent, activity, lastSeenAt: null, lastMessageId: null };
   }
+
+  it('keeps each Muse on its own row and in its own thread across alternate spellings', () => {
+    const roster = {
+      bus: 'hermes-aibus', endpoint: null, retired: [], events: 3,
+      agents: [row('Muse Windows app', 'live'), row('Muse CLI', 'idle'), row('Muse.ai', 'live')],
+    } satisfies BusRoster;
+    const bots = foldRoster(withTalkSeats([]), roster);
+    expect(bots.filter((bot) => bot.harness === 'muse').map((bot) => bot.busName).sort()).toEqual(['muse', 'webmuse', 'winmuse']);
+    const frames = roster.agents.map((a, id) => ({ id, to: a.agent, from: 'desk', text: 'hello' }));
+    expect(conversation(frames, 'winmuse')).toEqual([frames[0]]);
+    expect(conversation(frames, 'muse')).toEqual([frames[1]]);
+    expect(conversation(frames, 'webmuse')).toEqual([frames[2]]);
+  });
 
   it('keeps a live bus name the company file missed, and leaves a stale registration off the rail', () => {
     const house = deskBots(

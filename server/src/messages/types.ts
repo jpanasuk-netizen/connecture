@@ -296,6 +296,7 @@ export type StreamEvent =
   | { type: 'hello'; tenantId: string; viewer: string; at: string }
   | { type: 'message'; conversationId: string; message: Message }
   | { type: 'message-updated'; conversationId: string; message: Message }
+  | { type: 'bus-notice'; conversationId: string; sender: string; busId: number; seq: number }
   | { type: 'conversation'; conversation: ConversationSummary }
   | { type: 'conversation-removed'; conversationId: string }
   | { type: 'typing'; conversationId: string; member: string; state: ActivityState | 'stopped' }
@@ -345,6 +346,8 @@ export type StreamEvent =
 
 /** Data a message row carries beside its text. Stored as one JSON column. */
 export interface MessagePayload {
+  /** A human addressee. Kept here so a deferred send can alert the right owner on drain. */
+  busRecipient?: string;
   card?: Card;
   related?: RelatedRef[];
   pitchFor?: string | null;

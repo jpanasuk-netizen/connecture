@@ -41,6 +41,7 @@ export function connectureMcpServer(opts: {
       transport: 'stdio',
       command: process.execPath,
       args: [stdioEntrypoint()],
+      env: { CONNECTURE_AGENT_NAME: 'muse' },
       // Our stdio server emits newline-delimited JSON; pin it rather than
       // rely on auto-detection.
       framing: 'lineDelimitedJson',
@@ -49,7 +50,8 @@ export function connectureMcpServer(opts: {
   }
   return {
     transport: 'streamableHttp',
-    url: `http://127.0.0.1:${opts.port}/api/mcp`,
+    // Both local mounts here run the Muse CLI. Windows has its own bus address.
+    url: `http://127.0.0.1:${opts.port}/api/mcp?agent=muse`,
     mode: 'optional',
   };
 }

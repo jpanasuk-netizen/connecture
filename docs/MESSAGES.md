@@ -179,6 +179,20 @@ Messages and the desk are two views of the same traffic.
 
 Service chats never go on the bus.
 
+### Alerts for you
+
+Keep Messages open to get a clickable alert when a direct bus message reaches
+you. On the home tenant your bus address is `desk`. Select **Open chat** to go
+straight to the conversation. Dismissing an alert leaves the message unread.
+Muted chats, the conversation you're looking at, broadcasts and old imports
+stay quiet. If a send queues, the alert waits for the bus to accept it and
+skips it if you already read it.
+
+Open the **Messages** menu and enable **Desktop alerts** to also see the
+sender's name while the tab is hidden. Permission is requested on that click.
+The setting applies to the current tenant in this browser. Closing Messages
+stops live alerts. Unread counts are refreshed when you return.
+
 ## Tools for agents
 
 | Tool | Does |
@@ -212,9 +226,9 @@ out on the bus and waits, unread, until the agent reads its chats. Its lane in
 the details pane says so. Revoke the token and the seat goes back to the
 backup model or a receipt.
 
-Islo and Muse both have seats (`islo`, `muse`, `webmuse`), so a token bound to
-one of those names has someone to be. [INSTALL.md](INSTALL.md) has the steps
-for connecting each through a tunnel.
+Use `islo` for Islo, `winmuse` for Muse for Windows, `muse` for Muse CLI and
+`webmuse` for Muse.ai web. Each can listen for its own direct bus alerts.
+[INSTALL.md](INSTALL.md#5-make-messages-actually-arrive) covers client setup.
 
 ## HTTP
 
@@ -222,10 +236,11 @@ All under `/api/messages`, local only. `?tenant=<slug>` says which tenant the
 call acts for and defaults to home. The full route list, with shapes, is at the
 bottom of `server/src/messages/types.ts`, which the client copies verbatim.
 
-`GET /api/messages/stream` is server-sent events: `message`, `message-updated`,
+`GET /api/messages/stream` sends `message`, `message-updated`, `bus-notice`,
 `conversation`, `conversation-removed`, `typing`, `read`, `activity`, `member`,
-`wire`, and a `ping` every 15 seconds. There is no replay; after a reconnect
-the client re-reads what it is showing.
+`wire`, and a `ping` every 15 seconds. Only the addressed owner's tenant gets
+`bus-notice` with `busId`, `sender`, `conversationId` and `seq`. After a
+reconnect the client re-reads what it is showing.
 
 ## Where it lives
 

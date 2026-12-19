@@ -143,7 +143,7 @@ export function SetupPanel({ onOpenConnectors }: Props) {
         </div>
       )}
 
-      <Step n={1} title="Connect Muse on this computer">
+      <Step n={1} title="Connect Muse CLI on this computer">
         <div className="flex flex-wrap items-center gap-2">
           <Pill ok={muse.mounted}>
             {muse.mounted ? 'connected' : muse.parseError ? 'needs attention' : 'not connected yet'}
@@ -210,7 +210,7 @@ export function SetupPanel({ onOpenConnectors }: Props) {
 
         {(muse.mounted || installed) && (
           <details className="text-xs">
-            <summary className="cursor-pointer text-zinc-500">What was written</summary>
+            <summary className="cursor-pointer text-zinc-500">Suggested Muse CLI settings</summary>
             <pre className="mt-2 overflow-x-auto rounded-lg border border-zinc-800 bg-zinc-950 p-3 font-mono text-[11px] text-zinc-300">
               {snippet}
             </pre>
@@ -235,11 +235,21 @@ export function SetupPanel({ onOpenConnectors }: Props) {
           for its tools. Every one connecture contributes is prefixed{' '}
           <Mono>{muse.toolPrefix}</Mono>.
         </p>
-        <p className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-zinc-500">This endpoint:</span>
-          <Mono>{transport.mcpUrl}</Mono>
-          <CopyButton text={transport.mcpUrl} />
+        <p>
+          To get direct bus alerts, use the matching local URL in a client that listens for MCP
+          notifications. Existing settings stay unchanged. For Muse.ai web use a token bound to
+          {' '}<Mono>webmuse</Mono> in step 4.
         </p>
+        {[
+          ['Muse for Windows', `${transport.mcpUrl.replace('127.0.0.1', 'localhost')}?agent=winmuse`],
+          ['Muse CLI', `${transport.mcpUrl}?agent=muse`],
+        ].map(([label, url]) => (
+          <p key={label} className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-zinc-500">{label}</span>
+            <Mono>{url}</Mono>
+            <CopyButton text={url} label={`Copy ${label} URL`} />
+          </p>
+        ))}
         <p>
           A session connecture starts itself gets connecture mounted automatically. A Muse you
           launched yourself is the case this page is for — it needs the settings file above.
@@ -303,10 +313,7 @@ export function SetupPanel({ onOpenConnectors }: Props) {
         */}
         {bus.keyPresent && <BusRoster />}
 
-        {/*
-          The bus has no push, so knowing that an agent *can* read it is not the
-          same as knowing anything reaches it. This is the layer that does.
-        */}
+        {/* Delivery keeps addressed mail across client disconnects. */}
         <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
           <p className="flex flex-wrap items-center gap-2">
             <Pill ok={delivery.running}>
@@ -319,16 +326,13 @@ export function SetupPanel({ onOpenConnectors }: Props) {
             </span>
           </p>
           <p className="text-xs text-zinc-500">
-            The bus is an append-only log — nothing is pushed to an agent, and anything it does not
-            read in time falls out of the bus window. This layer keeps what is addressed to each
-            agent, forwards it if that agent has a webhook or a local command, and hands it over
-            exactly once when the agent asks.
+            A connected MCP client can get live alerts for its direct messages. Inbox keeps
+            mail for subscribers while they are away and can forward it to a webhook or a local command.
           </p>
 
           {delivery.subscribers.length === 0 ? (
             <p className="text-xs text-amber-300">
-              Nobody is subscribed, so nothing is being retained or delivered. An agent that missed
-              a message will simply never learn about it. Subscribe one with{' '}
+              To keep mail for an offline agent, subscribe it with{' '}
               <Mono>connecture_inbox_subscribe</Mono>.
             </p>
           ) : (
@@ -341,7 +345,7 @@ export function SetupPanel({ onOpenConnectors }: Props) {
                   )}
                   <span className="text-zinc-500">
                     {s.pending} waiting
-                    {s.channels.length > 0 ? ` · pushed via ${s.channels.join(' + ')}` : ' · pulls its own mail'}
+                    {s.channels.length > 0 ? ` · pushed via ${s.channels.join(' + ')}` : ' · inbox'}
                   </span>
                 </li>
               ))}

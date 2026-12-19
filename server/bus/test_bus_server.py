@@ -78,7 +78,8 @@ def main() -> int:
         check({"alpha", "beta"} <= names, "roster lists registrations")
 
         # post with relay/thread fields
-        st, r1 = call("POST", "/v1/messages", {"from": "alpha", "to": "beta", "text": "hello", "mid": "m-1", "thread": "t1"})
+        st, r1 = call("POST", "/v1/messages", {"from": "alpha", "to": "beta", "text": "hello", "mid": "m" * 80, "thread": "t1"})
+        check(r1["echo"]["mid"] == "m" * 80, "preserves the hub's full message id for deduplication")
         st, r2 = call("POST", "/v1/messages", {"from": "beta", "to": "alpha", "text": "hi back", "replyTo": r1["id"], "thread": "t1", "mid": "m-2"})
         check(r2["echo"]["replyTo"] == r1["id"] and r2["echo"]["mid"] == "m-2" and r2["echo"]["thread"] == "t1", "mid/replyTo/thread stored")
 

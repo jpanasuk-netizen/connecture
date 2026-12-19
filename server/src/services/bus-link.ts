@@ -225,21 +225,22 @@ export class BusLink extends EventEmitter {
   /**
    * Send, or queue.
    *
-   * Never throws for a bus failure: the caller gets `queued: true` and a frame
-   * it can show. A rejection here means the request itself was bad.
+   * By default a bus failure returns `queued: true`. The MCP bus tool reports
+   * failures to the caller and leaves retries to it, including over stdio.
    */
-  async send(input: BusPost): Promise<SendResult> {
+  async send(input: BusPost, opts: { queueOnFailure?: boolean } = {}): Promise<SendResult> {
     const mid = input.mid?.trim() || newMid();
     const post: BusPost = { ...input, mid, to: input.to ?? '*', topic: input.topic ?? 'default' };
     try {
       const sent = await this.deps.send(post);
       this.markUp();
       this.sentSinceStart += 1;
-      const message: BusMessage = { ...sent, mid };
+      const message: BusMessage = { ...post, ...sent, mid };
       this.emit('frame', message, { source: 'bus' });
       return { delivered: true, queued: false, id: sent.id ?? null, mid, message };
     } catch (err) {
       this.markDown(err);
+      if (opts.queueOnFailure === false) throw err;
       const message = this.enqueue(post);
       this.emit('frame', message, { source: 'outbox' });
       this.schedule();

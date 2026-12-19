@@ -2,6 +2,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { MUSE_SEATS, museSeat } from './muse-seats.js';
 
 /**
  * Stayple — the company layer on top of the bus.
@@ -185,26 +186,28 @@ function bossIdFor(employees: Employee[], busName: string | null, selfId: string
   return boss?.id ?? null;
 }
 
+function employee(name: string, harness: Harness, role: string, department: string, busName: string | null): Employee {
+  return {
+    id: randomUUID(),
+    name,
+    harness,
+    role,
+    department,
+    busName,
+    reportsTo: null,
+    status: 'active',
+    hiredAt: now(),
+    notes: '',
+  };
+}
+
 /**
  * First boot: hire the house that already exists, so Stayple is useful the
  * moment it opens — a new user is not staring at an empty org chart.
  */
 function seedHouse(): StaypleState {
   const s = emptyState();
-  const hire = (name: string, harness: Harness, role: string, department: string, busName: string | null) => {
-    s.employees.push({
-      id: randomUUID(),
-      name,
-      harness,
-      role,
-      department,
-      busName,
-      reportsTo: null,
-      status: 'active',
-      hiredAt: now(),
-      notes: '',
-    });
-  };
+  const hire = (...args: Parameters<typeof employee>) => s.employees.push(employee(...args));
   hire('Leo-Bot', 'hermes', 'Dispatch lead', 'Dispatch', 'leo');
   hire('Hermes', 'hermes', 'Coding partner', 'Engineering', 'hermes-bot');
   hire('Grok Build', 'grok', 'Build & research', 'Engineering', 'grok-build');
@@ -212,14 +215,13 @@ function seedHouse(): StaypleState {
   hire('TapRoot', 'grok', 'WSL lab operator', 'Lab', 'taproot');
   hire('Annie++', 'hermes', 'ML/AI ramp', 'Lab', 'annie++');
   hire('FreeBuff', 'local', 'Desk UI / Kalshi', 'Ops', 'freebuff');
-  hire('Muse', 'muse', 'Video gateway', 'Growth', 'muse');
+  for (const m of MUSE_SEATS) hire(m.label, 'muse', m.role, 'Growth', m.seat);
   hire('MiMo', 'mimo', 'Render lane', 'Growth', 'mimo');
   hire('MoneyBot', 'hermes', 'Cash flow', 'Finance', 'moneybot');
   hire('ProposalCloser', 'hermes', 'CONNECT closer', 'Growth', 'proposalcloser');
   hire('GadDesk', 'hermes', 'Windows / desktop', 'Ops', 'gaddesk');
   hire('Cursor', 'claude-code', 'Editor', 'Engineering', 'cursor');
   hire('Gemini', 'codex', 'Spark', 'Engineering', 'gemini');
-  hire('Muse.ai web', 'muse', 'Web agent', 'Growth', 'webmuse');
   for (const emp of s.employees) {
     emp.reportsTo = bossIdFor(s.employees, emp.busName, emp.id);
   }
@@ -266,6 +268,18 @@ function normalize(raw: unknown): { state: StaypleState; changed: boolean } {
   }
   if (!Array.isArray(s.log)) {
     s.log = [];
+    changed = true;
+  }
+  // Upgrade the original Muse entry once. Preserve its id, tickets, custom
+  // names, and any Windows or web seat the operator has already set up.
+  const original = s.employees.find((emp) => emp.busName === 'muse' && emp.name === 'Muse' &&
+    emp.harness === 'muse' && emp.role === 'Video gateway');
+  if (original) {
+    original.name = 'Muse CLI';
+    for (const m of MUSE_SEATS) {
+      if (s.employees.some((emp) => museSeat(emp.busName ?? '') === m)) continue;
+      s.employees.push(employee(m.label, 'muse', m.role, 'Growth', m.seat));
+    }
     changed = true;
   }
   for (const emp of s.employees) {

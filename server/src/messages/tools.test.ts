@@ -132,12 +132,15 @@ describe('the chat tools on the published endpoint', () => {
     expect(chatArgs({ as: 'house/leo' }, { scope: 'full', agent: 'islo' })).toEqual({ as: 'house/leo' });
   });
 
-  it('give Islo and Muse a seat, so a bound token has someone to be', async () => {
+  it('give Islo and each Muse their own seat for token bindings', async () => {
     const { SEATS } = await import('../services/seats.js');
     const rig = makeRig({ seats: SEATS });
-    for (const name of ['islo', 'muse', 'webmuse']) {
+    for (const name of ['islo', 'muse', 'webmuse', 'winmuse']) {
       const floor = (await runChatTool(rig.m, 'connecture_chat_floor', { as: name })) as { headline: string };
       expect(typeof floor.headline).toBe('string');
+    }
+    for (const [label, name] of [['Muse CLI', 'muse'], ['Muse Windows app', 'winmuse'], ['Muse.ai', 'webmuse']]) {
+      expect(rig.store.findByBusName(rig.home.id, label)?.id).toBe(`house/${name}`);
     }
     const sent = (await runChatTool(rig.m, 'connecture_chat_send', { as: 'islo', to: 'desk', text: 'Islo is connected.' })) as { conversation: string };
     await rig.m.idle();

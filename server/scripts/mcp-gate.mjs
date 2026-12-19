@@ -393,6 +393,11 @@ function forward(req, res, target, extraHeaders = {}) {
     refuse(res, 502, `upstream ${upstream.origin} unreachable: ${err.message}`);
   });
 
+  // A downstream event stream can close while the upstream is still waiting
+  // for its next message. Release that listener with the client.
+  if (req.method === 'GET') res.on('close', () => {
+    if (!res.writableEnded) proxied.destroy();
+  });
   req.pipe(proxied);
 }
 
