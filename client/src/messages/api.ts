@@ -182,6 +182,7 @@ const EVENT_TYPES: readonly StreamEvent['type'][] = [
   'hello',
   'message',
   'message-updated',
+  'bus-notice',
   'conversation',
   'conversation-removed',
   'typing',

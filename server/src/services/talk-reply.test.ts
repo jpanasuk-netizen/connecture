@@ -35,6 +35,12 @@ describe('deliveryCopies', () => {
     expect(deliveryCopies('hermes-bot', 'Message cursor, say "hi"').map((copy) => copy.seat)).toEqual(['hermes-bot', 'cursor']);
     expect(deliveryCopies('gemini', 'Send muse cli a message, say "hi"')[1]?.seat).toBe('muse');
     expect(deliveryCopies('muse', 'Send muse.ai web a message, say "hi"')[1]?.seat).toBe('webmuse');
+    expect(deliveryCopies('webmuse', 'Ask Muse for Windows to check')[1]?.seat).toBe('winmuse');
+    expect(deliveryCopies('winmuse', 'Tell Muse CLI to check')[1]?.seat).toBe('muse');
+    expect(deliveryCopies('muse', 'Tell the Muse Windows app to check')[1]?.seat).toBe('winmuse');
+    expect(relayRequest('leo', 'Tell @muse-windows to check')?.seat).toBe('winmuse');
+    expect(relayRequest('winmuse', 'Tell Muse for Windows to check')).toBeNull();
+    expect(relayRequest('webmuse', 'Tell Muse.ai to check')).toBeNull();
     expect(deliveryCopies('leo', 'Tell eve to say "hi"')[1]?.seat).toBe('eve');
     expect(deliveryCopies('cursor', 'Tell btcc desk to say "hi"')[1]?.seat).toBe('btcc-desk');
     expect(deliveryCopies('cursor', 'Tell btcc to say "hi"')[1]?.seat).toBe('btcc');

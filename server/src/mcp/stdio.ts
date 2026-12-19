@@ -9,9 +9,15 @@
  * Nothing else may ever be written to stdout — it is the protocol channel.
  * Diagnostics go to stderr.
  */
-import { createMcpServer } from './server.js';
+import { busNotifications } from '../services/bus-notifications.js';
+import { busNoticeFrame, createMcpServer } from './server.js';
 
 const server = createMcpServer();
+// Use the same explicit per-process identity as the local inbox tools.
+const agent = process.env.CONNECTURE_AGENT_NAME?.trim();
+let notices = true;
+const setNotices = agent ? (enabled: boolean) => { notices = enabled; } : undefined;
+let stop: (() => void) | undefined;
 
 let buffer = '';
 process.stdin.setEncoding('utf8');
@@ -44,8 +50,14 @@ async function dispatch(line: string): Promise<void> {
     return;
   }
   try {
-    const response = await server.handle(parsed);
+    const response = await server.handle(parsed, { setNotices });
     if (response) write(response);
+    const method = (parsed as { method?: string } | null)?.method;
+    if (agent && !stop && (method === 'notifications/initialized' || method === 'initialized')) {
+      stop = busNotifications.watch(agent, (notice) => {
+        if (notices) write(busNoticeFrame(notice));
+      });
+    }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     process.stderr.write(`connecture-mcp: ${message}\n`);

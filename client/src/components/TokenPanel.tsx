@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
+import { MUSE_SEATS } from '../../../server/src/services/muse-seats';
 import type { MintedToken, TokenScope, TokenSummary, TokensView } from '../types';
 import { CopyButton } from './CopyButton';
 
@@ -249,9 +250,14 @@ export function TokenPanel() {
           <input
             value={agent}
             onChange={(e) => setAgent(e.target.value)}
-            placeholder="agent (optional, for inbox)"
+            aria-label="Agent for alerts, chat and inbox"
+            list="connecture-muse-seats"
+            placeholder="agent (optional)"
             className="w-48 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600"
           />
+          <datalist id="connecture-muse-seats">
+            {MUSE_SEATS.map(({ label, seat }) => <option key={seat} value={seat}>{label}</option>)}
+          </datalist>
           <button
             type="button"
             disabled={busy === 'mint'}
@@ -262,6 +268,12 @@ export function TokenPanel() {
           </button>
         </div>
 
+        {scopes.includes('mcp') && scopes.includes('bus:read') && (
+          <p className="text-[11px] text-zinc-400">
+            Enter an agent name for live bus alerts in compatible MCP clients. Give each Muse its own token.
+            {' '}{MUSE_SEATS.map(({ label, seat }) => `${label} (${seat})`).join(' · ')}
+          </p>
+        )}
         {view ? (
           <ScopePicker
             scopes={view.scopes}

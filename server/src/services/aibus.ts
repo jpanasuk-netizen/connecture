@@ -63,7 +63,7 @@ export interface BusAgent {
 
 async function call<T>(
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; signal?: AbortSignal } = {},
   timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
   const { url, key } = busConfig();
@@ -79,7 +79,9 @@ async function call<T>(
         ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: init.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {
     // A refused connection is the common failure, and "fetch failed" hides the
@@ -171,12 +173,12 @@ export async function busAgents(): Promise<{
 }
 
 /** Recent bus traffic. The bus itself caps the history it returns. */
-export async function busRead(limit = 20): Promise<BusMessage[]> {
+export async function busRead(limit = 20, signal?: AbortSignal): Promise<BusMessage[]> {
   // Sanitised here rather than trusting the caller: `slice(0, NaN)` is 0, which
   // would quietly return the entire history instead of a bounded window. The
   // bus caps a window read at 200.
   const wanted = Number.isFinite(limit) ? Math.min(Math.max(Math.trunc(limit), 1), 200) : 20;
-  const body = await call<{ messages?: BusMessage[] }>(`/v1/messages?limit=${wanted}`);
+  const body = await call<{ messages?: BusMessage[] }>(`/v1/messages?limit=${wanted}`, { signal });
   const messages = Array.isArray(body.messages) ? body.messages : [];
   // An old bus ignores `limit` and hands back 50; trim to what was asked for,
   // newest last.
@@ -196,12 +198,13 @@ export async function busReadSince(
   since: number,
   limit = 100,
   waitS = 0,
+  signal?: AbortSignal,
 ): Promise<{ messages: BusMessage[]; lastId: number | null; cursorSupported: boolean }> {
   const wait = Math.max(0, Math.min(Math.trunc(waitS), 30));
   const body = await call<{ messages?: BusMessage[]; lastId?: number; since?: number }>(
     `/v1/messages?since=${Math.max(0, Math.trunc(since))}&limit=${Math.max(1, Math.min(Math.trunc(limit), 500))}` +
       (wait > 0 ? `&wait=${wait}` : ''),
-    {},
+    { signal },
     wait > 0 ? (wait + 10) * 1000 : TIMEOUT_MS,
   );
   const messages = Array.isArray(body.messages) ? body.messages : [];

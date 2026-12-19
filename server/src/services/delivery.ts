@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import {
   chmodSync,
   existsSync,
@@ -11,25 +10,15 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { busRead, busReadSince, type BusMessage } from './aibus.js';
+import { busRead, type BusMessage } from './aibus.js';
+import { busNameKey, museSeat } from './muse-seats.js';
 
 /**
  * Delivery: the layer the bus does not have.
  *
- * The bus is an append-only log with no push and a rolling window. Two
- * consequences follow, and this module exists to fix both:
- *
- *   1. A message is only seen if an agent happens to call read afterwards. So
- *      every message is retained here, addressed to the agents it concerns,
- *      until they take it.
- *   2. The window is finite, so a message nobody reads in time is gone forever.
- *      Retention here means an agent that was asleep does not lose its mail.
- *
- * It cannot make an agent act — nothing can, short of that agent polling. What
- * it can do is make sure that when an agent *does* look, it gets everything
- * addressed to it and nothing else, exactly once. For agents with a channel of
- * their own (a webhook, or a local command) it also pushes, which is the
- * closest thing to delivery the bus owner actually controls.
+ * Retain addressed mail for agents that miss live notifications and push
+ * through any configured webhook or local command. The same message can
+ * arrive from the link, a later bus poll, or both.
  */
 
 // --------------------------------------------------------------------- types
@@ -239,10 +228,15 @@ function busId(message: BusMessage): number | null {
  * any casing) is one name, not two.
  */
 export function namesOf(sub: Subscription): string[] {
-  const seen = new Set<string>();
-  for (const name of [sub.agent, ...(sub.aliases ?? [])]) {
+  const primary = busNameKey(sub.agent);
+  const seen = new Set([primary]);
+  for (const name of sub.aliases ?? []) {
     if (typeof name !== 'string') continue;
-    const key = name.trim().toLowerCase();
+    // Older configurations sometimes listed the web app as a CLI alias.
+    // A separate Muse address must never send its mail to another inbox.
+    const seat = museSeat(name);
+    if (seat && seat.seat !== primary) continue;
+    const key = busNameKey(name);
     if (key !== '') seen.add(key);
   }
   return [...seen];
@@ -282,17 +276,17 @@ export function matchMessage(message: BusMessage, sub: Subscription): boolean {
 
   const names = namesOf(sub);
   const to = typeof message.to === 'string' ? message.to.trim() : '';
-  const broadcast = to === '' || to === '*' || to === 'broadcast';
+  const broadcast = to === '' || to === '*' || to.toLowerCase() === 'broadcast';
   if (broadcast) {
     if (!sub.broadcasts) return false;
-  } else if (!names.includes(to.toLowerCase())) {
+  } else if (!names.includes(busNameKey(to))) {
     return false;
   }
 
   // Never hand an agent its own message back. Without this, an agent that
   // replies to what it receives feeds itself forever.
   const from = actorOf(message);
-  if (from && names.includes(from.toLowerCase())) return false;
+  if (from && names.includes(busNameKey(from))) return false;
 
   // Topic filters apply to broadcasts only. A point-to-point frame is mail
   // for that seat; dropping it because the sender used `default` instead of
@@ -332,7 +326,7 @@ export function ownsMessage(
   if (to === '' || to === '*' || to === 'broadcast') return true;
 
   const owner =
-    claimants.find((candidate) => candidate.agent.toLowerCase() === to) ?? claimants[0];
+    claimants.find((candidate) => busNameKey(candidate.agent) === busNameKey(to)) ?? claimants[0];
   return owner === sub;
 }
 
@@ -361,6 +355,34 @@ function toInboxMessage(message: BusMessage, id: number, now: number): InboxMess
   };
 }
 
+/** Both the link and the poller can see a post, in either order, even after Take. */
+function retain(state: AgentState, incoming: InboxMessage[], report?: { added: number }): AgentState {
+  if (!incoming.length) return state;
+  const seen = new Set(state.seenMids);
+  const messages = [...state.messages];
+  let changed = false;
+  for (const item of incoming) {
+    if (item.mid && seen.has(item.mid)) {
+      // Supply the real id on drain, keeping any previous push outcome.
+      const index = messages.findIndex((m) => m.mid === item.mid && m.local);
+      if (index >= 0 && !item.local) {
+        const { local: _local, ...prior } = messages[index];
+        messages[index] = { ...prior, busId: item.busId, ts: item.ts ?? prior.ts };
+        changed = true;
+      }
+      continue;
+    }
+    if (item.busId > 0 && messages.some((m) => m.busId === item.busId)) continue;
+    if (item.mid) seen.add(item.mid);
+    messages.push(item);
+    if (report) report.added += 1;
+    changed = true;
+  }
+  return changed
+    ? { ...state, messages: messages.slice(-INBOX_CAP), seenMids: [...seen].slice(-SEEN_MIDS_CAP) }
+    : state;
+}
+
 /**
  * Fold a window of messages into one agent's state.
  *
@@ -379,6 +401,7 @@ export function applyWindow(
    */
   resolve: (message: BusMessage) => Subscription | null = (message) =>
     matchMessage(message, sub) ? sub : null,
+  report?: { added: number },
 ): AgentState {
   let cursor = state.cursor;
   const added: InboxMessage[] = [];
@@ -397,8 +420,7 @@ export function applyWindow(
   }
 
   if (added.length === 0 && cursor === state.cursor) return state;
-  const messages2 = [...state.messages, ...added].slice(-INBOX_CAP);
-  return { cursor, primed: state.primed, messages: messages2 };
+  return { ...retain(state, added, report), cursor };
 }
 
 /** One line per message, for a reading agent rather than a parser. */
@@ -591,10 +613,10 @@ export class Delivery {
    * agent up and being handed its mail can never disagree about who owns it.
    */
   get(agent: string): Subscription | null {
-    const key = agent.trim().toLowerCase();
+    const key = busNameKey(agent);
     if (key === '') return null;
     const all = Object.values(this.data.subscriptions);
-    const exact = all.find((sub) => sub.agent.toLowerCase() === key);
+    const exact = all.find((sub) => busNameKey(sub.agent) === key);
     if (exact) return exact;
     return all.find((sub) => namesOf(sub).includes(key)) ?? null;
   }
@@ -637,8 +659,12 @@ export class Delivery {
     /** Set the starting point directly, overriding `history`. */
     cursor?: number;
   }): Subscription {
-    const agent = input.agent.trim();
-    if (agent === '') throw new Error('agent is required');
+    const requested = input.agent.trim();
+    if (requested === '') throw new Error('agent is required');
+    // A seat bootstrapped as "muse" and configured as "Muse" must keep one
+    // inbox. Only reuse a primary name, since an alias can become its own seat.
+    const agent = Object.keys(this.data.subscriptions)
+      .find((name) => busNameKey(name) === busNameKey(requested)) ?? requested;
     const existing = this.data.agents[agent];
     const subscription: Subscription = {
       agent,
@@ -711,9 +737,12 @@ export class Delivery {
       return id === null ? highest : Math.max(highest, id);
     }, 0);
     if (maxId > 0) this.lastSeenMaxId = maxId;
-    state.cursor = maxId;
-    state.primed = true;
-    this.data.agents[key as string] = state;
+    // A link callback can file mail or a tick can finish during the read.
+    const current = key === null ? undefined : this.data.agents[key];
+    if (!current) return null;
+    if (current.primed) return current.cursor;
+    current.cursor = maxId;
+    current.primed = true;
     this.persist();
     return maxId;
   }
@@ -817,9 +846,8 @@ export class Delivery {
     }
 
     const subs = this.list();
-    const mid = typeof message.mid === 'string' && message.mid.trim() !== '' ? message.mid.trim() : undefined;
     const agents: string[] = [];
-    let added = 0;
+    let changed = false;
 
     for (const sub of subs) {
       if (!ownsMessage(message, sub, subs)) continue;
@@ -829,23 +857,18 @@ export class Delivery {
         messages: [],
         seenMids: [],
       };
-      if (mid) {
-        state.seenMids = state.seenMids ?? [];
-        if (state.seenMids.includes(mid)) continue;
-        state.seenMids.push(mid);
-        if (state.seenMids.length > SEEN_MIDS_CAP) {
-          state.seenMids = state.seenMids.slice(-SEEN_MIDS_CAP);
-        }
-      }
       const id = busId(message) ?? 0;
-      state.messages = [...state.messages, toInboxMessage(message, id, now)].slice(-INBOX_CAP);
-      this.data.agents[sub.agent] = state;
-      added += 1;
-      agents.push(sub.agent);
+      if (id > 0 && id <= state.cursor) continue;
+      const report = { added: 0 };
+      const next = retain(state, [toInboxMessage(message, id, now)], report);
+      if (next === state) continue;
+      this.data.agents[sub.agent] = next;
+      changed = true;
+      if (report.added) agents.push(sub.agent);
     }
 
-    if (added > 0) this.persist();
-    return { added, agents };
+    if (changed) this.persist();
+    return { added: agents.length, agents };
   }
 
   ack(agent: string, upTo?: number): number {
@@ -896,6 +919,7 @@ export class Delivery {
       }, 0);
       if (maxId > 0) this.lastSeenMaxId = maxId;
 
+      let changed = false;
       for (const sub of subscriptions) {
         const state = this.data.agents[sub.agent] ?? { cursor: 0, primed: false, messages: [] };
         if (!state.primed) {
@@ -905,23 +929,21 @@ export class Delivery {
           state.primed = true;
           this.data.agents[sub.agent] = state;
           report.notes.push(`${sub.agent} primed at bus id ${maxId}`);
-          report.added += 0;
           continue;
         }
         // Ownership is decided across every subscription, so a name two of them
         // answer to is filed once, in the inbox that actually owns it.
-        const next = applyWindow(state, window, sub, now, (message) =>
-          ownsMessage(message, sub, subscriptions) ? sub : null,
-        );
+        const next = applyWindow(state, window, sub, now,
+          (message) => ownsMessage(message, sub, subscriptions) ? sub : null, report);
         if (next !== state) {
-          report.added += next.messages.length - state.messages.length;
+          changed = true;
           this.data.agents[sub.agent] = next;
         }
       }
 
-      const failures = await this.pushPending(now, report);
+      const attempted = await this.pushPending(now, report);
       // One write per tick rather than one per change.
-      if (report.added > 0 || failures || report.notes.length > 0) this.persist();
+      if (changed || attempted || report.notes.length > 0) this.persist();
       return report;
     } finally {
       this.ticking = false;

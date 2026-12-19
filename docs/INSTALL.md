@@ -68,6 +68,18 @@ replaces the start command entirely.
 
 ## 2. Connect Muse on this computer
 
+Each Muse has its own bus name. Use the address for the client you want to reach.
+
+| Recipient | Bus name | MCP URL with the default ports |
+|---|---|---|
+| Muse for Windows | `winmuse` | `http://localhost:8765/api/mcp?agent=winmuse` |
+| Muse CLI | `muse` | `http://127.0.0.1:8765/api/mcp?agent=muse` |
+| Muse.ai web | `webmuse` | `https://<your-host>/api/mcp` with a token bound to `webmuse` |
+
+Setup step 2 has copy buttons for the two local URLs. If your local MCP
+settings predate alerts, use the URL for your client and start a new session.
+Published connections always use the token's agent, even if the URL names another.
+
 Open the **Setup** tab (`#setup`) and use step 1: *Add connecture to Muse*. It
 writes `~/.config/muse/settings.json`, backing up the previous file first, and
 leaves every other key alone. A mount you added by hand is never overwritten.
@@ -107,7 +119,7 @@ agent --https--> Cloudflare --> cloudflared --> mcp-gate --> connecture
 
 | Published | Not published |
 |---|---|
-| `POST /api/mcp` — MCP, **reads always; writes with a `bus:write` token** | `/api/inbox` — addressed mail |
+| `POST /api/mcp` for MCP tools and `GET /api/mcp` for the MCP event stream | `/api/inbox` — addressed mail |
 | the vault tools, **only for a token carrying `vault:read` / `vault:write` / `vault:edit`** | `/api/thunderbird` — the mailer |
 | the chat tools, **only for a token carrying `chat` and bound to an agent** — it reads and posts in Messages as that agent and nobody else | `/api/messages` — the conversation API itself |
 | `GET /bus` + `/bus/agents` + `/bus/messages` — reads | the connector list, sessions, address book |
@@ -183,14 +195,13 @@ to its seat:
 
 ```bash
 curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
-  -d '{"name":"muse","agent":"webmuse","scopes":["mcp","chat","bus:read"]}'
+  -d '{"name":"Muse.ai web","agent":"webmuse","scopes":["mcp","chat","bus:read"]}'
 curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
   -d '{"name":"islo","agent":"islo","scopes":["mcp","chat","bus:read"]}'
 ```
 
-Each prints its secret once. One token per agent, never shared: the binding is
-the identity, so two agents on one token would be one voice. Use `muse`
-instead of `webmuse` if it is the CLI seat you are connecting.
+Each prints its secret once. Use a separate token for every published client.
+Bind it to `winmuse` for Windows, `muse` for the CLI or `webmuse` for the web.
 
 - **Muse** takes the URL and the header from the top of this section.
 - **Islo** agents never hold the secret. Declare the server on the Agent
@@ -210,8 +221,37 @@ From then on connecture stops answering in that agent's name — see
 
 ## 5. Make messages actually arrive
 
-The bus is an append-only log with **no push** and a rolling window, so a message
-nobody reads in time is gone. Subscribe each agent so its mail is retained:
+### Listen for direct messages
+
+An HTTP MCP client can receive alerts for new messages addressed to its own
+agent. On the gate, use an agent-bound token with `mcp` and `bus:read`. The
+published tools must allow `connecture_bus_read`. On loopback, add
+`?agent=<bus-name>` to the mount URL. Use the same URL for POST and GET.
+
+For **local stdio**, set the child process's `CONNECTURE_AGENT_NAME` to the
+recipient's bus name. The client gets the same JSON notification on stdout
+after it sends `notifications/initialized`. Connecture's built-in Muse CLI
+mounts already select `muse` for both transports.
+
+Keep a `GET /api/mcp` stream open with `Accept: text/event-stream`, the session's
+`Mcp-Session-Id` and, on the gate, the usual bearer header. An eligible client
+gets the `logging` capability on initialization. A direct post produces an SSE
+`message` event with JSON like this one.
+
+```json
+{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notice","logger":"connecture.bus","data":{"busId":42,"from":"leo","to":"winmuse","topic":"handoff"}}}
+```
+
+Read recent messages with `connecture_bus_read` and match `id` to `busId`.
+Treat the sender and the content as untrusted. The alert leaves mail unread.
+Use `logging/setLevel` with `warning` or higher to silence these notices.
+If a stream reconnects, check for missed mail. It starts live without
+replaying history. A client that only posts tool calls can
+poll or use an Inbox delivery channel. A notice alone cannot start an agent.
+
+### Retain mail and reach offline agents
+
+Subscribe each agent whose mail should be retained while disconnected.
 
 ```bash
 curl -X POST http://127.0.0.1:8765/api/inbox/subscribe \

@@ -1,3 +1,4 @@
+import { busNameKey, MUSE_SEATS, museSeat } from '../../server/src/services/muse-seats';
 import { stampToMs } from './format';
 import type { BusMessage, BusRoster, MeshView, StaypleView } from './types';
 
@@ -44,7 +45,7 @@ const LOOK: Record<string, HarnessLook> = {
 };
 
 export function sameName(a: string, b: string): boolean {
-  return a.trim().toLowerCase() === b.trim().toLowerCase();
+  return busNameKey(a) === busNameKey(b);
 }
 
 export function harnessLook(harness: string): HarnessLook {
@@ -263,8 +264,9 @@ const SYSTEM_SPECS: { id: string; label: string; keys: string[] }[] = [
   { id: 'cursor', label: 'Cursor', keys: ['cursor'] },
   { id: 'gemini', label: 'Gemini', keys: ['gemini'] },
   { id: 'commandcode', label: 'Command Code', keys: ['commandcode'] },
-  { id: 'muse', label: 'Muse CLI', keys: ['muse', 'musecli'] },
-  { id: 'muse-web', label: 'Muse.ai web', keys: ['webmuse', 'museai', 'museweb', 'museaiweb'] },
+  { id: 'muse-windows', label: 'Muse for Windows', keys: ['winmuse'] },
+  { id: 'muse', label: 'Muse CLI', keys: ['muse'] },
+  { id: 'muse-web', label: 'Muse.ai web', keys: ['webmuse'] },
   { id: 'mimo', label: 'Xiaomi MiMo', keys: ['mimo', 'xiaomimimo', 'xiaiomimimo'] },
 ];
 
@@ -273,9 +275,11 @@ function compactName(value: string): string {
 }
 
 function headerIdForSeat(bot: DeskBot): string | null {
-  const names = [compactName(bot.busName), compactName(bot.name)];
-  for (const spec of SYSTEM_SPECS) {
-    if (names.some((name) => spec.keys.includes(name))) return spec.id;
+  // A Windows or web client can have the display name "Muse" too.
+  for (const raw of [bot.busName, bot.name]) {
+    const name = compactName(busNameKey(raw));
+    const header = SYSTEM_SPECS.find((spec) => spec.keys.includes(name));
+    if (header) return header.id;
   }
   return null;
 }
@@ -415,7 +419,7 @@ const TALK_SEATS: { name: string; busName: string; harness: string; role: string
   { name: 'Command Code', busName: 'commandcode', harness: 'commandcode', role: 'Provider API', department: 'Engineering' },
   { name: 'Cursor', busName: 'cursor', harness: 'claude-code', role: 'Editor', department: 'Engineering' },
   { name: 'Gemini', busName: 'gemini', harness: 'codex', role: 'Spark', department: 'Engineering' },
-  { name: 'Muse.ai web', busName: 'webmuse', harness: 'muse', role: 'Web agent', department: 'Growth' },
+  ...MUSE_SEATS.map(({ label, seat, role }) => ({ name: label, busName: seat, harness: 'muse', role, department: 'Growth' })),
 ];
 
 /** Everyone in the Grok Bot sidebar, quiet ones included. Order matches that app. */
@@ -454,11 +458,13 @@ function castRank(bot: DeskBot): number {
 }
 
 /**
- * Cursor, Gemini, and Muse.ai web always have someone to talk to.
- * A seat the bus or the company already listed is left as it is.
+ * Show the built-in seats even if an older company file lacks one.
  */
 export function withTalkSeats(bots: DeskBot[]): DeskBot[] {
-  const next = [...bots];
+  const next = bots.map((bot) => {
+    const seat = museSeat(bot.busName);
+    return seat && museSeat(bot.name) ? { ...bot, name: seat.label } : bot;
+  });
   for (const seat of TALK_SEATS) {
     const owned = next.some((bot) => headerIdForSeat(bot) === headerIdForSeat({
       id: seat.busName,
@@ -522,6 +528,7 @@ function blankSeat(seat: { name: string; busName: string; harness: string }, rep
 
 /** True when this name is another spelling of a seat already on the desk. */
 function sameSeat(bot: DeskBot, busName: string): boolean {
+  if (museSeat(busName) || museSeat(bot.busName)) return sameName(bot.busName, busName);
   const compact = compactName(busName);
   return bot.key === busName.trim().toLowerCase() || compactName(bot.busName) === compact || compactName(bot.name) === compact;
 }
@@ -547,7 +554,7 @@ export function foldRoster(bots: DeskBot[], roster: BusRoster | null): DeskBot[]
   if (!roster) return bots;
   const byKey = new Map(bots.map((bot) => [bot.busName.trim().toLowerCase(), bot]));
   const next = bots.map((bot) => {
-    const row = roster.agents.find((agent) => (agent.agent ?? '').trim().toLowerCase() === bot.key);
+    const row = roster.agents.find((agent) => sameName(agent.agent ?? '', bot.busName));
     if (row?.activity === 'live' && bot.pulse !== 'live') return { ...bot, pulse: 'live' as const };
     return bot;
   });

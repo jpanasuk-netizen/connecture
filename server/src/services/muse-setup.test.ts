@@ -109,7 +109,7 @@ describe('installMuseMount', () => {
     expect(doc.mcpServers).toEqual({
       connecture: {
         type: 'streamable-http',
-        url: 'http://127.0.0.1:8765/api/mcp',
+        url: 'http://127.0.0.1:8765/api/mcp?agent=muse',
         mode: 'optional',
       },
     });
@@ -220,7 +220,7 @@ describe('installMuseMount', () => {
   it('writes the URL for the port it was given, not a fixed one', () => {
     installMuseMount(9999);
     const servers = read().mcpServers as Record<string, { url: string }>;
-    expect(servers.connecture?.url).toBe('http://127.0.0.1:9999/api/mcp');
+    expect(servers.connecture?.url).toBe('http://127.0.0.1:9999/api/mcp?agent=muse');
   });
 });
 

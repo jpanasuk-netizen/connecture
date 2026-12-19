@@ -1,3 +1,5 @@
+import { MUSE_SEATS } from './muse-seats.js';
+
 /** Every person a desk line can be handed to, longest alias first. */
 
 export interface SeatSpec {
@@ -10,8 +12,7 @@ export interface SeatSpec {
 export const SEATS: SeatSpec[] = [
   { seat: 'commandcode', label: 'Command Code', aliases: ['command code', 'commandcode'] },
   { seat: 'islo', label: 'Islo', aliases: ['islo'] },
-  { seat: 'webmuse', label: 'Muse.ai web', aliases: ['muse.ai web', 'muse web', 'muse.ai'] },
-  { seat: 'muse', label: 'Muse CLI', aliases: ['muse cli', 'musecli', 'muse'] },
+  ...MUSE_SEATS,
   { seat: 'gemini', label: 'Gemini', aliases: ['gemini spark', 'geminispark', 'gemini'] },
   { seat: 'cursor', label: 'Cursor', aliases: ['cursor'] },
   { seat: 'mimo', label: 'Xiaomi MiMo', aliases: ['xiaomi mimo', 'xiaomimimo', 'mimo'] },
@@ -39,7 +40,7 @@ export const SEATS: SeatSpec[] = [
   { seat: 'scratchlab', label: 'Scratch lab', aliases: ['scratch lab', 'scratchlab'], grokButton: 'Scratch lab' },
 ];
 
-const ALIASES = SEATS.flatMap((spec) => spec.aliases.map((alias) => ({ alias, spec }))).sort(
+const ALIASES = SEATS.flatMap((spec) => spec.aliases.map((alias) => ({ alias, spec, pattern: aliasPattern(alias) }))).sort(
   (a, b) => b.alias.length - a.alias.length,
 );
 
@@ -47,9 +48,9 @@ export function compactSeat(seat: string): string {
   return seat.trim().toLowerCase().replace(/[^a-z0-9]+/g, '');
 }
 
-function mentions(text: string, phrase: string): boolean {
+function aliasPattern(phrase: string): RegExp {
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^a-z0-9+])${escaped}(?:[^a-z0-9+]|$)`, 'i').test(text);
+  return new RegExp(`(?<![a-z0-9+])${escaped.replace(/ /g, '[ _-]+')}(?![a-z0-9+])`, 'gi');
 }
 
 /** The Grok Bot sidebar label, when this person lives in that app. */
@@ -63,11 +64,15 @@ export function grokBotName(seat: string): string | null {
 export function namedSeat(fromSeat: string, text: string): { seat: string; name: string } | null {
   if (!/\b(send|message|tell|ask|text)\b/i.test(text)) return null;
   const from = compactSeat(fromSeat);
-  const hit = ALIASES.find((item) => {
-    if (compactSeat(item.spec.seat) === from) return false;
-    if (item.spec.aliases.some((alias) => compactSeat(alias) === from)) return false;
-    return mentions(text, item.alias);
-  });
-  if (!hit) return null;
-  return { seat: hit.spec.seat, name: hit.spec.label };
+  for (const { spec, pattern } of ALIASES) {
+    if (text.search(pattern) === -1) continue;
+    if (compactSeat(spec.seat) === from || spec.aliases.some((alias) => compactSeat(alias) === from)) {
+      // Once a longer name matched the sender, its short form cannot name
+      // somebody else. "Muse for Windows" must never fall through to "Muse".
+      text = text.replace(pattern, ' ');
+      continue;
+    }
+    return { seat: spec.seat, name: spec.label };
+  }
+  return null;
 }

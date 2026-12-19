@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BusAlert } from './BusAlert';
 import { ConversationList } from './ConversationList';
 import { DetailsDrawer } from './DetailsDrawer';
 import { isMine, unreadTotal } from './model';
@@ -178,6 +179,7 @@ export function MessagesApp({
         <PulsePanel chat={chat} onClose={() => setDrawer('none')} onOpen={openChat} />
       ) : null}
 
+      <BusAlert chat={chat} onOpen={openChat} />
       {composing ? <NewConversation chat={chat} onClose={() => setComposing(false)} onCreated={openChat} /> : null}
     </div>
   );

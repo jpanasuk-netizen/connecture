@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { museSeat } from '../services/muse-seats.js';
 import { SEATS, type SeatSpec } from '../services/seats.js';
 import { laneOf } from './lanes.js';
 import { servicesFor } from './services.js';
@@ -87,7 +88,7 @@ export function harnessFor(seat: SeatSpec): string {
   if (name === 'freebuff') return 'local';
   if (name === 'gemini') return 'gemini';
   if (name === 'cursor') return 'cursor';
-  if (name === 'muse' || name === 'webmuse') return 'muse';
+  if (museSeat(name)) return 'muse';
   if (name === 'mimo') return 'mimo';
   if (name === 'commandcode') return 'commandcode';
   return seat.grokButton ? 'grok' : 'custom';

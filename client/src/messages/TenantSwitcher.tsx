@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DesktopAlerts } from './BusAlert';
 import type { Chat } from './useChat';
 
 /**
@@ -119,6 +120,7 @@ export function TenantSwitcher({ chat, unread, onOpenTab }: { chat: Chat; unread
             </button>
           )}
           <p className="im-menu-note">One operator runs every tenant on this machine. Switching changes whose chats you see; it is not a login.</p>
+          {tenant ? <DesktopAlerts key={tenant.owner} viewer={tenant.owner} /> : null}
           <div className="im-menu-label">House</div>
           <div className="im-menu-grid">
             {HOUSE.map((item) => (

@@ -27,6 +27,12 @@ POST http://127.0.0.1:8765/api/mcp
 
 Start it with `npm run dev:server`.
 
+For direct alerts set `CONNECTURE_AGENT_NAME` in the stdio server's environment
+or add `?agent=<bus-name>` to the local HTTP URL. Muse for Windows uses `winmuse`,
+the CLI uses `muse` and Muse.ai web uses a published token bound to `webmuse`.
+The client must handle `notifications/message` from `connecture.bus`. HTTP
+clients also need the GET event stream. See [delivery setup](../docs/INSTALL.md#5-make-messages-actually-arrive).
+
 ## Mounting it
 
 ### Muse — via the wire, not `settings.json`
@@ -45,7 +51,7 @@ Muse's MCP servers come from installed plugins. The path that works is the MSP w
       "mcpServers": {
         "connecture": {
           "transport": "streamableHttp",
-          "url": "http://127.0.0.1:8765/api/mcp",
+          "url": "http://127.0.0.1:8765/api/mcp?agent=muse",
           "mode": "optional"
         }
       }

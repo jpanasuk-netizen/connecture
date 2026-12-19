@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { Router } from 'express';
-import { createMcpServer } from '../mcp/server.js';
-import { agentFromHeaders, scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
+import { Router, type Request } from 'express';
+import { busNoticeFrame, createMcpServer } from '../mcp/server.js';
+import { agentFromHeaders, isToolAllowed, scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
+import { busNotifications } from '../services/bus-notifications.js';
 import { PROXY_HEADER } from '../services/mcp-connector.js';
+import { listTokens } from '../services/tokens.js';
 
 export const mcpRouter: Router = Router();
 
@@ -10,6 +12,32 @@ export const mcpRouter: Router = Router();
 const server = createMcpServer();
 
 const SESSION_HEADER = 'mcp-session-id';
+
+// A local mount can select a seat in its URL. The gate alone supplies the
+// recipient for a published connection, including when the URL names someone else.
+function recipient(req: Request) {
+  const header = (name: string) => req.header(name);
+  if (scopeFromHeaders(header) === 'full') {
+    const agent = typeof req.query.agent === 'string' ? req.query.agent.trim() : '';
+    return agent ? { agent, active: () => true } : null;
+  }
+  const agent = agentFromHeaders(header);
+  const scopes = scopesFromHeaders(header);
+  const id = header('x-connecture-token-id');
+  if (!agent || !id || !scopes?.includes('mcp') || !scopes.includes('bus:read') ||
+      !isToolAllowed('connecture_bus_read', 'public', scopes)) return null;
+  // An SSE connection can outlive the token that opened it.
+  const active = () => listTokens().some((token) =>
+    token.id === id && !token.revokedAt && token.agent === agent &&
+    token.scopes.includes('mcp') && token.scopes.includes('bus:read'));
+  return { agent, active };
+}
+
+// A client controls its own logging level, even when two mounts share a token.
+const quiet = new Set<string>();
+function sessionKey(req: Request, session: string): string {
+  return JSON.stringify([req.header('x-connecture-token-id') ?? null, session]);
+}
 
 /**
  * Streamable-HTTP MCP transport.
@@ -55,11 +83,19 @@ mcpRouter.post('/', async (req, res) => {
   // Who the token is bound to. Only read for a published request: a loopback
   // caller sends no such header, and there the chat tools take `as` on trust.
   const agent = scope === 'public' ? agentFromHeaders((name) => req.header(name)) : null;
+  const setNotices = recipient(req) ? (enabled: boolean) => {
+    const key = sessionKey(req, sessionId);
+    if (enabled) quiet.delete(key);
+    else {
+      quiet.add(key);
+      if (quiet.size > 1_000) quiet.delete(quiet.values().next().value!);
+    }
+  } : undefined;
 
   const responses: unknown[] = [];
   for (const frame of frames) {
     try {
-      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes, agent });
+      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes, agent, setNotices });
       if (response) responses.push(response);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -78,9 +114,8 @@ mcpRouter.post('/', async (req, res) => {
 });
 
 /**
- * GET is the server-to-client SSE channel. Connecture pushes nothing on its
- * own, so this holds the connection open with keep-alives for hosts that
- * insist on opening the stream.
+ * GET is the server-to-client SSE channel. A bound recipient gets a standard
+ * MCP log notification for each direct post. Other hosts keep their ping stream.
  */
 mcpRouter.get('/', (req, res) => {
   if (!req.accepts('text/event-stream')) {
@@ -95,19 +130,31 @@ mcpRouter.get('/', (req, res) => {
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
   });
   res.write(': connected\n\n');
-  const keepAlive = setInterval(() => res.write(': ping\n\n'), 15_000);
-  req.on('close', () => {
+  const target = recipient(req);
+  const key = sessionKey(req, req.header(SESSION_HEADER) ?? '');
+  const stop = target && busNotifications.watch(target.agent, (notice) => {
+    if (res.writableEnded || res.destroyed) return;
+    if (!target.active()) return res.end();
+    if (quiet.has(key)) return;
+    res.write(`event: message\ndata: ${JSON.stringify(busNoticeFrame(notice))}\n\n`);
+  });
+  const keepAlive = setInterval(() => {
+    if (res.writableEnded || res.destroyed) return;
+    if (target && !target.active()) return res.end();
+    res.write(': ping\n\n');
+  }, 15_000);
+  res.on('close', () => {
     clearInterval(keepAlive);
-    res.end();
+    stop?.();
   });
 });
 
-mcpRouter.delete('/', (_req, res) => {
-  // Session teardown is a no-op here; connections are stateless.
+mcpRouter.delete('/', (req, res) => {
+  quiet.delete(sessionKey(req, req.header(SESSION_HEADER) ?? ''));
   res.status(204).end();
 });

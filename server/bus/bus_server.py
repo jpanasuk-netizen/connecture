@@ -257,7 +257,12 @@ class H(BaseHTTPRequestHandler):
             rows = _since(since, limit, wait)
             with LOCK:
                 last_id = MSG_ID[0]
-            return self._json({"messages": rows, "since": since, "lastId": last_id})
+            try:
+                return self._json({"messages": rows, "since": since, "lastId": last_id})
+            except (BrokenPipeError, ConnectionResetError):
+                # The last listener can disconnect while its long poll waits.
+                self.close_connection = True
+                return
         if path == "/v1/stream":
             return self._stream(_int(q, "since", None))
         return self._json({"error": "not found"}, 404)
@@ -339,7 +344,8 @@ class H(BaseHTTPRequestHandler):
             # Relay/threading fields. Optional, bounded, stored as given.
             mid = body.get("mid")
             if isinstance(mid, str) and mid.strip():
-                msg["mid"] = mid.strip()[:64]
+                # Keep the complete deduplication key accepted by parseSend.
+                msg["mid"] = mid.strip()[:80]
             reply_to = body.get("replyTo")
             if isinstance(reply_to, (int, float)) and reply_to > 0:
                 msg["replyTo"] = int(reply_to)
