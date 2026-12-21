@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, member, message, VIEWER } from './fixtures';
@@ -16,6 +17,14 @@ vi.mock('./api', () => ({
     tenants: vi.fn(),
     members: vi.fn(),
     conversations: vi.fn(),
+    inbox: vi.fn(),
+    claims: vi.fn(),
+    thread: vi.fn(),
+    acknowledge: vi.fn(),
+    claim: vi.fn(),
+    createChannel: vi.fn(),
+    addParticipant: vi.fn(),
+    removeParticipant: vi.fn(),
     conversation: vi.fn(),
     messages: vi.fn(),
     send: vi.fn(),
@@ -49,6 +58,12 @@ function App({ open }: { open: string | null }) {
   return <MessagesApp conversationId={open} onOpen={() => undefined} onOpenTab={() => undefined} />;
 }
 
+function Navigable() {
+  const [route, setRoute] = useState<{ id: string | null; thread?: string }>({ id: null });
+  return <MessagesApp conversationId={route.id} threadId={route.thread}
+    onOpen={(id, thread) => setRoute({ id, thread })} onOpenTab={() => undefined} />;
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   api.tenants.mockResolvedValue({ tenants: [HOUSE] });
@@ -56,6 +71,9 @@ beforeEach(() => {
     members: [member(VIEWER, { name: 'Desk', kind: 'human' }), member('house/leo', { name: 'Leo-Bot' }), member('house/gemini', { name: 'Gemini' })],
   });
   api.conversations.mockResolvedValue({ conversations: [leoChat, geminiChat] });
+  api.inbox.mockResolvedValue({ items: [], hasMore: false, total: 0 });
+  api.claims.mockResolvedValue({ claims: [] });
+  api.acknowledge.mockResolvedValue({ ok: true });
   api.conversation.mockResolvedValue({ conversation: detail() });
   api.messages.mockResolvedValue({ messages: [message({ id: 'm-1', seq: 1, sender: 'house/leo', text: 'ready when you are' })], hasMore: false });
   api.markRead.mockResolvedValue({ ok: true, seq: 1 });
@@ -75,7 +93,7 @@ describe('Messages', () => {
     render(<App open="c1" />);
     const thread = await screen.findByRole('region', { name: 'Conversation with Leo-Bot' });
     expect(await within(thread).findByText('ready when you are')).toBeInTheDocument();
-    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('house', 'c1'));
+    await waitFor(() => expect(api.markRead).toHaveBeenCalledWith('house', 'c1', 1));
   });
 
   it('shows a line the moment it is sent, then the server’s copy', async () => {
@@ -90,7 +108,7 @@ describe('Messages', () => {
     const thread = screen.getByRole('region', { name: 'Conversation with Leo-Bot' });
     expect(await within(thread).findByText('draft the plan')).toBeInTheDocument();
     expect(within(thread).getByText('Sending…')).toBeInTheDocument();
-    expect(api.send).toHaveBeenCalledWith('house', 'c1', { text: 'draft the plan' });
+    expect(api.send).toHaveBeenCalledWith('house', 'c1', { text: 'draft the plan', clientId: expect.any(String) });
     expect(box).toHaveValue('');
 
     await act(async () => finish({ message: confirmed }));
@@ -154,6 +172,140 @@ describe('Messages', () => {
     api.messages.mockRejectedValue(new Error('no such conversation'));
     render(<App open="c-elsewhere" />);
     expect(await screen.findByText('That conversation is not in House.')).toBeInTheDocument();
+  });
+});
+
+describe('bot collaboration', () => {
+  const request = message({ id: 'request', seq: 1, text: '@desk please review the installer' });
+  const reply = message({ id: 'response', seq: 5, replyTo: request.id, threadRoot: request.id, text: 'Checks passed' });
+  const hit = { conversationId: 'c1', title: 'Leo-Bot', message: request };
+  const room = conversation({ id: 'c3', kind: 'group', title: '#launch', channel: 'launch', participants: ['house/leo'] });
+
+  it('searches inside history and opens a reply even when it is outside the loaded conversation page', async () => {
+    const user = userEvent.setup();
+    api.search.mockResolvedValue({ results: [{ ...hit, message: reply }] });
+    api.thread.mockResolvedValue({ conversationId: 'c1', root: request, replies: [reply], hasMore: false });
+    render(<Navigable />);
+    await screen.findByText('ready when you are');
+    await user.type(screen.getByRole('searchbox'), 'checks{Enter}');
+    await user.click(await screen.findByRole('button', { name: /Checks passed/ }));
+    const drawer = within(await screen.findByRole('complementary', { name: 'Reply thread' }));
+    expect(await drawer.findByText(/review the installer/)).toBeVisible();
+    expect(drawer.getByText('Checks passed')).toBeVisible();
+    expect(api.thread).toHaveBeenCalledWith('house', reply.id, 0, 50);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Reply thread' })).toBeNull();
+    expect(api.markRead).not.toHaveBeenCalled();
+  });
+
+  it('filters and dismisses a single pending item without changing the conversation read marker', async () => {
+    const user = userEvent.setup();
+    api.inbox.mockResolvedValue({ total: 3, hasMore: true, items: [{ ...hit, reason: 'mention', cursor: 18 }] });
+    render(<Navigable />);
+    const inbox = within(await screen.findByRole('region', { name: 'Activity inbox' }));
+    await user.click(inbox.getByRole('button', { name: 'Mentions' }));
+    await user.click(await inbox.findByRole('button', { name: 'Older' }));
+    expect(api.inbox).toHaveBeenCalledWith('house', { reason: 'mention', before: 18 });
+    await user.click(await inbox.findByRole('button', { name: 'Dismiss mention from Leo-Bot' }));
+    expect(api.acknowledge).toHaveBeenCalledWith('house', request.id);
+    expect(api.markRead).not.toHaveBeenCalled();
+    expect(api.acknowledge).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a claim, replies to the root, and shows the owner and completion without reading other activity', async () => {
+    const user = userEvent.setup();
+    const claimed = { ...request, claim: { owner: VIEWER, state: 'claimed' as const, updatedAt: request.createdAt } };
+    const completed = { ...claimed, claim: { ...claimed.claim, state: 'done' as const } };
+    let root = request;
+    api.thread.mockImplementation(async () => ({ conversationId: 'c1', root, replies: [reply], hasMore: false }));
+    api.inbox.mockResolvedValue({ total: 1, hasMore: false, items: [{ ...hit, reason: 'mention', cursor: 1 }] });
+    api.claim.mockImplementation(async (_tenant, _id, action) => {
+      root = action === 'complete' ? completed : claimed;
+      return { message: root };
+    });
+    api.send.mockResolvedValue({ message: { ...reply, id: 'mine', sender: VIEWER, seq: 6 } });
+    render(<Navigable />);
+    await user.click(await screen.findByText(request.text));
+    const drawer = within(await screen.findByRole('complementary', { name: 'Reply thread' }));
+    await user.click(await drawer.findByRole('button', { name: 'Claim' }));
+    expect(api.claim).toHaveBeenCalledWith('house', request.id, 'claim');
+    expect(await drawer.findByText(/Claimed by/)).toBeVisible();
+    await user.type(drawer.getByPlaceholderText('Reply in thread'), 'Ready{Enter}');
+    expect(api.send).toHaveBeenCalledWith('house', 'c1', { replyTo: request.id, text: 'Ready', clientId: expect.any(String) });
+    await user.click(drawer.getByRole('button', { name: 'Complete' }));
+    expect(await drawer.findByText(/Done by/)).toBeVisible();
+    expect(api.claim).toHaveBeenCalledWith('house', request.id, 'complete');
+    expect(api.markRead).not.toHaveBeenCalled();
+    await user.click(drawer.getByRole('button', { name: 'Close thread' }));
+    expect(await screen.findByRole('region', { name: 'Activity inbox' })).toBeVisible();
+  });
+
+  it('refreshes open work when another bot claims a request', async () => {
+    const user = userEvent.setup();
+    const claimed = { ...request, claim: { owner: 'house/gemini', state: 'claimed' as const, updatedAt: request.createdAt } };
+    api.thread.mockResolvedValue({ conversationId: 'c1', root: claimed, replies: [], hasMore: false });
+    render(<Navigable />);
+    const work = within(await screen.findByRole('region', { name: 'In progress' }));
+    api.claims.mockResolvedValue({ claims: [{ ...hit, message: claimed }] });
+    act(() => stream.emit({ type: 'message-updated', conversationId: 'c1', message: claimed } satisfies StreamEvent));
+    await user.click(await work.findByText(request.text));
+    const drawer = within(await screen.findByRole('complementary', { name: 'Reply thread' }));
+    expect(await drawer.findByText('Gemini')).toBeVisible();
+    expect(drawer.queryByRole('button', { name: 'Release' })).toBeNull();
+    expect(drawer.queryByRole('button', { name: 'Complete' })).toBeNull();
+  });
+
+  it('creates a named channel without inviting a guest and can join or leave one', async () => {
+    const user = userEvent.setup();
+    const joined = detail({ ...room, participants: [...room.participants, VIEWER] });
+    api.members.mockResolvedValue({ members: [
+      member('house/leo', { name: 'Leo-Bot' }), member('studio/owner', { name: 'Guest', kind: 'human' }),
+    ] });
+    api.createChannel.mockResolvedValue({ conversation: joined });
+    api.conversation.mockResolvedValue({ conversation: joined });
+    api.removeParticipant.mockResolvedValue({ conversation: detail(room) });
+    api.addParticipant.mockResolvedValue({ conversation: joined });
+    render(<Navigable />);
+    await user.click(await screen.findByRole('button', { name: 'New channel' }));
+    const modal = within(await screen.findByRole('dialog', { name: 'New channel' }));
+    expect(modal.queryByText('Guest')).toBeNull();
+    await user.type(modal.getByLabelText('Channel name'), '#Launch');
+    await user.click(modal.getByText('Leo-Bot'));
+    await user.click(modal.getByRole('button', { name: 'Create channel' }));
+    expect(api.createChannel).toHaveBeenCalledWith('house', 'launch', ['house/leo']);
+    await user.click(await screen.findByRole('button', { name: 'Leave channel' }));
+    expect(api.removeParticipant).toHaveBeenCalledWith('house', room.id, VIEWER);
+    await user.click(await screen.findByRole('button', { name: 'Join channel' }));
+    expect(api.addParticipant).toHaveBeenCalledWith('house', room.id, VIEWER);
+  });
+
+  it('uses the same retry key when the browser resubmits an unconfirmed draft', async () => {
+    const user = userEvent.setup();
+    api.send.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({ message: reply });
+    render(<App open="c1" />);
+    const box = await screen.findByPlaceholderText('Message');
+    await user.type(box, 'review{Enter}');
+    await screen.findByText('Response lost');
+    await user.type(box, '{Enter}');
+    expect(api.send.mock.calls[0][2].clientId).toBeTruthy();
+    expect(api.send.mock.calls[1][2]).toEqual(api.send.mock.calls[0][2]);
+    await user.type(box, 'review{Enter}');
+    expect(api.send.mock.calls[2][2].clientId).not.toBe(api.send.mock.calls[0][2].clientId);
+  });
+
+  it('preserves the parent and retry key when resending an inline reply', async () => {
+    const user = userEvent.setup();
+    api.send.mockRejectedValueOnce(new Error('No confirmation')).mockResolvedValue({ message: reply });
+    render(<App open="c1" />);
+    await user.click(await screen.findByRole('button', { name: 'Reply' }));
+    const box = screen.getByPlaceholderText('Message');
+    await user.type(box, 'take a look{Enter}');
+    await screen.findByText('No confirmation');
+    expect(box).toHaveValue('take a look');
+    await user.type(box, '{Enter}');
+    expect(api.send.mock.calls[0][2].replyTo).toBe('m-1');
+    expect(api.send.mock.calls[1][2]).toEqual(api.send.mock.calls[0][2]);
+    expect(screen.queryByRole('button', { name: 'Cancel reply' })).toBeNull();
   });
 });
 

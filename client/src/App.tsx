@@ -28,17 +28,20 @@ function isTab(value: string): value is Tab {
 }
 
 /**
- * The route lives in the URL hash. `#messages/<id>` is that conversation and
+ * The route lives in the URL hash. `#messages/<id>` opens a conversation,
+ * `#messages/<id>/thread/<message>` a reply thread, and
  * `#bots/hermes-bot` is that seat on the classic desk. An empty or unknown
  * hash is Messages.
  */
-export function routeFromHash(hash: string): { tab: Tab; bot: string | null; conversation: string | null } {
+export function routeFromHash(hash: string): { tab: Tab; bot: string | null; conversation: string | null; thread?: string } {
   const raw = hash.replace(/^#/, '').trim();
   if (raw === '' || raw === 'messages' || raw.startsWith('messages/')) {
     const rest = raw.slice('messages/'.length);
     let conversation: string | null = null;
     if (raw.startsWith('messages/') && rest !== '') {
       try {
+        const match = /^([^/]+)\/thread\/([^/]+)$/.exec(rest);
+        if (match) return { tab: 'messages', bot: null, conversation: decodeURIComponent(match[1]), thread: decodeURIComponent(match[2]) };
         conversation = decodeURIComponent(rest);
       } catch {
         conversation = rest;
@@ -56,6 +59,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>(opened.tab);
   const [bot, setBot] = useState<string | null>(opened.bot);
   const [conversation, setConversation] = useState<string | null>(opened.conversation);
+  const [thread, setThread] = useState(opened.thread);
   const [connectors, setConnectors] = useState<ConnectorView[]>([]);
   const [dialogFor, setDialogFor] = useState<ConnectorView | null>(null);
   /** `undefined` = closed, `null` = adding, a connector = editing it. */
@@ -87,6 +91,7 @@ export function App() {
       setTab(next.tab);
       setBot(next.bot);
       setConversation(next.conversation);
+      setThread(next.thread);
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -96,13 +101,16 @@ export function App() {
     setTab(next);
     if (next !== 'bots') setBot(null);
     if (next !== 'messages') setConversation(null);
+    setThread(undefined);
     if (window.location.hash.replace(/^#/, '') !== next) window.location.hash = next;
   };
 
-  const selectConversation = useCallback((id: string | null) => {
+  const selectConversation = useCallback((id: string | null, message?: string) => {
     setTab('messages');
     setConversation(id);
-    const hash = id ? `messages/${encodeURIComponent(id)}` : 'messages';
+    setThread(id ? message : undefined);
+    const suffix = message ? `/thread/${encodeURIComponent(message)}` : '';
+    const hash = id ? `messages/${encodeURIComponent(id)}${suffix}` : 'messages';
     if (window.location.hash.replace(/^#/, '') !== hash) window.location.hash = hash;
   }, []);
 
@@ -176,6 +184,7 @@ export function App() {
     return (
       <MessagesApp
         conversationId={conversation}
+        threadId={thread}
         onOpen={selectConversation}
         onOpenTab={(id) => {
           if (isTab(id)) selectTab(id);

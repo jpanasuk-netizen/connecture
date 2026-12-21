@@ -26,10 +26,12 @@ import { compactName, StoreError, type MessageStore } from './store.js';
 import { capabilityHits, isQuestion, keywords, overlap, topicsOf } from './topics.js';
 import type {
   Activity,
+  ClaimAction,
   ConversationDetail,
   ConversationRow,
   ConversationSummary,
   Grant,
+  InboxPage,
   Member,
   MemberRow,
   Message,
@@ -40,6 +42,7 @@ import type {
   Presence,
   Pulse,
   RelatedRef,
+  ReplyThread,
   SearchHit,
   Share,
   ShareKind,
@@ -168,6 +171,7 @@ export interface MessagesDeps {
 }
 
 interface Said {
+  duplicate?: boolean;
   row: MessageRow;
   queued: boolean;
   /** Bus id of the frame sent to each wire name, null while queued. */
@@ -360,7 +364,7 @@ export class Messages {
     const tenant = this.store.tenant(row.tenantId) as TenantRow;
     // An agent holding its own token is reached the way a hosted tenant's is, whichever tenant it sits in.
     const lane = laneOf(row, tenant.home && !this.isRemote(row));
-    const activity = this.hub.activityOf(row.id);
+    const activity = this.activityOf(row.id);
     return {
       id: row.id,
       tenantId: row.tenantId,
@@ -453,8 +457,9 @@ export class Messages {
     };
   }
 
-  messageViews(rows: readonly MessageRow[]): Message[] {
+  messageViews(rows: readonly MessageRow[], preview = false): Message[] {
     const reactions = this.store.reactions(rows.map((row) => row.id));
+    const threads = this.store.threadInfo(rows.filter((row) => !row.threadRoot).map((row) => row.id));
     const markers = new Map<string, Map<string, number>>();
     return rows.map((row) => {
       let marks = markers.get(row.conversationId);
@@ -478,10 +483,14 @@ export class Messages {
         readBy,
         createdAt: row.createdAt,
       };
+      const thread = threads.get(row.id);
+      if (row.threadRoot) view.threadRoot = row.threadRoot;
+      if (thread?.replyCount) view.replyCount = thread.replyCount;
+      if (thread?.claim) view.claim = thread.claim;
       if (row.payload?.card) view.card = row.payload.card;
       if (row.payload?.related) view.related = row.payload.related;
       if (row.payload?.pitchFor !== undefined) view.pitchFor = row.payload.pitchFor;
-      if (row.shareId) {
+      if (row.shareId && !preview) {
         const share = this.store.share(row.shareId);
         if (share) view.share = this.shareView(share);
       }
@@ -556,6 +565,7 @@ export class Messages {
       tenantId: conv.tenantId,
       kind: conv.kind,
       title: this.titleFor(conv, viewer, participants),
+      ...(conv.channel ? { channel: conv.channel } : {}),
       participants,
       tenants: this.store.audience(conv.id),
       pinned: prefs.pinned,
@@ -624,6 +634,40 @@ export class Messages {
     return this.messageViews(this.store.since(conv.id, seq, limit));
   }
 
+  thread(viewer: MemberRow, messageId: string, since = 0, limit = 50): ReplyThread {
+    const root = this.store.threadRoot(viewer, messageId);
+    const size = Math.max(1, Math.min(200, Math.trunc(limit || 50)));
+    const replies = this.store.replies(root, Math.max(0, Math.trunc(since || 0)), size + 1);
+    return {
+      conversationId: root.conversationId, root: this.messageView(root),
+      replies: this.messageViews(replies.slice(0, size)), hasMore: replies.length > size,
+    };
+  }
+
+  claim(viewer: MemberRow, messageId: string, action: ClaimAction): Message {
+    const row = this.store.claim(viewer, messageId, action);
+    const message = this.messageView(row);
+    this.hub.publish({ tenants: this.store.audience(row.conversationId) }, {
+      type: 'message-updated', conversationId: row.conversationId, message,
+    });
+    return message;
+  }
+
+  activeClaims(viewer: MemberRow, mine = false): SearchHit[] {
+    return this.hits(viewer, this.store.activeClaims(viewer, mine));
+  }
+
+  inbox(viewer: MemberRow, opts: Parameters<MessageStore['inbox']>[1] = {}): InboxPage {
+    const { items, total, hasMore } = this.store.inbox(viewer, opts);
+    const hits = this.hits(viewer, items.map((item) => item.message));
+    return { total, hasMore, items: hits.map((hit, i) => ({ ...hit, cursor: items[i].cursor, reason: items[i].reason })) };
+  }
+
+  acknowledge(viewer: MemberRow, messageId: string): void {
+    this.store.acknowledge(viewer, messageId);
+    if (this.store.isOwner(viewer)) this.hub.publish({ tenants: [viewer.tenantId] }, { type: 'inbox-changed' });
+  }
+
   // ---------------------------------------------------------- conversations
 
   /**
@@ -632,12 +676,30 @@ export class Messages {
    * seat whose handle is `hermes-bot` — because that is how people and agents
    * actually refer to each other.
    */
-  private resolveMember(actor: MemberRow, key: string): MemberRow {
+  resolveMember(actor: MemberRow, key: string): MemberRow {
     const wanted = key.trim().toLowerCase().replace(/^@/, '');
     const exact = this.store.member(wanted.includes('/') ? wanted : `${this.tenantSlug(actor.tenantId)}/${wanted}`);
     const member = exact ?? (wanted.includes('/') || wanted === '' ? null : this.store.findByBusName(actor.tenantId, wanted));
     if (!member) throw new StoreError(`no such member: ${key}`, 404);
     return member;
+  }
+
+  /** Channel names never resolve in a different workspace, even in a shared space. */
+  resolveChat(actor: MemberRow, address: string): ConversationRow {
+    if (!address.startsWith('#')) return this.store.visible(actor, address);
+    const name = address.slice(1).toLowerCase();
+    if (name === 'everyone') return this.store.everyone(actor.tenantId);
+    const channel = this.store.channel(actor.tenantId, name);
+    if (!channel) throw new StoreError('no such channel', 404);
+    return channel;
+  }
+
+  createChannel(actor: MemberRow, name: string, members: string[] = []): ConversationDetail {
+    if (members.length > 100) throw new StoreError('Invite at most 100 members at once.');
+    const invited = members.map((key) => this.resolveMember(actor, key).id);
+    const conv = this.store.createChannel(actor.tenantId, actor.id, name.trim().replace(/^#/, '').toLowerCase(), invited);
+    this.note(conv, actor, `${actor.name} created ${conv.title}`);
+    return this.detail(actor, conv.id);
   }
 
   /**
@@ -683,7 +745,7 @@ export class Messages {
       this.store.setPrefs(conv.id, actor.id, { pinned: patch.pinned, muted: patch.muted });
     }
     if (patch.title !== undefined) {
-      if (conv.kind === 'direct' || conv.broadcast) throw new StoreError('only a group or a space can be renamed');
+      if (conv.kind === 'direct' || conv.broadcast || conv.channel) throw new StoreError('only a group or a space can be renamed');
       this.requireHost(actor, conv, 'rename it');
       const title = patch.title.trim();
       if (title !== conv.title) {
@@ -738,6 +800,7 @@ export class Messages {
   grant(actor: MemberRow, conversationId: string, tenantKey: string): ConversationDetail {
     const conv = this.store.visible(actor, conversationId);
     this.requireHost(actor, conv, 'invite another tenant');
+    if (conv.channel) throw new StoreError('Channels stay in one workspace. Start a space to share with another tenant.');
     if (conv.kind === 'direct' || conv.broadcast) throw new StoreError('start a group first; a direct chat cannot be shared');
     const guest = this.resolveTenant(tenantKey);
     if (guest.id === conv.tenantId) throw new StoreError('that tenant already hosts this chat');
@@ -791,6 +854,8 @@ export class Messages {
   private announce(conv: ConversationRow, row: MessageRow): void {
     const audience = this.audienceOf(conv);
     this.hub.publish(audience, { type: 'message', conversationId: conv.id, message: this.messageView(row) });
+    const root = row.threadRoot && this.store.message(row.threadRoot);
+    if (root) this.hub.publish(audience, { type: 'message-updated', conversationId: conv.id, message: this.messageView(root) });
     this.hub.publish(audience, { type: 'conversation-changed', conversationId: conv.id });
     this.notifyRecipient(row);
   }
@@ -840,7 +905,7 @@ export class Messages {
       }
     }
     const home = this.store.home();
-    if (home && sender.tenantId === home.id && audience.includes(home.id)) {
+    if (!conv.channel && home && sender.tenantId === home.id && audience.includes(home.id)) {
       const named = namedSeat(sender.busName ?? sender.handle, text);
       if (named) add(this.store.findByBusName(home.id, named.seat));
     }
@@ -867,7 +932,9 @@ export class Messages {
   ): MemberRow[] {
     const asked = new Map<string, MemberRow>();
     const add = (member: MemberRow | null): void => {
-      if (member && member.id !== sender.id && member.kind !== 'human') asked.set(member.id, member);
+      if (member && member.id !== sender.id && member.kind !== 'human' && this.store.canSee(member, conv.id)) {
+        asked.set(member.id, member);
+      }
     };
     for (const member of mentions) add(member);
     const participants = this.store.participants(conv.id);
@@ -925,17 +992,17 @@ export class Messages {
    * send, so that whatever comes back — the bus's echo, the outbox draining
    * later, a reply quoting the bus id — finds the line it belongs to.
    */
-  private async mirror(conv: ConversationRow, row: MessageRow, sender: MemberRow, to: readonly string[]): Promise<Said> {
+  private async mirror(conv: ConversationRow, row: MessageRow, sender: MemberRow, to: ReadonlyMap<string, string | null>): Promise<Said> {
     const none: Said = { row, queued: false, busIds: new Map() };
     const from = this.wireName(sender);
-    if (!this.wire || from === null || to.length === 0) return none;
+    if (!this.wire || from === null || to.size === 0) return none;
     const replyBus = row.replyTo ? (this.store.message(row.replyTo)?.busId ?? null) : null;
     const busIds = new Map<string, number | null>();
     let queued = false;
     let failed = false;
-    for (const name of [...new Set(to)]) {
+    for (const [name, recipient] of to) {
       const mid = this.mint();
-      this.store.linkWire(mid, row.id, null);
+      this.store.linkWire(mid, row.id, null, recipient);
       try {
         const sent = await this.wire.send({
           from,
@@ -956,7 +1023,7 @@ export class Messages {
     }
     const first = [...busIds.values()].find((id) => id !== null) ?? null;
     const updated = this.store.updateDelivery(row.id, {
-      status: failed && busIds.size === 0 ? 'failed' : queued ? 'queued' : 'delivered',
+      status: failed ? 'failed' : queued ? 'queued' : 'delivered',
       busId: first,
       busQueued: queued,
     });
@@ -967,18 +1034,21 @@ export class Messages {
   private async say(
     conv: ConversationRow,
     sender: MemberRow,
-    input: { text: string; kind?: MessageKind; replyTo?: string | null; mentions?: string[]; payload?: MessagePayload | null; shareId?: string | null },
-    to: readonly string[] = [],
+    input: { text: string; kind?: MessageKind; replyTo?: string | null; mentions?: string[]; payload?: MessagePayload | null; shareId?: string | null; clientId?: string },
+    to: ReadonlyMap<string, string | null> = new Map(),
   ): Promise<Said> {
-    const { message } = this.store.append(conv.id, {
+    const { message, created } = this.store.append(conv.id, {
       sender: sender.id,
       kind: input.kind ?? 'text',
       text: input.text,
+      clientId: input.clientId,
+      status: this.wire && to.size && this.wireName(sender) ? 'sending' : 'delivered',
       replyTo: input.replyTo ?? null,
       mentions: input.mentions ?? [],
       payload: input.payload ?? null,
       shareId: input.shareId ?? null,
     });
+    if (!created) return { row: message, queued: message.busQueued, busIds: new Map(), duplicate: true };
     const said = await this.mirror(conv, message, sender, to);
     this.store.touchMember(sender.id, this.iso());
     this.announce(this.store.conversation(conv.id) as ConversationRow, said.row);
@@ -994,8 +1064,8 @@ export class Messages {
   async send(
     actor: MemberRow,
     conversationId: string,
-    input: { text: string; replyTo?: string | null; pitch?: boolean },
-  ): Promise<{ message: Message; queued: boolean }> {
+    input: { text: string; replyTo?: string | null; pitch?: boolean; clientId?: string },
+  ): Promise<{ message: Message; queued: boolean; duplicate?: boolean }> {
     const conv = this.store.visible(actor, conversationId);
     const text = typeof input.text === 'string' ? input.text.trim() : '';
     if (text === '') throw new StoreError('there is nothing to send');
@@ -1007,9 +1077,12 @@ export class Messages {
     }
     const mentions = this.mentionsIn(text, conv, actor);
     const asked = this.addressees(conv, actor, mentions, replyTo, text);
-    const to = asked.filter((member) => this.isHomeAgent(member)).map((member) => this.wireName(member) as string);
+    const to = new Map<string, string | null>();
+    for (const member of asked) {
+      if (this.isHomeAgent(member)) to.set(this.wireName(member) as string, member.id);
+    }
     // The home tenant's Everyone channel is the bus broadcast, so a line there is one.
-    if (to.length === 0 && conv.broadcast && this.store.home()?.id === conv.tenantId) to.push('*');
+    if (to.size === 0 && conv.broadcast && this.store.home()?.id === conv.tenantId) to.set('*', null);
     const pitch = input.pitch === true && actor.kind !== 'human';
     const said = await this.say(
       conv,
@@ -1017,15 +1090,20 @@ export class Messages {
       {
         text,
         kind: pitch ? 'pitch' : 'text',
+        clientId: input.clientId,
         replyTo: replyTo?.id ?? null,
         mentions: mentions.map((member) => member.id),
-        payload: pitch ? { pitchFor: replyTo?.id ?? null } : null,
+        payload: {
+          ...(pitch ? { pitchFor: replyTo?.id ?? null } : {}),
+          addressed: asked.filter((member) => member.kind === 'agent').map((member) => member.id),
+        },
       },
       to,
     );
+    if (said.duplicate) return { message: this.messageView(said.row), queued: said.queued, duplicate: true };
     const audience = this.audienceOf(conv);
     this.hub.setTyping(audience, conv.id, actor.id, null);
-    if (actor.kind === 'agent') {
+    if (actor.kind === 'agent' && !this.store.status(actor.id, LIVE_MS)) {
       this.hub.setActivity(audience, actor.id, 'idle', `${pitch ? 'Pitched in on' : 'Wrote in'} ${this.neutralTitle(conv)}`, conv.id);
     }
     this.track(this.afterSend(conv, said, actor, asked));
@@ -1133,6 +1211,9 @@ export class Messages {
       return null;
     }
     const invited = this.store.isParticipant(conv.id, member.id);
+    // A local lane was handed the question directly. Record its receipt up to
+    // the question, without counting later messages that arrived mid-answer.
+    if (conv.kind === 'direct') this.store.markRead(conv.id, member.id, line.seq);
     // The answer goes back on the bus to whoever asked, when they have a name
     // there, quoting the bus id of the line it answers.
     const back = this.store.home()?.id === asker.tenantId ? this.wireName(asker) : null;
@@ -1141,6 +1222,7 @@ export class Messages {
       kind: invited ? 'text' : 'pitch',
       text: text.slice(0, 4000),
       replyTo: line.id,
+      status: this.wire && back ? 'sending' : 'delivered',
       payload: {
         ...(!invited ? { pitchFor: line.id } : {}),
         ...(back && asker.kind === 'human' ? { busRecipient: asker.id } : {}),
@@ -1183,7 +1265,7 @@ export class Messages {
       });
     } catch (err) {
       this.log(`[messages] wire reply failed: ${err instanceof Error ? err.message : String(err)}`);
-      return row;
+      return this.store.updateDelivery(row.id, { status: 'failed' });
     }
   }
 
@@ -1317,7 +1399,7 @@ export class Messages {
       }
       const lineSender = this.store.member(line.sender);
       const name = this.wireName(member) as string;
-      const mirrored = lineSender ? await this.mirror(conv, line, lineSender, [name]) : null;
+      const mirrored = lineSender ? await this.mirror(conv, line, lineSender, new Map([[name, null]])) : null;
       await this.askAgent(conv, line, actor, member, mirrored?.busIds.get(name) ?? null);
     }
     const added = this.store.since(conv.id, before, 10).find((row) => row.sender === member.id);
@@ -1523,7 +1605,7 @@ export class Messages {
   private doing(tenantId: string): { member: MemberRow; activity: Activity }[] {
     const out: { member: MemberRow; activity: Activity }[] = [];
     for (const member of this.store.members(tenantId)) {
-      const activity = this.hub.activityOf(member.id);
+      const activity = this.activityOf(member.id);
       if (activity) out.push({ member, activity });
     }
     return out.sort((a, b) => b.activity.since.localeCompare(a.activity.since));
@@ -1615,7 +1697,7 @@ export class Messages {
       const summary = this.summary(viewer, conv);
       const activities: Activity[] = [];
       for (const id of new Set([...summary.participants, ...summary.typing])) {
-        const activity = this.hub.activityOf(id);
+        const activity = this.activityOf(id);
         if (activity && activity.conversationId === conv.id && activity.state !== 'idle') activities.push(activity);
       }
       return { conversation: summary, active: activities };
@@ -1631,10 +1713,13 @@ export class Messages {
     };
   }
 
-  search(viewer: MemberRow, q: string): SearchHit[] {
-    const rows = this.store.search(viewer, q, 30);
+  search(viewer: MemberRow, q: string, filter: { conversation?: string; sender?: string; limit?: number } = {}): SearchHit[] {
+    return this.hits(viewer, this.store.search(viewer, q, filter.limit ?? 30, filter));
+  }
+
+  private hits(viewer: MemberRow, rows: MessageRow[]): SearchHit[] {
     const titles = new Map<string, string>();
-    return this.messageViews(rows).map((message) => {
+    return this.messageViews(rows, true).map((message) => {
       let title = titles.get(message.conversationId);
       if (title === undefined) {
         const conv = this.store.conversation(message.conversationId) as ConversationRow;
@@ -1666,7 +1751,7 @@ export class Messages {
 
   read(actor: MemberRow, conversationId: string, seq?: number): number {
     const conv = this.store.visible(actor, conversationId);
-    const marked = this.store.markRead(conv.id, actor.id, seq ?? conv.lastSeq);
+    const marked = this.store.readThrough(actor, conv.id, seq ?? conv.lastSeq);
     const audience = this.audienceOf(conv);
     this.hub.publish(audience, { type: 'read', conversationId: conv.id, member: actor.id, seq: marked });
     this.hub.publish({ tenants: [actor.tenantId] }, { type: 'conversation-changed', conversationId: conv.id });
@@ -1680,10 +1765,21 @@ export class Messages {
     if (on) this.store.touchMember(actor.id, this.iso());
   }
 
-  react(actor: MemberRow, messageId: string, kind: Tapback): Message {
-    const row = this.store.message(messageId);
-    if (!row || !this.store.canSee(actor, row.conversationId)) throw new StoreError('no such message', 404);
-    this.store.react(row.id, actor.id, kind);
+  private activityOf(id: string): Activity | null {
+    return this.store.status(id, LIVE_MS) ?? this.hub.activityOf(id);
+  }
+
+  setStatus(actor: MemberRow, state: 'working' | 'waiting' | 'idle', summary: string, room: string | null): Activity {
+    if (room) this.store.visible(actor, room);
+    this.store.touchMember(actor.id, this.iso());
+    const activity = this.hub.setActivity({ tenants: [actor.tenantId] }, actor.id, state, summary, room, LIVE_MS);
+    this.store.setStatus(activity);
+    return activity;
+  }
+
+  react(actor: MemberRow, messageId: string, kind: Tapback, active?: boolean): Message {
+    const row = this.store.visibleMessage(actor, messageId);
+    this.store.react(row.id, actor.id, kind, active);
     const view = this.messageView(this.store.message(row.id) as MessageRow);
     const conv = this.store.conversation(row.conversationId) as ConversationRow;
     this.hub.publish(this.audienceOf(conv), { type: 'message-updated', conversationId: conv.id, message: view });
@@ -1792,11 +1888,13 @@ export class Messages {
     const text = typeof frame.text === 'string' ? frame.text.trim() : '';
     if (from === '' || text === '') return null;
     const busId = typeof frame.id === 'number' && Number.isFinite(frame.id) ? frame.id : null;
+    // Direct Python posts may not have a mid. Use the same identity on the
+    // live and archive paths, even when a bus restart reuses a numeric ID.
     const mid =
       (typeof frame.mid === 'string' && frame.mid.trim() !== '' ? frame.mid.trim() : null) ??
+      (busId !== null && Number.isFinite(frame.ts) ? `bus:${busId}:${frame.ts}` : null) ??
       (opts.archiveSeq !== undefined ? `arch:${opts.archiveSeq}` : null);
-    // With neither a caller's id nor an archive position there is no way to
-    // tell this frame from its own repeat, so it is not stored at all.
+    // No stable identity means there is no way to recognize a repeat.
     if (mid === null) return null;
 
     const held = this.store.messageByMid(mid) ?? this.store.messageByWireMid(mid);
@@ -1845,7 +1943,8 @@ export class Messages {
       text,
       replyTo,
       status: frame.queued === true ? 'queued' : 'delivered',
-      payload: !history && addressee?.kind === 'human' ? { busRecipient: addressee.id } : null,
+      payload: history ? { history: true } : addressee?.kind === 'human' ? { busRecipient: addressee.id }
+        : addressee ? { addressed: [addressee.id], busTarget: toRaw } : null,
       mid,
       busId,
       busQueued: frame.queued === true,

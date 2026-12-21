@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PUBLIC_TOOLS_BY_SCOPE } from '../mcp/scope.js';
 import { BUILTIN_TOOLS } from '../mcp/tools.js';
 import { makeRig, transcript } from '../test/messages.js';
@@ -6,13 +6,16 @@ import { CHAT_TOOLS, runChatTool } from './tools.js';
 
 /**
  * The chat tools: what an agent can see and say, and — as important — who it
- * may say it as, and that none of it is offered on the published endpoint.
+ * may say it as, and when it is offered on the published endpoint.
  */
 
 describe('the chat tools', () => {
   it('are on the local mount, and published under the chat scope alone', () => {
     const names = CHAT_TOOLS.map((tool) => tool.name);
-    expect(names).toEqual(['connecture_chat_floor', 'connecture_chat_list', 'connecture_chat_read', 'connecture_chat_send']);
+    expect(names).toEqual([
+      'floor', 'list', 'read', 'send', 'inbox', 'ack', 'thread', 'search',
+      'channel', 'react', 'claim', 'members', 'status', 'preferences',
+    ].map((suffix) => 'connecture_chat_' + suffix));
     for (const name of names) expect(BUILTIN_TOOLS.some((tool) => tool.name === name)).toBe(true);
     expect(PUBLIC_TOOLS_BY_SCOPE.chat).toEqual(names);
     const elsewhere = Object.entries(PUBLIC_TOOLS_BY_SCOPE)
@@ -104,6 +107,31 @@ describe('the chat tools', () => {
 });
 
 describe('the chat tools on the published endpoint', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('only offers bound tools to a scoped token, even with the wildcard enabled', async () => {
+    const { isToolAllowed } = await import('../mcp/scope.js');
+    const { createMcpServer } = await import('../mcp/server.js');
+    const server = createMcpServer();
+    vi.stubEnv('CONNECTURE_PUBLIC_TOOLS', '*');
+    const list = async (agent: string | null, scopes: string[]) => {
+      const result = await server.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' },
+        { allowProxy: false, agent, scope: 'public', scopes });
+      const { tools } = (result as { result: { tools: typeof CHAT_TOOLS } }).result;
+      return tools.filter((tool) => tool.name.startsWith('connecture_chat_'));
+    };
+    expect(isToolAllowed('connecture_chat_inbox', 'public', ['mcp'])).toBe(false);
+    expect(await list(null, ['mcp', 'chat'])).toEqual([]);
+    expect(await list('muse', ['mcp'])).toEqual([]);
+    const bound = await list('muse', ['mcp', 'chat']);
+    expect(bound).toHaveLength(CHAT_TOOLS.length);
+    for (const tool of bound) {
+      expect(tool.inputSchema.properties).not.toHaveProperty('as');
+      expect(tool.inputSchema.required).not.toContain('as');
+    }
+    expect(CHAT_TOOLS[0].inputSchema.required).toContain('as');
+  });
+
   it('are offered to a token carrying the chat scope, and to no other', async () => {
     const { isToolAllowed, publicAllowlist, publishesWrites } = await import('../mcp/scope.js');
     expect(publicAllowlist(['mcp', 'chat'])).toEqual(CHAT_TOOLS.map((tool) => tool.name));
@@ -130,6 +158,7 @@ describe('the chat tools on the published endpoint', () => {
     const { chatArgs } = await import('../mcp/tools.js');
     expect(chatArgs({ as: 'house/leo' }, {})).toEqual({ as: 'house/leo' });
     expect(chatArgs({ as: 'house/leo' }, { scope: 'full', agent: 'islo' })).toEqual({ as: 'house/leo' });
+    expect(chatArgs({}, { scope: 'full', agent: 'winmuse' })).toEqual({ as: 'winmuse' });
   });
 
   it('give Islo and each Muse their own seat for token bindings', async () => {

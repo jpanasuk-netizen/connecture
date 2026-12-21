@@ -119,13 +119,24 @@ export function ChatAvatar({
   size = 44,
   presence = false,
   broadcast = false,
+  channel,
 }: {
   ids: readonly string[];
   members: Record<string, Member>;
   size?: number;
   presence?: boolean;
   broadcast?: boolean;
+  channel?: string;
 }) {
+  if (channel) {
+    return (
+      <span className="im-avatar im-channel-icon" style={{ width: size, height: size }} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width={size * 0.57} height={size * 0.57}>
+          <path {...stroke} d="M10 4 7 20M17 4l-3 16M5 9h15M4 15h15" />
+        </svg>
+      </span>
+    );
+  }
   if (broadcast) {
     return (
       <span className="im-avatar im-avatar-all" style={{ width: size, height: size }} aria-hidden="true">

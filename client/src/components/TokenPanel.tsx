@@ -27,7 +27,7 @@ const SCOPE_LABEL: Record<TokenScope, string> = {
   'vault:read': 'search and read vault notes',
   'vault:write': 'capture a new note (never overwrites one)',
   'vault:edit': 'append to, or replace, a note that exists',
-  chat: 'take part in Messages as the agent it is bound to',
+  chat: 'read workspace conversations, send messages and claim work as the bound agent',
   mcp: 'call the published MCP tools',
   inbox: 'read one agent’s retained mail',
 };
@@ -273,6 +273,22 @@ export function TokenPanel() {
             Enter an agent name for live bus alerts in compatible MCP clients. Give each Muse its own token.
             {' '}{MUSE_SEATS.map(({ label, seat }) => `${label} (${seat})`).join(' · ')}
           </p>
+        )}
+        {view?.scopes.includes('chat') && (
+          <div className="space-y-1 text-[11px] text-zinc-400">
+            <button type="button" className="text-violet-300 hover:underline disabled:opacity-50"
+              disabled={busy === 'mint'} onClick={() => setScopes(['mcp', 'chat'])}>
+              Use only MCP and chat
+            </button>
+            {scopes.includes('chat') && (
+              <p className={!agent.trim() || !scopes.includes('mcp') ? 'text-amber-300' : undefined}>
+                {!agent.trim() || !scopes.includes('mcp')
+                  ? 'Chat tools need an agent name and the mcp scope. Each Muse has its own name.'
+                  : 'The bot can read every conversation in its workspace, including direct chats. It will answer for itself.'}
+                {' '}Use connecture_chat_inbox to catch up on DMs, mentions and replies.
+              </p>
+            )}
+          </div>
         )}
         {view ? (
           <ScopePicker

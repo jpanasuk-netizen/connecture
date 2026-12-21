@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityView, useActivity } from './Activity';
 import { BusAlert } from './BusAlert';
 import { ConversationList } from './ConversationList';
-import { DetailsDrawer } from './DetailsDrawer';
 import { isMine, unreadTotal } from './model';
-import { NewConversation } from './NewConversation';
-import { PulsePanel } from './PulsePanel';
 import { TenantSwitcher } from './TenantSwitcher';
 import { Thread, type Drawer } from './Thread';
 import { useChat } from './useChat';
 import './messages.css';
 
+const ThreadDrawer = lazy(() => import('./ThreadDrawer').then(({ ThreadDrawer }) => ({ default: ThreadDrawer })));
+const DetailsDrawer = lazy(() => import('./DetailsDrawer').then(({ DetailsDrawer }) => ({ default: DetailsDrawer })));
+const PulsePanel = lazy(() => import('./PulsePanel').then(({ PulsePanel }) => ({ default: PulsePanel })));
+const NewConversation = lazy(() => import('./NewConversation').then(({ NewConversation }) => ({ default: NewConversation })));
+
 /**
  * Messages — the front door.
  *
- * Three columns: the conversations, the open one, and a drawer that is either
- * the chat's details or the floor. On a narrow screen it is one column at a
+ * Three columns: conversations, activity or a conversation, and a drawer for
+ * replies, details or the floor. On a narrow screen it is one column at a
  * time, the way a phone does it.
  *
  * The open conversation lives in the URL (`#messages/<id>`), so a chat can be
@@ -24,19 +27,27 @@ import './messages.css';
 
 export function MessagesApp({
   conversationId,
+  threadId,
   onOpen,
   onOpenTab,
 }: {
   conversationId: string | null;
-  onOpen: (conversationId: string | null) => void;
+  threadId?: string;
+  onOpen: (conversationId: string | null, thread?: string) => void;
   onOpenTab: (tab: string) => void;
 }) {
-  const chat = useChat(conversationId, () => onOpen(null));
+  const chat = useChat(conversationId, () => onOpen(null), !!threadId);
   const [drawer, setDrawer] = useState<Drawer>('none');
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState<'chat' | 'channel' | null>(null);
+  const [phoneActivity, setPhoneActivity] = useState(false);
+  const origin = useRef<{ thread: string; prior: string | null } | null>(null);
   const search = useRef<HTMLInputElement | null>(null);
   const { conversations, viewer, wire } = chat.state;
-  const open = conversationId ? (conversations.find((item) => item.id === conversationId) ?? null) : null;
+  const slug = chat.tenant?.slug;
+  const ready = chat.tenant?.owner === viewer;
+  const open = conversationId && ready ? (conversations.find((item) => item.id === conversationId) ?? null) : null;
+  const feed = useActivity(ready ? slug : undefined, chat.revision, !conversationId);
+  const hasThread = !!(threadId && open);
   const unread = unreadTotal(conversations);
 
   useEffect(() => {
@@ -47,14 +58,26 @@ export function MessagesApp({
   }, [unread]);
 
   // A chat from another tenant is not this tenant's to show. Switching tenant clears the open chat.
-  const slug = chat.tenant?.slug;
   const firstSlug = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (slug === undefined) return;
-    if (firstSlug.current !== undefined && firstSlug.current !== slug) onOpen(null);
+    if (firstSlug.current !== undefined && firstSlug.current !== slug) {
+      setDrawer('none');
+      setComposing(null);
+      setPhoneActivity(false);
+      origin.current = null;
+      onOpen(null);
+    }
     firstSlug.current = slug;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
+
+  const closeThread = useCallback(() => {
+    const prior = origin.current && origin.current.thread === threadId ? origin.current.prior : conversationId;
+    origin.current = null;
+    setPhoneActivity(prior === null);
+    onOpen(prior);
+  }, [threadId, conversationId, onOpen]);
 
   const step = useCallback(
     (delta: number) => {
@@ -76,35 +99,45 @@ export function MessagesApp({
       } else if (mod && event.key.toLowerCase() === 'n' && !event.shiftKey) {
         // The browser keeps Ctrl+N for itself in a tab; this is for the desktop window, and harmless elsewhere.
         event.preventDefault();
-        setComposing(true);
+        setComposing('chat');
       } else if (event.altKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
         event.preventDefault();
         step(event.key === 'ArrowDown' ? 1 : -1);
       } else if (event.key === 'Escape') {
-        if (composing) setComposing(false);
+        if (composing) setComposing(null);
+        else if (threadId) closeThread();
         else if (drawer !== 'none') setDrawer('none');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [composing, drawer, step]);
+  }, [composing, drawer, step, threadId, closeThread]);
 
-  const openChat = (id: string) => {
-    setComposing(false);
-    // On a phone-width window the drawer is the whole screen, so a chat opened
-    // from it would otherwise open behind it.
-    if (window.matchMedia?.('(max-width: 760px)').matches) setDrawer('none');
-    onOpen(id);
+  const openChat = (id: string, thread?: string) => {
+    setComposing(null);
+    setPhoneActivity(false);
+    setDrawer('none');
+    origin.current = thread ? { thread, prior: conversationId } : null;
+    if (thread) onOpen(id, thread);
+    else onOpen(id);
+  };
+  const showDrawer = (next: Drawer) => {
+    if (threadId) onOpen(conversationId);
+    setDrawer(next);
   };
 
   return (
-    <div className={`im ${conversationId ? 'im-has-open' : ''} ${drawer !== 'none' ? 'im-has-drawer' : ''}`}>
+    <div className={`im ${conversationId || phoneActivity ? 'im-has-open' : ''} ${hasThread || drawer !== 'none' ? 'im-has-drawer' : ''}`}>
       <ConversationList
+        key={slug}
         chat={chat}
         openId={conversationId}
         onOpen={openChat}
-        onCompose={() => setComposing(true)}
-        onPulse={() => setDrawer(drawer === 'pulse' ? 'none' : 'pulse')}
+        onCompose={() => setComposing('chat')}
+        onChannel={() => setComposing('channel')}
+        onActivity={() => { setDrawer('none'); setPhoneActivity(true); onOpen(null); }}
+        activityCount={feed.total}
+        onPulse={() => showDrawer(drawer === 'pulse' ? 'none' : 'pulse')}
         searchRef={search}
         header={<TenantSwitcher chat={chat} unread={unread} onOpenTab={onOpenTab} />}
       />
@@ -130,7 +163,12 @@ export function MessagesApp({
         ) : null}
 
         {open && chat.tenant ? (
-          <Thread chat={chat} conversation={open} tenant={chat.tenant} drawer={drawer} onDrawer={setDrawer} onBack={() => onOpen(null)} onOpen={openChat} />
+          <Thread chat={chat} conversation={open} tenant={chat.tenant} drawer={drawer} onDrawer={showDrawer} onBack={() => onOpen(null)} onOpen={openChat} />
+        ) : !conversationId && ready ? (
+          <ActivityView
+            key={slug} chat={chat} feed={feed} onOpen={openChat} onBack={() => setPhoneActivity(false)}
+            onChannel={() => setComposing('channel')} onCompose={() => setComposing('chat')} onPulse={() => showDrawer('pulse')}
+          />
         ) : (
           <div className="im-blank">
             {conversationId && chat.missing ? (
@@ -141,46 +179,32 @@ export function MessagesApp({
                   Back to conversations
                 </button>
               </>
-            ) : conversationId ? (
+            ) : (
               <div className="im-skeleton" aria-label="Loading">
                 <span /> <span className="is-right" /> <span />
               </div>
-            ) : (
-              <>
-                <svg viewBox="0 0 64 64" width="72" height="72" aria-hidden="true">
-                  <path
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    strokeLinejoin="round"
-                    d="M32 10C18.7 10 8 19 8 30.2c0 6.3 3.4 11.9 8.8 15.6-.4 3-1.7 6-4 8.4 4.6-.3 8.6-1.9 11.6-4.3 2.4.6 5 .9 7.6.9 13.3 0 24-9 24-20.6S45.300 10 32 10z"
-                  />
-                </svg>
-                <strong>Every seat, service and tenant is a conversation.</strong>
-                <p>Pick one on the left, or start a new one. Name anyone with @ to bring them into a chat.</p>
-                <div className="im-blank-actions">
-                  <button type="button" className="im-primary" onClick={() => setComposing(true)}>
-                    New message
-                  </button>
-                  <button type="button" className="im-secondary" onClick={() => setDrawer('pulse')}>
-                    See the floor
-                  </button>
-                </div>
-              </>
             )}
           </div>
         )}
       </main>
 
-      {drawer === 'details' && chat.tenant && open ? (
-        <DetailsDrawer chat={chat} detail={chat.detail} tenant={chat.tenant} onClose={() => setDrawer('none')} onOpen={openChat} />
-      ) : null}
-      {drawer === 'pulse' || (drawer === 'details' && !open) ? (
-        <PulsePanel chat={chat} onClose={() => setDrawer('none')} onOpen={openChat} />
-      ) : null}
+      <Suspense fallback={<aside className="im-drawer im-skeleton" aria-label="Loading"><span /><span /></aside>}>
+        {hasThread && open && threadId && chat.tenant ? (
+          <ThreadDrawer key={threadId} chat={chat} tenant={chat.tenant} conversation={open} messageId={threadId}
+            onClose={closeThread} onOpen={openChat} />
+        ) : drawer === 'details' && chat.tenant && open ? (
+          <DetailsDrawer chat={chat} detail={chat.detail} tenant={chat.tenant} onClose={() => setDrawer('none')} onOpen={openChat} />
+        ) : drawer !== 'none' ? (
+          <PulsePanel chat={chat} onClose={() => setDrawer('none')} onOpen={openChat} />
+        ) : null}
+      </Suspense>
 
       <BusAlert chat={chat} onOpen={openChat} />
-      {composing ? <NewConversation chat={chat} onClose={() => setComposing(false)} onCreated={openChat} /> : null}
+      <Suspense fallback={<div className="im-modal" role="status">Loading…</div>}>
+        {composing && ready ? (
+          <NewConversation key={composing} chat={chat} channel={composing === 'channel'} onClose={() => setComposing(null)} onCreated={openChat} />
+        ) : null}
+      </Suspense>
     </div>
   );
 }

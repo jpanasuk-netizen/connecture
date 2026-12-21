@@ -10,7 +10,9 @@
  * Diagnostics go to stderr.
  */
 import { busNotifications } from '../services/bus-notifications.js';
-import { busNoticeFrame, createMcpServer } from './server.js';
+import { watchChat } from '../messages/notifications.js';
+import { ingestFrame, messages } from '../messages/runtime.js';
+import { busNoticeFrame, chatNoticeFrame, createMcpServer } from './server.js';
 
 const server = createMcpServer();
 // Use the same explicit per-process identity as the local inbox tools.
@@ -50,13 +52,18 @@ async function dispatch(line: string): Promise<void> {
     return;
   }
   try {
-    const response = await server.handle(parsed, { setNotices });
+    const response = await server.handle(parsed, { agent, setNotices });
     if (response) write(response);
     const method = (parsed as { method?: string } | null)?.method;
     if (agent && !stop && (method === 'notifications/initialized' || method === 'initialized')) {
-      stop = busNotifications.watch(agent, (notice) => {
+      const stopBus = busNotifications.watch(agent, (notice, frame) => {
+        ingestFrame(frame);
         if (notices) write(busNoticeFrame(notice));
       });
+      const stopChat = watchChat(messages(), agent, true, (notice) => {
+        if (notices) write(chatNoticeFrame(notice));
+      });
+      stop = () => { stopBus(); stopChat(); };
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -149,7 +149,7 @@ export function DetailsDrawer({
         </button>
       </div>
 
-      {groupLike && host ? (
+      {groupLike && host && !detail.channel ? (
         <form
           className="im-drawer-section"
           onSubmit={(event) => {
@@ -218,7 +218,7 @@ export function DetailsDrawer({
         ) : null}
       </div>
 
-      {groupLike ? (
+      {groupLike && !detail.channel ? (
         <div className="im-drawer-section">
           <div className="im-label">Open to</div>
           <ul className="im-grants">

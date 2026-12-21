@@ -1,10 +1,14 @@
 import type {
+  ClaimAction,
   ConversationDetail,
   ConversationSummary,
+  InboxPage,
+  InboxReason,
   Member,
   MemberKind,
   Message,
   Pulse,
+  ReplyThread,
   SearchHit,
   Share,
   ShareKind,
@@ -92,6 +96,23 @@ export const messagesApi = {
   conversations: (tenant: string) =>
     json<{ conversations: ConversationSummary[] }>(route('/conversations', tenant)),
 
+  createChannel: (tenant: string, name: string, members: string[]) =>
+    json<{ conversation: ConversationDetail }>(route('/channels', tenant), send('POST', { name, members })),
+
+  inbox: (tenant: string, opts: { before?: number; limit?: number; reason?: InboxReason } = {}) =>
+    json<InboxPage>(route('/inbox', tenant, opts)),
+
+  acknowledge: (tenant: string, id: string) =>
+    json<{ ok: boolean }>(route(`/messages/${seg(id)}/ack`, tenant), send('POST')),
+
+  thread: (tenant: string, id: string, since = 0, limit = 50) =>
+    json<ReplyThread>(route(`/messages/${seg(id)}/thread`, tenant, { since, limit })),
+
+  claims: (tenant: string) => json<{ claims: SearchHit[] }>(route('/claims', tenant)),
+
+  claim: (tenant: string, id: string, action: ClaimAction) =>
+    json<{ message: Message }>(route(`/messages/${seg(id)}/claim`, tenant), send('POST', { action })),
+
   /** One other member of this tenant is a direct chat; more is a group; anyone from another tenant makes a space. */
   createConversation: (tenant: string, input: { members: string[]; title?: string }) =>
     json<{ conversation: ConversationDetail }>(route('/conversations', tenant), send('POST', { tenant, ...input })),
@@ -112,7 +133,7 @@ export const messagesApi = {
     ),
 
   /** 201 when it went out, 202 when the wire queued it. Both carry the message; its `status` says which. */
-  send: (tenant: string, id: string, input: { text: string; replyTo?: string }) =>
+  send: (tenant: string, id: string, input: { text: string; replyTo?: string; clientId?: string }) =>
     json<{ message: Message }>(route(`/conversations/${seg(id)}/messages`, tenant), send('POST', input)),
 
   markRead: (tenant: string, id: string, seq?: number) =>
@@ -182,6 +203,8 @@ const EVENT_TYPES: readonly StreamEvent['type'][] = [
   'hello',
   'message',
   'message-updated',
+  'inbox-changed',
+  'resync',
   'bus-notice',
   'conversation',
   'conversation-removed',

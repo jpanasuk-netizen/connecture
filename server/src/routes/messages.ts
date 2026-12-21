@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { HubEvent, Audience } from '../messages/hub.js';
 import type { Messages } from '../messages/service.js';
 import { StoreError } from '../messages/store.js';
-import { TAPBACKS, type MemberRow, type ShareKind, type StreamEvent, type Tapback } from '../messages/types.js';
+import { TAPBACKS, type ClaimAction, type MemberRow, type ShareKind, type StreamEvent, type Tapback } from '../messages/types.js';
 
 /**
  * Messages over HTTP.
@@ -125,6 +125,40 @@ export function createMessagesRouter(messages: Messages): Router {
 
   // ---------------------------------------------------------- conversations
 
+  router.post('/channels', route((req, res) => {
+    const input = body(req);
+    const conversation = messages.createChannel(viewer(req), text(input.name), strings(input.members));
+    res.status(201).json({ conversation });
+  }));
+
+  router.get('/inbox', route((req, res) => {
+    const reason = optionalText(req.query.reason);
+    if (reason !== undefined && reason !== 'reply' && reason !== 'mention' && reason !== 'direct') {
+      throw new StoreError('Choose mention, reply or direct.');
+    }
+    res.json(messages.inbox(viewer(req), {
+      newest: true, reason, before: Number(req.query.before) || undefined, limit: Number(req.query.limit),
+    }));
+  }));
+
+  router.post('/messages/:id/ack', route((req, res) => {
+    messages.acknowledge(viewer(req), param(req, 'id'));
+    res.json({ ok: true });
+  }));
+
+  router.get('/messages/:id/thread', route((req, res) => {
+    res.json(messages.thread(viewer(req), param(req, 'id'), Number(req.query.since), Number(req.query.limit)));
+  }));
+
+  router.get('/claims', route((req, res) => {
+    res.json({ claims: messages.activeClaims(viewer(req)) });
+  }));
+
+  router.post('/messages/:id/claim', route((req, res) => {
+    const message = messages.claim(viewer(req), param(req, 'id'), text(body(req).action) as ClaimAction);
+    res.json({ message });
+  }));
+
   router.get(
     '/conversations',
     route((req, res) => {
@@ -184,9 +218,11 @@ export function createMessagesRouter(messages: Messages): Router {
     '/conversations/:id/messages',
     route(async (req, res) => {
       const input = body(req);
+      if (input.clientId !== undefined && typeof input.clientId !== 'string') throw new StoreError('clientId must be a string');
       const sent = await messages.send(viewer(req), param(req, 'id'), {
         text: text(input.text),
         replyTo: optionalText(input.replyTo) ?? null,
+        clientId: optionalText(input.clientId),
       });
       // 202 is the honest code for a line the wire is holding: accepted, not yet delivered.
       res.status(sent.queued ? 202 : 201).json({ message: sent.message });

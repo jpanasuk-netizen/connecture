@@ -15,7 +15,7 @@ const tokens = vi.mocked(api.tokens);
 const createToken = vi.mocked(api.createToken);
 const revokeToken = vi.mocked(api.revokeToken);
 
-const SCOPES: TokenScope[] = ['bus:read', 'bus:write', 'mcp', 'inbox'];
+const SCOPES: TokenScope[] = ['bus:read', 'bus:write', 'mcp', 'inbox', 'chat'];
 
 function token(name: string, over: Partial<TokenSummary> = {}): TokenSummary {
   return {
@@ -150,6 +150,18 @@ describe('TokenPanel', () => {
     await mint('narrow');
 
     expect(createToken).toHaveBeenCalledWith({ name: 'narrow', scopes: ['mcp', 'bus:write'] });
+  });
+
+  it('sets up a chat client with just its own identity, mcp and chat', async () => {
+    tokens.mockResolvedValue(view());
+    createToken.mockResolvedValue({ token: 's', record: token('t'), note: 'n' });
+    await open();
+    await user.click(screen.getByRole('button', { name: 'Use only MCP and chat' }));
+    expect(screen.getByText(/Chat tools need an agent name/)).toBeVisible();
+    await user.type(screen.getByLabelText('Agent for alerts, chat and inbox'), 'webmuse');
+    expect(screen.getByText(/including direct chats/)).toBeVisible();
+    await mint('web');
+    expect(createToken).toHaveBeenCalledWith({ name: 'web', agent: 'webmuse', scopes: ['mcp', 'chat'] });
   });
 
   it('says what bus:write adds, and only while it is granted', async () => {

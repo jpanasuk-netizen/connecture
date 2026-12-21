@@ -185,25 +185,36 @@ export function drainArchive(m: Messages): number {
   return taken;
 }
 
+/** A live bus notice can beat the sender's HTTP response or the next archive
+ * import. Let the recipient read its inbox as soon as the notice arrives. */
+export function ingestFrame(frame: WireFrame): void {
+  try {
+    messages().ingest(frame);
+  } catch (err) {
+    console.error(`[messages] ingest failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 /** Start the loops that keep Messages in step with the bus. Returns the function that stops them. */
 export function startMessages(): () => void {
   const m = messages();
-
-  const onFrame = (frame: WireFrame): void => {
-    try {
-      m.ingest(frame);
-    } catch (err) {
-      console.error(`[messages] ingest failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  };
   const onDrained = (event: { mid: string; id: number | null }): void => m.settle(event.mid, event.id);
   const onState = (): void => m.wireChanged();
-  busLink.on('frame', onFrame);
+  busLink.on('frame', ingestFrame);
   busLink.on('drained', onDrained);
   busLink.on('state', onState);
 
+  // A stdio MCP host commits to the same database with its own in-memory hub.
+  // Tell the local UI to re-fetch as its own viewer without broadcasting data.
+  let external = m.store.externalVersion();
   const pull = (): void => {
     try {
+      const version = m.store.externalVersion();
+      if (version !== external) {
+        external = version;
+        const tenants = m.store.tenants().filter((tenant) => m.hub.watched(tenant.id)).map((tenant) => tenant.id);
+        if (tenants.length) m.hub.publish({ tenants }, { type: 'resync' });
+      }
       drainArchive(m);
     } catch (err) {
       console.error(`[messages] archive import failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -229,7 +240,7 @@ export function startMessages(): () => void {
   return () => {
     clearInterval(archiveTimer);
     clearInterval(directoryTimer);
-    busLink.off('frame', onFrame);
+    busLink.off('frame', ingestFrame);
     busLink.off('drained', onDrained);
     busLink.off('state', onState);
   };

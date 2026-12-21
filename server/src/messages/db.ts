@@ -188,6 +188,46 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX shares_conversation ON shares(conversation_id);
   `,
+  `
+  ALTER TABLE conversations ADD COLUMN channel TEXT;
+  CREATE UNIQUE INDEX channel_address ON conversations(tenant_id, channel) WHERE channel IS NOT NULL;
+
+  ALTER TABLE messages ADD COLUMN client_id TEXT;
+  CREATE UNIQUE INDEX message_retry ON messages(conversation_id, sender, client_id) WHERE client_id IS NOT NULL;
+  ALTER TABLE messages ADD COLUMN thread_root TEXT;
+  CREATE INDEX messages_parent ON messages(conversation_id, reply_to);
+  -- Preserve nested replies from existing installations, including replies from the bus.
+  WITH RECURSIVE tree(id, conversation_id, seq, root) AS (
+    SELECT id, conversation_id, seq, id FROM messages WHERE reply_to IS NULL
+    UNION ALL
+    SELECT m.id, m.conversation_id, m.seq, tree.root FROM tree JOIN messages m
+      ON m.conversation_id = tree.conversation_id AND m.reply_to = tree.id AND m.seq > tree.seq
+  )
+  UPDATE messages SET thread_root = (SELECT root FROM tree WHERE tree.id = messages.id)
+    WHERE reply_to IS NOT NULL;
+  CREATE INDEX thread_replies ON messages(thread_root, seq) WHERE thread_root IS NOT NULL;
+
+  CREATE TABLE thread_claims (
+    root_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL REFERENCES members(id),
+    state TEXT NOT NULL CHECK (state IN ('claimed', 'done')),
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX claims_owner ON thread_claims(owner, state, updated_at);
+
+  -- Only outstanding items live here. Acknowledging one cannot advance past another.
+  CREATE TABLE chat_inbox (
+    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+    member_id TEXT NOT NULL REFERENCES members(id),
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL,
+    UNIQUE(member_id, message_id)
+  );
+  CREATE INDEX inbox_cursor ON chat_inbox(member_id, cursor);
+
+  -- A multi-mention sends one frame per agent. They can arrive at different times.
+  ALTER TABLE wire_links ADD COLUMN recipient TEXT;
+  `,
 ];
 
 /**
@@ -249,17 +289,15 @@ export function openDatabase(path = defaultDatabasePath()): OpenedDatabase {
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 3000');
 
-  const row = db.prepare('PRAGMA user_version').get() as { user_version?: number } | undefined;
-  let version = Number(row?.user_version ?? 0);
-  while (version < MIGRATIONS.length) {
-    const sql = MIGRATIONS[version];
-    const next = version + 1;
-    transaction(db, () => {
-      db.exec(sql);
-      db.exec(`PRAGMA user_version = ${next}`);
-    });
-    version = next;
-  }
+  // An HTTP server and several stdio clients can start together on an upgrade.
+  // Re-read the version under the write lock before altering any tables.
+  transaction(db, () => {
+    const row = db.prepare('PRAGMA user_version').get() as { user_version: number };
+    for (let i = row.user_version; i < MIGRATIONS.length; i++) {
+      db.exec(MIGRATIONS[i]);
+      db.exec(`PRAGMA user_version = ${i + 1}`);
+    }
+  });
 
   let hasFts = false;
   try {

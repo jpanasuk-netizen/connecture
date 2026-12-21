@@ -15,12 +15,17 @@ interface Listener {
   agent: string;
   since: number;
   live: boolean;
-  send: (notice: BusNotice) => void;
+  /** The original frame is for local inbox filing only. Only the notice goes on the stream. */
+  send: (notice: BusNotice, frame: BusMessage) => void;
 }
 
 function owner(name: string): string {
   // Resolve on every arrival so subscription edits take effect on open streams.
   return busNameKey(delivery.get(name)?.agent ?? name);
+}
+
+export function sameBusRecipient(left: string, right: string): boolean {
+  return owner(left) === owner(right);
 }
 
 /**
@@ -105,7 +110,7 @@ class BusNotifications {
       if ((initial || !listener.live) && (posted === null ? initial : posted < listener.since)) continue;
       if (owner(listener.agent) !== recipient) continue;
       try {
-        listener.send(notice);
+        listener.send(notice, frame);
       } catch {
         // One disconnected client must not interrupt delivery to another.
       }

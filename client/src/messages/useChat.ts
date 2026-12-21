@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { messagesApi, openStream, type NewShare, type StreamState } from './api';
 import { isMine, isReadable } from './model';
 import { chatReducer, emptyChat, type ChatState } from './store';
-import type { ConversationDetail, Message, StreamEvent, Tapback, Tenant } from './types';
+import type { ClaimAction, ConversationDetail, Message, StreamEvent, Tapback, Tenant } from './types';
 
 /**
  * Everything the Messages screen does, as one hook.
@@ -44,6 +44,11 @@ export interface Chat {
   clearError: () => void;
   notice: BusNotice | null;
   dismissNotice: () => void;
+  /** Changes when a feed or a reply thread needs a fresh snapshot. */
+  revision: number;
+  acknowledge: (id: string) => Promise<void>;
+  claim: (id: string, action: ClaimAction) => Promise<void>;
+  createChannel: (name: string, members: string[]) => Promise<string>;
   /** The open chat's details, or null while it loads or when none is open. */
   detail: ConversationDetail | null;
   /** True when the open chat id is not one this tenant can see. */
@@ -79,7 +84,7 @@ function messageOf(err: unknown): string {
 
 let tempCounter = 0;
 
-export function useChat(openId: string | null, onGone: () => void): Chat {
+export function useChat(openId: string | null, onGone: () => void, preview = false): Chat {
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [slug, setSlug] = useState<string | null>(null);
   const [state, dispatch] = useReducer(chatReducer, emptyChat());
@@ -91,12 +96,25 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
   const [missing, setMissing] = useState(false);
   const [notice, setNotice] = useState<BusNotice | null>(null);
   const dismissNotice = useCallback(() => setNotice(null), []);
+  const [revision, setRevision] = useState(0);
+  const refreshTimer = useRef<number | null>(null);
+  // One reply can update the message, its root, and the conversation together.
+  const refresh = useCallback(() => {
+    if (refreshTimer.current !== null) return;
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      setRevision((v) => v + 1);
+    }, 120);
+  }, []);
 
   const tenant = useMemo(() => tenants.find((item) => item.slug === slug) ?? null, [tenants, slug]);
 
   // Refs for what the stream callback needs to read without re-subscribing.
   const openRef = useRef(openId);
   openRef.current = openId;
+  const previewRef = useRef(preview);
+  previewRef.current = preview;
+  const retries = useRef(new Map<string, { text: string; clientId: string }>());
   const slugRef = useRef(slug);
   slugRef.current = slug;
   const stateRef = useRef(state);
@@ -197,22 +215,25 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
 
   const markRead = useCallback(() => {
     if (readTimer.current !== null) window.clearTimeout(readTimer.current);
+    const forSlug = slugRef.current;
+    const id = openRef.current;
+    if (!forSlug || !id || previewRef.current) return;
     readTimer.current = window.setTimeout(() => {
       readTimer.current = null;
-      const forSlug = slugRef.current;
-      const id = openRef.current;
-      if (!forSlug || !id || document.visibilityState !== 'visible') return;
+      if (openRef.current !== id || slugRef.current !== forSlug || previewRef.current || document.visibilityState !== 'visible') return;
       const conversation = stateRef.current.conversations.find((item) => item.id === id);
-      if (!conversation || conversation.unread === 0) return;
+      const last = stateRef.current.threads[id]?.messages.at(-1);
+      if (!conversation || conversation.unread === 0 || !last) return;
       dispatch({ type: 'read', conversationId: id });
-      messagesApi.markRead(forSlug, id).catch(() => undefined);
+      messagesApi.markRead(forSlug, id, last.seq).then(refresh).catch(() => undefined);
     }, READ_DELAY_MS);
-  }, []);
+  }, [refresh]);
 
   useEffect(() => {
     if (!tenant) return;
     const forSlug = tenant.slug;
     dispatch({ type: 'reset', viewer: tenant.owner });
+    retries.current.clear();
     setNotice(null);
     setDetail(null);
     setMissing(false);
@@ -223,12 +244,22 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
       .finally(() => {
         if (slugRef.current === forSlug) setLoaded(true);
       });
-    if (openRef.current) void loadThread(forSlug, openRef.current);
+    if (openRef.current) void loadThread(forSlug, openRef.current).then(markRead);
+
+    const resync = () => {
+      if (slugRef.current !== forSlug) return;
+      refresh();
+      void loadList(forSlug).catch(() => undefined);
+      if (openRef.current) void loadThread(forSlug, openRef.current).then(markRead);
+    };
 
     const onEvent = (event: StreamEvent) => {
       if (slugRef.current !== forSlug) return;
       const open = openRef.current;
-      const watching = open && document.visibilityState === 'visible' ? open : null;
+      const watching = open && !previewRef.current && document.visibilityState === 'visible' ? open : null;
+      if (event.type === 'resync') return resync();
+      if (event.type === 'message' || event.type === 'message-updated' || event.type === 'inbox-changed'
+        || event.type === 'conversation-removed' || event.type === 'conversation' || event.type === 'read') refresh();
       if (event.type === 'bus-notice') {
         if (watching !== event.conversationId && event.sender !== tenant.owner) setNotice(event);
         return;
@@ -248,13 +279,15 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
       if (event.type === 'message-updated' && event.conversationId === open && event.message.share) refreshDetail();
       if (event.type === 'conversation' && event.conversation.id === open) refreshDetail();
     };
-    const resync = () => {
-      void loadList(forSlug).catch(() => undefined);
-      if (openRef.current) void loadThread(forSlug, openRef.current);
-    };
     const close = openStream(forSlug, onEvent, setStream, resync);
-    return close;
-  }, [tenant, loadList, loadThread, markRead, refreshDetail, fail]);
+    return () => {
+      close();
+      for (const timer of [refreshTimer, detailTimer, readTimer]) {
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+    };
+  }, [tenant, loadList, loadThread, markRead, refreshDetail, refresh, fail]);
 
   // --------------------------------------------------------------- open chat
 
@@ -262,7 +295,7 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     setDetail(null);
     setMissing(false);
     if (!slug || !openId) return;
-    setNotice((prior) => prior?.conversationId === openId ? null : prior);
+    if (!previewRef.current) setNotice((prior) => prior?.conversationId === openId ? null : prior);
     void loadThread(slug, openId).then(markRead);
     // `slug` changes are handled by the tenant effect above, which reloads the open thread itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -296,6 +329,7 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     if (!thread || !thread.hasMore || !first) return;
     try {
       const page = await messagesApi.messages(forSlug, id, { before: first.seq });
+      if (slugRef.current !== forSlug) return;
       dispatch({ type: 'page', conversationId: id, messages: page.messages, hasMore: page.hasMore, older: true });
     } catch (err) {
       fail(err);
@@ -308,6 +342,10 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     if (!forSlug || !id) return;
     tempCounter += 1;
     const tempId = `tmp-${Date.now()}-${tempCounter}`;
+    const slot = JSON.stringify([id, replyTo]);
+    const retry = retries.current.get(slot);
+    const clientId = retry?.text === text ? retry.clientId : crypto.randomUUID();
+    retries.current.delete(slot);
     const optimistic: Message = {
       id: tempId,
       seq: Number.MAX_SAFE_INTEGER,
@@ -324,13 +362,43 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     };
     dispatch({ type: 'sending', message: optimistic });
     try {
-      const { message } = await messagesApi.send(forSlug, id, replyTo ? { text, replyTo } : { text });
+      const { message } = await messagesApi.send(forSlug, id, { text, clientId, ...(replyTo ? { replyTo } : {}) });
+      if (slugRef.current !== forSlug) return;
       dispatch({ type: 'sent', tempId, message });
+      refresh();
     } catch (err) {
+      if (slugRef.current !== forSlug) return;
+      retries.current.set(slot, { clientId, text });
       dispatch({ type: 'unsent', conversationId: id, tempId });
       throw err;
     }
-  }, []);
+  }, [refresh]);
+
+  const updateMessage = useCallback((forSlug: string, message: Message) => {
+    if (slugRef.current !== forSlug) return;
+    const event = { type: 'message-updated', conversationId: message.conversationId, message } as const;
+    dispatch({ type: 'stream', event, now: Date.now(), watching: null });
+    refresh();
+  }, [refresh]);
+
+  const claim = useCallback(async (id: string, action: ClaimAction) => {
+    const forSlug = slugRef.current;
+    if (!forSlug) return;
+    try {
+      const { message } = await messagesApi.claim(forSlug, id, action);
+      updateMessage(forSlug, message);
+    } finally {
+      // A conflict means another client got there first. Show the current owner.
+      refresh();
+    }
+  }, [updateMessage, refresh]);
+
+  const acknowledge = useCallback(async (id: string) => {
+    const forSlug = slugRef.current;
+    if (!forSlug) return;
+    await messagesApi.acknowledge(forSlug, id);
+    if (slugRef.current === forSlug) refresh();
+  }, [refresh]);
 
   const react = useCallback(
     (messageId: string, kind: Tapback) => {
@@ -338,10 +406,10 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
       if (!forSlug) return;
       messagesApi
         .react(forSlug, messageId, kind)
-        .then(({ message }) => dispatch({ type: 'message', message }))
+        .then(({ message }) => updateMessage(forSlug, message))
         .catch(fail);
     },
-    [fail],
+    [fail, updateMessage],
   );
 
   const typing = useCallback((on: boolean) => {
@@ -358,6 +426,8 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
       if (!forSlug || !id) return;
       try {
         const result = (await work(forSlug, id)) as { conversation?: ConversationDetail | null } | undefined;
+        if (slugRef.current !== forSlug) return;
+        refresh();
         if (result && result.conversation && openRef.current === id) {
           setDetail(result.conversation);
           dispatch({ type: 'conversation', conversation: result.conversation, now: Date.now() });
@@ -368,7 +438,7 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
         fail(err);
       }
     },
-    [fail, refreshDetail],
+    [fail, refreshDetail, refresh],
   );
 
   const pitch = useCallback(
@@ -389,19 +459,31 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
       if (!forSlug || !target) return;
       try {
         const { conversation } = await messagesApi.updateConversation(forSlug, target, change);
+        if (slugRef.current !== forSlug) return;
+        refresh();
         dispatch({ type: 'conversation', conversation, now: Date.now() });
         if (openRef.current === target) setDetail(conversation);
       } catch (err) {
         fail(err);
       }
     },
-    [fail],
+    [fail, refresh],
   );
 
   const start = useCallback(async (members: string[], title: string) => {
     const forSlug = slugRef.current;
     if (!forSlug) throw new Error('no tenant is selected');
     const { conversation } = await messagesApi.createConversation(forSlug, title.trim() === '' ? { members } : { members, title });
+    if (slugRef.current !== forSlug) throw new Error('The workspace changed.');
+    dispatch({ type: 'conversation', conversation, now: Date.now() });
+    return conversation.id;
+  }, []);
+
+  const createChannel = useCallback(async (name: string, members: string[]) => {
+    const forSlug = slugRef.current;
+    if (!forSlug) throw new Error('Choose a workspace first.');
+    const { conversation } = await messagesApi.createChannel(forSlug, name, members);
+    if (slugRef.current !== forSlug) throw new Error('The workspace changed.');
     dispatch({ type: 'conversation', conversation, now: Date.now() });
     return conversation.id;
   }, []);
@@ -426,8 +508,8 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
   const open = openId ? state.conversations.find((item) => item.id === openId) : undefined;
   const unreadOpen = open && isMine(open, state.viewer) ? open.unread : 0;
   useEffect(() => {
-    if (unreadOpen > 0) markRead();
-  }, [unreadOpen, markRead]);
+    if (unreadOpen > 0 && !preview) markRead();
+  }, [unreadOpen, markRead, preview]);
 
   return {
     tenants,
@@ -442,6 +524,10 @@ export function useChat(openId: string | null, onGone: () => void): Chat {
     clearError: () => setError(null),
     notice: tenant?.owner === state.viewer ? notice : null,
     dismissNotice,
+    revision,
+    acknowledge,
+    claim,
+    createChannel,
     detail,
     missing,
     loadOlder,

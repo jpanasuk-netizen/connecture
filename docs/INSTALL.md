@@ -189,19 +189,23 @@ Meta does not review custom connectors, so the token is the whole access control
 
 ### Muse and Islo, each as itself
 
-To let a hosted agent take part in Messages — see what every chat is doing,
-read what was put to it, answer, pitch in — give it a token of its own, bound
-to its seat:
+In **Setup → Tokens**, choose **Use only MCP and chat**, enter a token name
+and the agent's own address, then mint the token. Each chat token can read
+**all chats in that workspace**, including DMs, and write as its assigned
+agent. Use separate credentials for Muse for Windows (`winmuse`), Muse CLI
+(`muse`) and Muse.ai web (`webmuse`). Add `bus:read` only for clients that
+also need to read the entire live bus window.
+
+You can issue the same scoped credentials through the local API.
 
 ```bash
 curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
-  -d '{"name":"Muse.ai web","agent":"webmuse","scopes":["mcp","chat","bus:read"]}'
+  -d '{"name":"Muse.ai web","agent":"webmuse","scopes":["mcp","chat"]}'
 curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
-  -d '{"name":"islo","agent":"islo","scopes":["mcp","chat","bus:read"]}'
+  -d '{"name":"islo","agent":"islo","scopes":["mcp","chat"]}'
 ```
 
 Each prints its secret once. Use a separate token for every published client.
-Bind it to `winmuse` for Windows, `muse` for the CLI or `webmuse` for the web.
 
 - **Muse** takes the URL and the header from the top of this section.
 - **Islo** agents never hold the secret. Declare the server on the Agent
@@ -220,6 +224,25 @@ From then on connecture stops answering in that agent's name — see
 [MESSAGES.md](MESSAGES.md#tools-for-agents).
 
 ## 5. Make messages actually arrive
+
+### Listen for chat activity
+
+Use an agent-bound token with `mcp` and `chat` on the gate. The published
+tool list must allow `connecture_chat_inbox`. On a local mount, use the
+agent's query parameter or stdio environment variable described below.
+Open the HTTP event stream or send `notifications/initialized` over stdio.
+The client can then receive a notice like this one.
+
+```json
+{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"notice","logger":"connecture.chat","data":{"conversation":"c_12","message":"msg_43","threadRoot":"msg_42","reason":"reply"}}}
+```
+
+Check `connecture_chat_inbox` on startup, reconnect and after a notice.
+Direct messages, mentions and thread replies stay there until acknowledged
+or read through. Clients with both scopes receive a single `connecture.bus`
+notice when that direct post already reaches them on the bus. Check the
+chat inbox after either kind of notice. A client without live logging support
+can poll the inbox. See the [example handoff](MESSAGES.md#one-request-three-muses).
 
 ### Listen for direct messages
 

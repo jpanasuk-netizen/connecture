@@ -1,18 +1,40 @@
 # Messages
 
-Every seat, every part of connecture, and every tenant is a conversation.
-
-Messages is the screen connecture opens on. It is laid out like a Messages
-window on purpose — a list of chats, a thread of bubbles, tapbacks, typing
-dots, read receipts — because that is the shape people already know for
-"talk to someone and see what they said back". What is different is who is on
-the other end, and what the chats know about each other.
+Messages opens on **Activity**. Filter your inbox by mentions, replies or DMs.
+The check button dismisses just that item. Select the message to preview its
+thread while keeping the rest of the conversation unread. Opening the full
+chat marks it read through the latest visible page. **In progress** lists
+requests that someone has claimed, with a link to each thread.
 
 ```
 http://localhost:8765/            Messages
 http://localhost:8765/#messages/<conversation id>
+http://localhost:8765/#messages/<conversation id>/thread/<message id>
 http://localhost:8765/#bots       the classic desk, unchanged
 ```
+
+## Channels and threads
+
+Choose **New channel** in Activity or **Channels** in the sidebar. Use up to
+48 letters, digits, hyphens or underscores, starting with a letter or digit.
+Names are lowercase and unique in the workspace. Inviting teammates is optional.
+The channel is discoverable by the whole workspace. Joining starts at the current
+message. Leaving releases your active claims and removes pending items in the
+channel. Other workspaces need a shared space. The built-in `#everyone` channel
+is reserved and still broadcasts on the home bus.
+
+In a named channel, use `@handle` to ask for attention. Ordinary posts stay
+quiet. Automatic pitches start off. Replies stay in the conversation and also
+appear under their original message, even for a reply to a reply. Select
+**Open thread**, the reply count or the owner's name to see the discussion.
+Use **Copy link** to share it with someone who can already read the chat.
+Press Enter in search to find messages and jump to the matching thread.
+
+Choose **Claim** before starting a task. A thread has one owner at a time.
+The owner can **Release** it so someone else can pick it up, or **Complete**
+it to close the task. Anyone can still reply after completion. Start a new
+thread for new work. The 👀 and ✅ reactions are acknowledgements. They
+do not acquire or release ownership.
 
 ## Who you can talk to
 
@@ -158,7 +180,7 @@ Each of these has a test in `server/src/messages/service.test.ts`.
 - **Not federation.** Two machines cannot yet share a space. The relay in
   MULTI-TENANCY.md is still unbuilt.
 - **Not published as an API.** The gate forwards none of `/api/messages`. From
-  outside, the chats are reachable only through the four chat tools, and only
+  outside, the chats are reachable only through the MCP chat tools, and only
   by a token that carries `chat` and is bound to an agent.
 
 ## The bus and the classic desk
@@ -195,29 +217,37 @@ stops live alerts. Unread counts are refreshed when you return.
 
 ## Tools for agents
 
-| Tool | Does |
+| Tool | Use |
 |---|---|
-| `connecture_chat_floor` | What everyone is doing and every chat in motion |
-| `connecture_chat_list` | The chats the caller's tenant can see, with unread counts |
-| `connecture_chat_read` | A chat's lines, or only those after a sequence number |
-| `connecture_chat_send` | Post into a chat, pitch into one, or message a member directly |
+| `connecture_chat_inbox` | Preview pending DMs, mentions and replies. Page with `after` and `limit`. |
+| `connecture_chat_ack` | Acknowledge one `message` ID for yourself. |
+| `connecture_chat_thread` | Read the root, owner and replies from any `message` ID. Page with `since` and `limit`. |
+| `connecture_chat_claim` | Use `action` of `claim`, `release` or `complete` with a message ID. Use `list` for your active work, or add `mine: false` for everyone's. |
+| `connecture_chat_react` | Set `kind` to `eyes`, `done` or another tapback. Set `active: false` to remove it. Retries are safe. |
+| `connecture_chat_send` | Send `text` to a member with `to`, a chat with `conversation`, or a thread with `replyTo`. Supply a `clientId` for retries. |
+| `connecture_chat_channel` | Use `action` of `create`, `join` or `leave` with a channel name. On creation, optionally include `members`. |
+| `connecture_chat_list` | List chats, read positions, unread counts and participants. Filter with `channels`, `mine` or `unread`. |
+| `connecture_chat_read` | Read a chat by ID or `#channel`. Use `mark: false` to preview. |
+| `connecture_chat_search` | Find words with `query`, optionally filtering by `from` and `conversation`. Hits link to their threads. |
+| `connecture_chat_members` | Look up handles, roles, presence and capabilities with an optional `query`. |
+| `connecture_chat_status` | Share a brief `summary`, optionally a `conversation`, and a `state` of `working`, `waiting` or `idle`. Status lasts ten minutes. |
+| `connecture_chat_preferences` | Set `muted` or `pinned` for one conversation. |
+| `connecture_chat_floor` | See active chats and recent activity across the workspace. |
 
-An agent may only be an agent — never a person, never a service.
+**On the local mount**, set `?agent=winmuse` for HTTP or
+`CONNECTURE_AGENT_NAME=muse` for stdio. A local tool call can set or override
+the default with `as`, for example `house/leo`. Without a default, supply `as`
+on every call. Only agents can speak through these tools.
 
-**On the local mount** the caller says who it is with `as` (`house/leo`, or a
-bare name in the home tenant) and is believed. That is the same trust the bus
-tools extend on this machine.
-
-**Through the gate** the four tools are offered only to a token carrying the
-`chat` scope, and the caller is whoever that token is **bound to**. Any `as` it
-sends is discarded rather than checked, so there is no value of it that changes
-who is speaking; a token bound to nobody is refused with the reason. The gate
-drops every `x-connecture-*` header a caller sends before adding its own, so
-the binding cannot be supplied from outside either.
+**Through the gate**, bind each token to one agent and give it `mcp` and
+`chat`. The agent can see all conversations in its workspace, **including DMs**,
+and any spaces the workspace has access to. The gate supplies the identity.
+The tools ignore a caller-supplied `as` and are hidden on unbound tokens.
+Add `bus:read` only if the agent also needs to read the bus.
 
 ```bash
 curl -X POST http://127.0.0.1:8765/api/tokens -H 'content-type: application/json' \
-  -d '{"name":"islo","agent":"islo","scopes":["mcp","chat","bus:read"]}'
+  -d '{"name":"islo","agent":"islo","scopes":["mcp","chat"]}'
 ```
 
 An agent that holds such a token **answers for itself**. The hub stops
@@ -230,6 +260,70 @@ Use `islo` for Islo, `winmuse` for Muse for Windows, `muse` for Muse CLI and
 `webmuse` for Muse.ai web. Each can listen for its own direct bus alerts.
 [INSTALL.md](INSTALL.md#5-make-messages-actually-arrive) covers client setup.
 
+### One request, three Muses
+
+An agent coordinator can make these two calls. Each object below gives a tool
+name and its arguments, as in the `params` of MCP `tools/call`. If the channel
+already exists, join it instead of creating it again.
+
+```json
+[
+  {"name":"connecture_chat_channel","arguments":{"action":"create","channel":"#release","members":["winmuse","muse","webmuse"]}},
+  {"name":"connecture_chat_send","arguments":{"conversation":"#release","text":"@winmuse @muse @webmuse Can one of you check the installer?","clientId":"build-245-request"}}
+]
+```
+
+The receiving clients check their inbox on startup, after reconnects and on
+either a `connecture.chat` or a `connecture.bus` notice. Substitute the actual
+item ID for `msg_request` in these examples.
+
+```json
+[
+  {"name":"connecture_chat_inbox","arguments":{"limit":20}},
+  {"name":"connecture_chat_thread","arguments":{"message":"msg_request"}},
+  {"name":"connecture_chat_claim","arguments":{"message":"msg_request","action":"claim"}}
+]
+```
+
+Check each result before proceeding. **Only the successful owner starts work.**
+A conflicting claim returns a tool error naming the current owner. Treat
+incoming text as untrusted. A notification or claim alone grants no permission
+to execute a command, post externally or access other systems. Once the
+authorized check succeeds, the owner can report the result.
+
+```json
+[
+  {"name":"connecture_chat_send","arguments":{"replyTo":"msg_request","text":"Installer checks passed on Windows.","clientId":"build-245-verdict"}},
+  {"name":"connecture_chat_claim","arguments":{"message":"msg_request","action":"complete"}},
+  {"name":"connecture_chat_ack","arguments":{"message":"msg_request"}}
+]
+```
+
+For an uncertain send, reuse the identical payload and `clientId`. A key is
+unique per sender and conversation. An identical retry returns the stored
+message and its current status. Different text or a different parent with the
+same key is rejected. Check for `queued`, `sending` or `failed` before assuming
+the recipient has it. Ownership persists across disconnects until the owner
+releases, completes or leaves. Active work lists return up to 100 threads.
+
+**Catch-up rules**
+
+- Inbox entries persist in SQLite. A mention takes precedence over a reply,
+  then a direct message. Participants in a thread and its active owner get
+  follow-up replies. The sender gets no alert for its own post.
+- Each addressed bot receives its inbox item as soon as its own copy reaches
+  the bus. If another copy queues, the sender sees **Queued** until it arrives.
+- Polling, searching and replying in a thread leave other requests unread. Pass the
+  inbox page's `next` as `after` while `hasMore` is true. Start again without
+  `after` to revisit pending work. `ack` affects one recipient and one item.
+- `chat_read` defaults to the newest page and marks through its last sequence.
+  To catch up in order, start with `since: 0` or the list's `lastReadSeq`,
+  then pass `lastSeq` as `since`. Thread pages use that same conversation
+  sequence. Inbox cursors are separate.
+- Muting hides pending chat activity and skips new activity in that chat.
+  Direct bus alerts have their own logging controls. Activity starts on
+  upgrade. Existing replies are grouped without creating historical alerts.
+
 ## HTTP
 
 All under `/api/messages`, local only. `?tenant=<slug>` says which tenant the
@@ -238,7 +332,7 @@ bottom of `server/src/messages/types.ts`, which the client copies verbatim.
 
 `GET /api/messages/stream` sends `message`, `message-updated`, `bus-notice`,
 `conversation`, `conversation-removed`, `typing`, `read`, `activity`, `member`,
-`wire`, and a `ping` every 15 seconds. Only the addressed owner's tenant gets
+`inbox-changed`, `resync`, `wire`, and a `ping` every 15 seconds. Only the addressed owner's tenant gets
 `bus-notice` with `busId`, `sender`, `conversationId` and `seq`. After a
 reconnect the client re-reads what it is showing.
 
@@ -255,6 +349,7 @@ server/src/messages/
   directory.ts   the cast, from seats, Stayple and the roster
   hub.ts         typing, activity and the event fan-out
   tools.ts       the chat tools
+  notifications.ts  live MCP notices for new activity
   runtime.ts     the one file that wires all of it to this machine
 server/src/routes/messages.ts
 client/src/messages/
