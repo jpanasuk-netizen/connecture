@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -228,6 +228,52 @@ const MIGRATIONS: string[] = [
   -- A multi-mention sends one frame per agent. They can arrive at different times.
   ALTER TABLE wire_links ADD COLUMN recipient TEXT;
   `,
+  `
+  -- A message may be one agent's output and several agents' inputs.
+  -- Keep references, not another copy of each chat transcript.
+  CREATE TABLE IF NOT EXISTS ai_messages (
+    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL REFERENCES members(id),
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+    UNIQUE(agent, message_id)
+  );
+  CREATE INDEX IF NOT EXISTS ai_messages_page ON ai_messages(agent, cursor);
+  CREATE INDEX IF NOT EXISTS ai_messages_source ON ai_messages(message_id);
+  CREATE TABLE IF NOT EXISTS muse_pins (
+    message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    checked_at TEXT,
+    priority INTEGER CHECK(priority BETWEEN 0 AND 3)
+  );
+  CREATE INDEX IF NOT EXISTS muse_recent ON muse_pins(created_at);
+
+  -- Local diagnostics only. Provider prompts, MSP items and wire attempts
+  -- never enter message search, the watercooler, or the agent-facing tools.
+  CREATE TABLE IF NOT EXISTS ai_traces (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    event TEXT,
+    agent TEXT NOT NULL,
+    peer TEXT,
+    model TEXT,
+    session_id TEXT,
+    turn_id TEXT,
+    message_id TEXT,
+    system_text TEXT,
+    input TEXT,
+    output TEXT,
+    status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS ai_traces_time ON ai_traces(created_at);
+  CREATE INDEX IF NOT EXISTS ai_traces_turn ON ai_traces(session_id, turn_id);
+  CREATE INDEX IF NOT EXISTS ai_traces_message ON ai_traces(message_id);
+  `,
 ];
 
 /**
@@ -285,7 +331,12 @@ export function openDatabase(path = defaultDatabasePath()): OpenedDatabase {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const Ctor = sqlite();
   const db = new Ctor(path);
-  if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
+  if (path !== ':memory:') {
+    // The database now contains private model prompts. SQLite derives new
+    // WAL file permissions from the main file's mode on Unix.
+    if (process.platform !== 'win32') chmodSync(path, 0o600);
+    db.exec('PRAGMA journal_mode = WAL');
+  }
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 3000');
 

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { CONNECTORS, CONNECTOR_BY_ID, IMPLEMENTED } from '../registry.js';
+import type { Finish } from '../messages/journal.js';
 import {
   INFERENCE_BY_ID,
   authHeaders,
@@ -286,6 +287,7 @@ async function probeInference(provider: InferenceProvider): Promise<ProbeResult>
   if (!key) return { ok: false, message: `missing ${provider.keyEnv}` };
 
   const headers = authHeaders(provider, key);
+  let finish: Finish | undefined;
 
   try {
     // 1. The catalogue both validates the key and reveals real model IDs.
@@ -332,6 +334,9 @@ async function probeInference(provider: InferenceProvider): Promise<ProbeResult>
       if (!model) {
         bits.push('set a model to verify the grant');
       } else {
+        // This probe sends a real prompt. Keep it distinct from user chats.
+        const { messages } = await import('../messages/runtime.js');
+        finish = messages().store.journal.model('connector-probe', provider.id, 'ping', undefined, model);
         const checkRes = await fetch(`${base}/chat/completions`, {
           method: 'POST',
           headers: { ...headers, 'content-type': 'application/json' },
@@ -345,7 +350,13 @@ async function probeInference(provider: InferenceProvider): Promise<ProbeResult>
         });
         const body = (await checkRes.json()) as {
           error?: { code?: string; message?: string };
+          choices?: { message?: { content?: string } }[];
         };
+        const answer = body.choices?.[0]?.message?.content;
+        if (!checkRes.ok) finish(`http-${checkRes.status}`);
+        else if (body.error) finish('failed');
+        else if (typeof answer === 'string' && answer.length) finish('received', answer);
+        else finish('empty');
         if (body.error) {
           const code = body.error.code ?? 'error';
           const hint =
@@ -363,6 +374,7 @@ async function probeInference(provider: InferenceProvider): Promise<ProbeResult>
 
     return { ok: true, message: bits.join(' · ') };
   } catch (err) {
+    finish?.('failed');
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
 }

@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../api';
+import { MuseBoard } from './MuseBoard';
 import type { StaypleEmployee, StaypleTicket, StaypleView } from '../types';
 
 /**
@@ -306,6 +307,8 @@ export function StayplePanel() {
           </div>
         )}
       </header>
+
+      {view && <MuseBoard log={view.log} />}
 
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">{error}</div>

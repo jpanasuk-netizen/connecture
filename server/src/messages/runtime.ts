@@ -8,10 +8,13 @@ import { gatePart, publicUrl, probeTunnel } from '../services/system.js';
 import { listTokens } from '../services/tokens.js';
 import { readNoteFile, resolveInVault, searchVault, vaultRoot } from '../services/vault.js';
 import { openDatabase } from './db.js';
+import { startCurator } from './curator.js';
 import { defaultSeats, type DirectorySources } from './directory.js';
 import { liveLanes } from './lanes.js';
+import type { WireAttempt } from './journal.js';
 import { Messages, type MachineReaders, type WireFrame } from './service.js';
 import { MessageStore } from './store.js';
+import { caller } from './tools.js';
 
 /**
  * Messages, wired to this machine.
@@ -148,6 +151,12 @@ export function messages(): Messages {
   return instance;
 }
 
+/** Only a live agent record can open the two private Muse tools. */
+export function activeAgent(binding: string | null): string | null {
+  if (!binding) return null;
+  try { return caller(messages(), binding).id; } catch { return null; }
+}
+
 /** The archive hands back at most this many frames at once, so the import walks in windows of it. */
 const ARCHIVE_PAGE = 500;
 const ARCHIVE_CURSOR = 'wire.archiveSeq';
@@ -195,12 +204,30 @@ export function ingestFrame(frame: WireFrame): void {
   }
 }
 
+/** Also attach in a stand-alone stdio process. No archive or background
+ * retry loop is needed there. Never change the outcome of a bus send. */
+export function trackBus(): () => void {
+  const record = (event: WireAttempt) => {
+    try {
+      messages().store.journal.wire(event);
+    } catch {
+      console.error('[ai-history] Unable to open the local database for bus history.');
+    }
+  };
+  busLink.on('attempt', record);
+  busLink.on('frame', ingestFrame);
+  return () => {
+    busLink.off('attempt', record);
+    busLink.off('frame', ingestFrame);
+  };
+}
+
 /** Start the loops that keep Messages in step with the bus. Returns the function that stops them. */
 export function startMessages(): () => void {
   const m = messages();
   const onDrained = (event: { mid: string; id: number | null }): void => m.settle(event.mid, event.id);
   const onState = (): void => m.wireChanged();
-  busLink.on('frame', ingestFrame);
+  const stopTracking = trackBus();
   busLink.on('drained', onDrained);
   busLink.on('state', onState);
 
@@ -221,6 +248,7 @@ export function startMessages(): () => void {
     }
   };
   pull();
+  const stopCurator = startCurator(m.store);
   const archiveTimer = setInterval(pull, ARCHIVE_POLL_MS);
   archiveTimer.unref?.();
 
@@ -240,7 +268,8 @@ export function startMessages(): () => void {
   return () => {
     clearInterval(archiveTimer);
     clearInterval(directoryTimer);
-    busLink.off('frame', ingestFrame);
+    stopCurator();
+    stopTracking();
     busLink.off('drained', onDrained);
     busLink.off('state', onState);
   };

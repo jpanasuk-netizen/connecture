@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router, type Response } from 'express';
 import { MspHost } from '../services/msp-client.js';
-import { mspState, type SessionViewState } from '../services/msp-state.js';
+import { MspSessionState, type SessionViewState } from '../services/msp-state.js';
+import { messages } from '../messages/runtime.js';
 import { uuidv7 } from '../util/uuid.js';
 import {
   CONNECTURE_MCP_NAME,
@@ -26,6 +27,7 @@ import type {
 } from '../protocol.js';
 
 export const mspRouter: Router = Router();
+const mspState = new MspSessionState(() => messages().store.journal);
 
 const PORT = Number(process.env.PORT ?? 8765);
 const APPROVAL_MODES: ApprovalMode[] = ['allowAll', 'promptUnmatched', 'onRequest', 'denyUnmatched'];
@@ -436,8 +438,8 @@ mspRouter.get('/sessions/:id', async (req, res) => {
 
 /** Start a turn on a session. */
 mspRouter.post('/sessions/:id/turn', async (req, res) => {
+  let finish: ((result?: TurnStartResult) => void) | undefined;
   try {
-    const h = await getHost();
     const body = (req.body ?? {}) as {
       text?: unknown;
       displayText?: unknown;
@@ -453,9 +455,10 @@ mspRouter.post('/sessions/:id/turn', async (req, res) => {
       ? String(body.ifBusy)
       : 'queue';
 
+    const commandId = uuidv7();
     const params: Record<string, unknown> = {
       sessionId: req.params.id,
-      commandId: uuidv7(),
+      commandId,
       input: [{ type: 'text', text }],
       ifBusy,
     };
@@ -465,9 +468,13 @@ mspRouter.post('/sessions/:id/turn', async (req, res) => {
       params.reasoningEffort = body.reasoningEffort;
     }
 
+    finish = messages().store.journal.startTurn(req.params.id, commandId, text, mspState.get(req.params.id).model?.modelId);
+    const h = await getHost();
     const result = await h.request<TurnStartResult>('turn/start', params);
+    finish(result);
     res.json(result);
   } catch (err) {
+    finish?.();
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });
@@ -538,8 +545,8 @@ mspRouter.post('/approvals/:approvalId/decide', async (req, res) => {
 
 /** Answer a pending input prompt. */
 mspRouter.post('/sessions/:id/user-input', async (req, res) => {
+  let finish: ((ok: boolean) => void) | undefined;
   try {
-    const h = await getHost();
     const body = (req.body ?? {}) as {
       userInputId?: string;
       answers?: unknown;
@@ -548,35 +555,45 @@ mspRouter.post('/sessions/:id/user-input', async (req, res) => {
       res.status(400).json({ error: 'userInputId and an answers array are required' });
       return;
     }
+    const commandId = uuidv7();
+    finish = messages().store.journal.answer(req.params.id, body.userInputId, commandId, body.answers);
+    const h = await getHost();
     const result = await h.request('userInput/answer', {
       sessionId: req.params.id,
       userInputId: body.userInputId,
-      commandId: uuidv7(),
+      commandId,
       answers: body.answers,
     });
+    finish(true);
     res.json(result);
   } catch (err) {
+    finish?.(false);
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });
 
 /** Decline a pending input prompt; the tool resolves with a cancelled result. */
 mspRouter.post('/sessions/:id/user-input/cancel', async (req, res) => {
+  let finish: ((ok: boolean) => void) | undefined;
   try {
-    const h = await getHost();
     const body = (req.body ?? {}) as { userInputId?: string; reason?: string };
     if (!body.userInputId) {
       res.status(400).json({ error: 'userInputId is required' });
       return;
     }
+    const commandId = uuidv7();
+    finish = messages().store.journal.answer(req.params.id, body.userInputId, commandId, [{ freeText: body.reason }], true);
+    const h = await getHost();
     const result = await h.request('userInput/cancel', {
       sessionId: req.params.id,
       userInputId: body.userInputId,
-      commandId: uuidv7(),
+      commandId,
       ...(body.reason ? { reason: body.reason } : {}),
     });
+    finish(true);
     res.json(result);
   } catch (err) {
+    finish?.(false);
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });

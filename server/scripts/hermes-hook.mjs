@@ -42,6 +42,7 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { recordWorker } from './worker-journal.mjs';
 
 const HOME = process.env.CONNECTURE_HOME ?? join(homedir(), '.connecture');
 const LOG = join(HOME, 'hermes-hook.log');
@@ -171,6 +172,15 @@ async function ack(busId) {
   if (!res.ok) throw new Error(`ack answered HTTP ${res.status}`);
 }
 
+export async function recordTurn(prompt, busId, mid) {
+  try {
+    return await recordWorker({ agent: AGENT, provider: 'hermes-cli', prompt, busId, mid });
+  } catch {
+    log('Could not open the local AI history for this turn.');
+    return () => {};
+  }
+}
+
 /** One non-interactive turn. Resolves with the agent's reply, or throws. */
 function runTurn(prompt) {
   return new Promise((resolve, reject) => {
@@ -181,25 +191,26 @@ function runTurn(prompt) {
       env: process.env,
     });
     let out = '';
-    let err = '';
+    let clipped = false;
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       reject(new Error(`turn exceeded ${Math.round(TURN_TIMEOUT_MS / 1000)}s`));
     }, TURN_TIMEOUT_MS);
+    child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
-      if (out.length < 20_000) out += String(chunk);
+      const remaining = 1_048_576 - out.length;
+      if (chunk.length > remaining) clipped = true;
+      if (remaining > 0) out += chunk.slice(0, remaining);
     });
-    child.stderr.on('data', (chunk) => {
-      if (err.length < 4_000) err += String(chunk);
-    });
+    child.stderr.resume();
     child.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve(out.trim());
-      else reject(new Error(`hermes exited ${code}${err ? `: ${err.trim().slice(0, 300)}` : ''}`));
+      if (code === 0) resolve({ reply: out.trim(), clipped });
+      else reject(new Error(`hermes exited ${code}`));
     });
   });
 }
@@ -223,10 +234,16 @@ async function worker(messageFile) {
 
   const started = Date.now();
   try {
-    const reply = await runTurn(buildPrompt(message));
+    const prompt = buildPrompt(message);
+    const finish = await recordTurn(prompt, message.busId, message.mid);
+    const { reply, clipped } = await runTurn(prompt).catch((err) => {
+      finish('failed');
+      throw err;
+    });
+    finish(clipped ? 'truncated' : reply ? 'received' : 'empty', reply);
     log(
       `bus ${message.busId} handled in ${Math.round((Date.now() - started) / 1000)}s ` +
-        `from ${message.from ?? '?'} — reply: ${reply.replace(/\s+/g, ' ').slice(0, 200) || '(empty)'}`,
+        `from ${message.from ?? '?'} — ${reply.length} reply characters`,
     );
     await ack(message.busId);
   } catch (err) {

@@ -1,5 +1,6 @@
 import { grokBotName } from '../services/seats.js';
 import type { MemberRow } from './types.js';
+import type { TraceContext } from './journal.js';
 
 /**
  * How a line actually reaches a member, and how an answer comes back.
@@ -72,6 +73,7 @@ export function laneOf(member: Pick<MemberRow, 'kind' | 'handle' | 'busName'>, h
 }
 
 export interface LaneAsk {
+  trace?: TraceContext;
   /** The member being asked. */
   member: MemberRow;
   /** The bus name, or the handle when the member has none. */
@@ -100,6 +102,6 @@ export const liveLanes: LanePort = {
     // The line as written goes into the seat's own app — a brief typed into
     // someone's Grok Bot chat or a Spark window would be noise there. Only a
     // model lane sees the brief, because context is the whole point of one.
-    return answerFor(ask.seat, ask.line, ask.prompt);
+    return answerFor(ask.seat, ask.line, ask.prompt, ask.trace);
   },
 };

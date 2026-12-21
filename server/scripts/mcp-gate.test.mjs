@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { connect } from 'node:net';
@@ -30,6 +30,7 @@ const GATE = join(here, 'mcp-gate.mjs');
 
 const LEGACY = 'ct_legacy-test-token';
 const NAMED = {
+  agent: { secret: 'ct_test-fixture', id: 'tok-chat', name: 'agent', agent: 'muse', scopes: ['mcp', 'chat'] },
   reader: { secret: 'ct_named-reader', id: 'tok-read', name: 'reader', scopes: ['bus:read'] },
   writer: {
     secret: 'ct_named-writer',
@@ -452,6 +453,19 @@ describe('writing to the bus', () => {
 });
 
 describe('the MCP surface', () => {
+  it('provides a fresh proof of the verified Muse identity and strips caller-supplied proofs', async () => {
+    const token = NAMED.agent;
+    await fetch(`${gate.base}/api/mcp`, {
+      method: 'POST', headers: { ...auth(token.secret), 'x-connecture-muse-proof': 'forged' },
+    });
+    const { headers } = lastSeen();
+    const [stamp, proof] = headers['x-connecture-muse-proof'].split('.');
+    expect(Math.abs(Date.now() - Number(stamp))).toBeLessThan(30_000);
+    expect(proof).toEqual(createHmac('sha256', hashOf(token.secret))
+      .update(JSON.stringify(['muse', token.id, token.agent, Number(stamp)])).digest('hex'));
+    expect(JSON.stringify(headers)).not.toContain(token.secret);
+  });
+
   it('needs the mcp scope, and refuses a bus token that lacks it', async () => {
     const res = await fetch(`${gate.base}/api/mcp`, { method: 'POST', headers: auth(NAMED.reader.secret) });
     expect(res.status).toBe(403);

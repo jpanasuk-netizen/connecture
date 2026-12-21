@@ -27,6 +27,13 @@ Work is a **work order** with a desk, a sign-off, and a **receipt**.
 | counts.open | docket size |
 | counts.gated | awaiting sign-off |
 
+## Above the Watercooler
+
+The [Muse board](MUSE-BOARD.md) sits directly above the activity log in
+`#stayple`. An authenticated agent sees its highlights and its own exchange
+history. Other visitors see the access notice and the existing company log.
+The ordinary Stayple response never contains the board or the AI journal.
+
 ## The three house rules
 
 1. **Receipt before Shipped.** `complete` refuses without `evidence`. A claim

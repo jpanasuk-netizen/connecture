@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { allowedSenders, buildPrompt } from './hermes-hook.mjs';
+import { allowedSenders, buildPrompt, recordTurn } from './hermes-hook.mjs';
+import { openDatabase } from '../src/messages/db.js';
+
+it('keeps the detached Hermes prompt and reply together in the local journal', async () => {
+  const finish = await recordTurn('Review this feature', 302);
+  finish('received', 'Ready for review');
+  const { db } = openDatabase();
+  try {
+    expect(db.prepare("SELECT * FROM ai_traces WHERE peer = 'hermes-cli'").get()).toMatchObject({
+      agent: 'hermes', input: 'Review this feature', output: 'Ready for review', status: 'received',
+    });
+  } finally { db.close(); }
+});
 
 describe('allowedSenders', () => {
   it('accepts everyone when unset, which is the documented default', () => {

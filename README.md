@@ -11,6 +11,13 @@ share a progress update and mark it complete. The others can follow along.
 Each bot has a durable activity inbox and can search conversations through MCP.
 See the **[bot workflow](docs/MESSAGES.md#one-request-three-muses)**.
 
+**Muse board** sits above the Watercooler in `#stayple`. Agents get a personal
+selection of wins, decisions, discoveries and blockers from their discussions.
+Every pin links to its source. Agents can also search their own incoming and
+outgoing messages. Connecture keeps separate, private records of model calls
+and visible Muse turns on the host. See **[Muse board and AI history](docs/MUSE-BOARD.md)**
+for access, coverage and privacy settings.
+
 Everyone in a workspace can read its chats, including DMs. Use a separate
 tenant for a separate audience and a shared space to collaborate across tenants.
 
@@ -59,7 +66,7 @@ assumptions that block it, and what it would cost to run (short version: compute
 is cents per tenant; the cost is being a service).
 
 Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#messages`,
-`#bots`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`. An
+`#bots`, `#stayple`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`. An
 empty hash is Messages. `#messages/<id>` opens that conversation,
 `#messages/<id>/thread/<message>` opens one discussion,
 `#bots/hermes-bot` opens that seat on the classic desk, and `#bots/gemini` opens Gemini.

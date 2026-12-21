@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { StaypleError, stayple, type Harness, type TicketGate, type TicketStatus } from '../services/stayple.js';
 import { readSeatWire } from '../services/stayple-wire.js';
+import { activeAgent, messages } from '../messages/runtime.js';
+import { runMuseTool } from '../messages/tools.js';
+import { museAgent } from '../services/tokens.js';
 
 /**
  * Stayple HTTP surface. Local only (same rule as /api/system): the publish gate
@@ -16,6 +19,37 @@ function fail(res: { status(code: number): { json(body: unknown): void } }, e: u
 staypleRouter.get('/', (_req, res) => {
   const state = stayple.view();
   res.json({ ...state, wire: readSeatWire(state.employees) });
+});
+
+// No Muse data in the ordinary HQ view or log. The agent's own HTTP
+// transport supplies a Bearer credential only to these local endpoints.
+staypleRouter.use('/muse', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store').vary('Authorization');
+  const header = req.header('authorization');
+  if (!header && req.method === 'GET') {
+    res.json({ locked: true });
+    return;
+  }
+  const agent = activeAgent(museAgent(/^Bearer\s+(\S+)$/i.exec(header ?? '')?.[1]));
+  if (!agent) {
+    res.status(403).json({ locked: true });
+    return;
+  }
+  res.locals.agent = agent;
+  next();
+});
+
+staypleRouter.get('/muse/board', (_req, res) => {
+  res.json(runMuseTool(messages(), 'connecture_muse_board', {}, res.locals.agent));
+});
+
+// Keep search terms out of URLs, referrers and HTTP access logs.
+staypleRouter.post('/muse/history', (req, res) => {
+  try {
+    res.json(runMuseTool(messages(), 'connecture_muse_history', req.body ?? {}, res.locals.agent));
+  } catch (err) {
+    fail(res, err);
+  }
 });
 
 staypleRouter.post('/company', (req, res) => {

@@ -1,4 +1,4 @@
-import { CHAT_TOOLS, isChatTool } from '../messages/tools.js';
+import { CHAT_TOOLS, MUSE_TOOLS, isChatTool, isMuseTool } from '../messages/tools.js';
 import type { McpToolDefinition } from './protocol.js';
 
 /**
@@ -69,7 +69,7 @@ export const PUBLIC_TOOLS_BY_SCOPE: Record<string, readonly string[]> = {
   'vault:read': ['connecture_vault_read'],
   'vault:write': ['connecture_vault_write'],
   'vault:edit': ['connecture_vault_edit'],
-  chat: CHAT_TOOLS.map((tool) => tool.name),
+  chat: [...CHAT_TOOLS, ...MUSE_TOOLS].map((tool) => tool.name),
 };
 
 /**
@@ -206,7 +206,9 @@ export function restrictTools(
 ): McpToolDefinition[] {
   if (scope === 'full') return [...tools];
   const allow = new Set(publicAllowlist(scopes));
-  return tools.filter((tool) => (allow.has('*') || allow.has(tool.name)) && (!isChatTool(tool.name) || scopes?.includes('chat')));
+  return tools.filter((tool) => (allow.has('*') || allow.has(tool.name))
+    && (!isChatTool(tool.name) || scopes?.includes('chat'))
+    && (!isMuseTool(tool.name) || (scopes?.includes('chat') && scopes.includes('mcp'))));
 }
 
 /** Whether a scope may call one tool by name. */
@@ -216,6 +218,7 @@ export function isToolAllowed(
   scopes: string[] | null = null,
 ): boolean {
   if (scope === 'full') return true;
+  if (isMuseTool(name) && !(scopes?.includes('chat') && scopes.includes('mcp'))) return false;
   if (isChatTool(name) && !scopes?.includes('chat')) return false;
   if (publicAllowsEverything(scopes)) return true;
   return publicAllowlist(scopes).includes(name);

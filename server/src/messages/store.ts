@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { transaction, type Database, type OpenedDatabase } from './db.js';
+import { boardFor, classify, historyFor, type HistoryOptions } from './muse.js';
+import { AiJournal } from './journal.js';
 import type {
   Activity,
   ClaimAction,
@@ -257,6 +259,7 @@ export const SHARE_MAX_BYTES = 256 * 1024;
 
 export class MessageStore {
   readonly db: Database;
+  readonly journal: AiJournal;
   readonly hasFts: boolean;
   readonly location: string;
   private readonly now: () => number;
@@ -266,6 +269,28 @@ export class MessageStore {
     this.hasFts = opened.hasFts;
     this.location = opened.path;
     this.now = opts.now ?? (() => Date.now());
+    this.journal = new AiJournal(this.db, this.now);
+    // Rebuild references once on upgrade, without sending or notifying anyone.
+    if (!this.getMeta('muse.index.v1')) this.tx(() => {
+      if (this.getMeta('muse.index.v1')) return;
+      // Older chats retain implicit thread deliveries only while pending.
+      // Do not guess from today's participants who was notified in the past.
+      const followers = new Map(this.many(`SELECT i.message_id, json_group_array(i.member_id) AS recipients
+        FROM chat_inbox i JOIN messages m ON m.id = i.message_id
+        JOIN participants p ON p.conversation_id = m.conversation_id AND p.member_id = i.member_id
+        WHERE i.reason = 'reply' GROUP BY i.message_id`).map(row => [str(row.message_id), json<string[]>(row.recipients, [])]));
+      let after = 0;
+      for (;;) {
+        const rows = this.many('SELECT rowid AS n, * FROM messages WHERE rowid > ? ORDER BY rowid LIMIT 250', after);
+        if (!rows.length) break;
+        for (const entry of rows) {
+          after = num(entry.n);
+          const row = messageFrom(entry);
+          this.indexExchange(this.conversation(row.conversationId)!, row, followers.get(row.id));
+        }
+      }
+      this.setMeta('muse.index.v1', '1');
+    });
   }
 
   private iso(): string {
@@ -942,6 +967,7 @@ export class MessageStore {
         this.run('INSERT INTO messages_fts (message_id, conversation_id, text) VALUES (?, ?, ?)', id, conversationId, text);
       }
       const message = this.message(id) as MessageRow;
+      this.indexExchange(conv, message);
       this.fileInbox(conv, message);
       return { message, created: true };
     });
@@ -956,6 +982,46 @@ export class MessageStore {
     const row = this.message(id);
     if (!row || !this.canSee(viewer, row.conversationId)) throw new StoreError('no such message', 404);
     return row;
+  }
+
+  // ----------------------------------------------------------- agent memory
+
+  recordInput(id: string, agent: string): void {
+    this.run(`INSERT OR IGNORE INTO ai_messages(agent,message_id,direction)
+      SELECT id, ?, 'in' FROM members WHERE id = ? AND kind = 'agent'`, id, agent);
+  }
+
+  private indexExchange(conv: ConversationRow, row: MessageRow, followers: string[] = []): void {
+    if (!UNREAD_KINDS.includes(row.kind)) return;
+    const author = this.member(row.sender);
+    if (author?.kind === 'agent') {
+      this.run("INSERT INTO ai_messages(agent,message_id,direction) VALUES (?,?,'out')", row.sender, row.id);
+      // A raw bus sender is a claim. Never turn an unverified frame, a
+      // private dialog or a shared attachment into a board post.
+      if (conv.kind !== 'direct' && !row.mid && !row.payload?.history && !row.shareId
+        && (row.kind === 'text' || row.kind === 'pitch') && this.isParticipant(conv.id, row.sender)) {
+        const category = classify(row.text);
+        if (category) this.run('INSERT INTO muse_pins(message_id,category,created_at) VALUES (?,?,?)', row.id, category, row.createdAt);
+      }
+    }
+    const recipients = new Set([...(row.payload?.addressed ?? []), ...row.mentions, ...followers]);
+    if (conv.kind === 'direct') for (const member of this.participants(conv.id)) recipients.add(member);
+    recipients.delete(row.sender);
+    for (const recipient of recipients) this.recordInput(row.id, recipient);
+  }
+
+  private agent(viewer: MemberRow): MemberRow {
+    const member = this.member(viewer.id);
+    if (!member || member.kind !== 'agent') throw new StoreError('An agent identity is required.', 403);
+    return member;
+  }
+
+  museBoard(viewer: MemberRow, limit?: number) {
+    return boardFor(this.db, this.agent(viewer), this.now(), limit);
+  }
+
+  museHistory(viewer: MemberRow, opts?: HistoryOptions) {
+    return historyFor(this.db, this.agent(viewer), opts);
   }
 
   // ----------------------------------------------------------- activity inbox
@@ -997,6 +1063,9 @@ export class MessageStore {
       const prefs = this.prefs(conv.id, id);
       if (prefs.muted || prefs.lastReadSeq >= row.seq) continue;
       this.run('INSERT OR IGNORE INTO chat_inbox(member_id, message_id, reason) VALUES (?, ?, ?)', id, row.id, reason);
+      // A thread follower can receive a reply addressed to somebody else.
+      // Keep that input even when the agent later acknowledges the inbox item.
+      if (reason === 'reply' && member.kind === 'agent' && this.isParticipant(conv.id, id)) this.recordInput(row.id, id);
     }
   }
 

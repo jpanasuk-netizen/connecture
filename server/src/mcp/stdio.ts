@@ -11,10 +11,12 @@
  */
 import { busNotifications } from '../services/bus-notifications.js';
 import { watchChat } from '../messages/notifications.js';
-import { ingestFrame, messages } from '../messages/runtime.js';
+import { activeAgent, ingestFrame, messages, trackBus } from '../messages/runtime.js';
+import { museAgent } from '../services/tokens.js';
 import { busNoticeFrame, chatNoticeFrame, createMcpServer } from './server.js';
 
 const server = createMcpServer();
+trackBus();
 // Use the same explicit per-process identity as the local inbox tools.
 const agent = process.env.CONNECTURE_AGENT_NAME?.trim();
 let notices = true;
@@ -52,7 +54,9 @@ async function dispatch(line: string): Promise<void> {
     return;
   }
   try {
-    const response = await server.handle(parsed, { agent, setNotices });
+    const response = await server.handle(parsed, {
+      agent, setNotices, museAgent: () => activeAgent(museAgent(process.env.CONNECTURE_AGENT_TOKEN)),
+    });
     if (response) write(response);
     const method = (parsed as { method?: string } | null)?.method;
     if (agent && !stop && (method === 'notifications/initialized' || method === 'initialized')) {

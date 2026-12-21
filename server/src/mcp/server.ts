@@ -54,6 +54,8 @@ export function chatNoticeFrame(notice: ChatNotice) {
  * request per frame.
  */
 export interface HandleOptions {
+  /** Revalidate the credential independently of the local chat persona. */
+  museAgent?: () => string | null;
   /**
    * False when this request came from a connecture proxy, which stops the
    * tool list from re-exporting other MCP servers and looping.
@@ -112,6 +114,8 @@ export function createMcpServer() {
             (scope === 'public'
               ? publicInstructions(scopes, !!opts.agent)
               : 'Connecture exposes the configured connector hub. Use connecture_list_connectors to discover connectors. ' + CHAT_GUIDE) +
+            (opts.museAgent?.() && isToolAllowed('connecture_muse_board', scope, scopes)
+              ? ' Read your agent highlights with connecture_muse_board. Review your exchanges with connecture_muse_history.' : '') +
             (opts.setNotices
               ? ' On HTTP, keep the event stream open.' +
                 (isToolAllowed('connecture_bus_read', scope, scopes)
