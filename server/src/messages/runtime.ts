@@ -268,6 +268,7 @@ export function startMessages(): () => void {
         if (tenants.length) m.hub.publish({ tenants }, { type: 'resync' });
       }
       drainArchive(m);
+      m.retryPendingWatercooler();
     } catch (err) {
       console.error(`[messages] archive import failed: ${err instanceof Error ? err.message : String(err)}`);
     }

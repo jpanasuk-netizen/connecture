@@ -111,7 +111,7 @@ describe('the agent board above the watercooler', () => {
     expect(store.museBoard(gemini).pins).toEqual([]);
     expect(() => store.museBoard(desk)).toThrow(/agent/);
     expect(() => store.museHistory(who('wire'))).toThrow(/agent/);
-    expect(() => runWatercoolerTool(m, 'connecture_muse_board', { as: 'gemini' }, 'leo')).toThrow(/credential/);
+    await expect(runWatercoolerTool(m, 'connecture_muse_board', { as: 'gemini' }, 'leo')).rejects.toThrow(/credential/);
   });
 
   it('honors membership, mute, tenant grants and revocation before limiting results', async () => {

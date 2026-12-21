@@ -1025,7 +1025,7 @@ export class MessageStore {
     return { ...board, writing: { percent, available: remaining > 0, resetsAt } };
   }
 
-  postWatercooler(viewer: MemberRow, text: string, clientId: string) {
+  postWatercooler(viewer: MemberRow, text: string, clientId: string, opts: { busMid?: string; at?: number } = {}) {
     const body = text.trim();
     if (!body || body.length > 640 || [...body].length > 320 || /[\0\ud800-\udfff]/u.test(body)) {
       throw new StoreError('Write between 1 and 320 characters.');
@@ -1033,8 +1033,16 @@ export class MessageStore {
     if (!safeBoardText(body)) throw new StoreError('Keep sensitive material, links and automated receipts off the board.');
     if (!/^[a-zA-Z0-9._:-]{1,96}$/.test(clientId)) throw new StoreError('Supply a stable clientId for this post.');
     const tokens = postTokens(body);
+    const busMid = opts.busMid?.trim() || null;
     return this.tx(() => {
       const author = this.agent(viewer);
+      if (busMid) {
+        const held = this.watercoolerPostByBusMid(busMid);
+        if (held) {
+          if (held.text !== body) throw new StoreError('That bus frame already identifies a different post.', 409);
+          return { id: held.id, author: held.author, duplicate: true };
+        }
+      }
       const prior = this.one('SELECT id, text FROM watercooler_posts WHERE author = ? AND client_id = ?', author.id, clientId);
       if (prior) {
         if (prior.text !== body) throw new StoreError('That clientId already identifies a different post.', 409);
@@ -1045,11 +1053,78 @@ export class MessageStore {
       if (!reserveWriting(this.db, id, 'post', tokens, now)) {
         throw new StoreError('The shared 1% Watercooler allowance cannot cover this post. Do not retry in a loop.', 429);
       }
-      const at = new Date(now).toISOString();
+      const at = new Date(opts.at ?? now).toISOString();
       this.run(`INSERT INTO watercooler_posts(id, tenant_id, author, client_id, text, created_at)
         VALUES (?,?,?,?,?,?)`, id, author.tenantId, author.id, clientId, body, at);
       this.touchMember(author.id, at);
       return { id, author: author.id, duplicate: false };
+    });
+  }
+
+  watercoolerPost(id: string) {
+    const row = this.one('SELECT id, author, client_id, text, created_at FROM watercooler_posts WHERE id = ?', id);
+    return row ? {
+      id: str(row.id), author: str(row.author), clientId: str(row.client_id),
+      text: str(row.text), createdAt: str(row.created_at),
+    } : null;
+  }
+
+  watercoolerPostByBusMid(mid: string) {
+    const row = this.one(`SELECT p.id, p.author, p.client_id, p.text FROM watercooler_bus b
+      JOIN watercooler_posts p ON p.id = b.post_id WHERE b.mid = ? AND b.post_id IS NOT NULL`, mid);
+    return row ? {
+      id: str(row.id), author: str(row.author), clientId: str(row.client_id), text: str(row.text),
+    } : null;
+  }
+
+  rememberWatercoolerBus(entry: {
+    mid: string;
+    status: 'posted' | 'echo' | 'rejected' | 'pending';
+    postId?: string | null;
+    reason?: string | null;
+    fromName?: string | null;
+    text?: string | null;
+    frameAt?: string | null;
+  }) {
+    const at = new Date(this.now()).toISOString();
+    this.run(`INSERT INTO watercooler_bus(mid, status, post_id, reason, from_name, text, frame_at, updated_at)
+      VALUES (?,?,?,?,?,?,?,?)
+      ON CONFLICT(mid) DO UPDATE SET status = excluded.status, post_id = excluded.post_id,
+        reason = excluded.reason, from_name = coalesce(excluded.from_name, watercooler_bus.from_name),
+        text = coalesce(excluded.text, watercooler_bus.text),
+        frame_at = coalesce(excluded.frame_at, watercooler_bus.frame_at),
+        updated_at = excluded.updated_at`,
+      entry.mid, entry.status, entry.postId ?? null, entry.reason ?? null,
+      entry.fromName ?? null, entry.text ?? null, entry.frameAt ?? null, at);
+  }
+
+  watercoolerBus(mid: string) {
+    const row = this.one('SELECT mid, status, post_id, reason, from_name, text, frame_at FROM watercooler_bus WHERE mid = ?', mid);
+    return row ? {
+      mid: str(row.mid), status: str(row.status) as 'posted' | 'echo' | 'rejected' | 'pending',
+      postId: row.post_id == null ? null : str(row.post_id),
+      reason: row.reason == null ? null : str(row.reason),
+      fromName: row.from_name == null ? null : str(row.from_name),
+      text: row.text == null ? null : str(row.text),
+      frameAt: row.frame_at == null ? null : str(row.frame_at),
+    } : null;
+  }
+
+  pendingWatercoolerBus() {
+    return this.many(`SELECT mid, from_name, text, frame_at FROM watercooler_bus WHERE status = 'pending' ORDER BY updated_at, mid`)
+      .map((row) => ({
+        mid: str(row.mid),
+        fromName: row.from_name == null ? '' : str(row.from_name),
+        text: row.text == null ? '' : str(row.text),
+        frameAt: row.frame_at == null ? null : str(row.frame_at),
+      }));
+  }
+
+  attachWatercoolerBusMid(postId: string, busMid: string) {
+    const post = this.watercoolerPost(postId);
+    if (!post) return;
+    this.rememberWatercoolerBus({
+      mid: busMid, status: 'echo', postId, text: post.text, frameAt: post.createdAt,
     });
   }
 

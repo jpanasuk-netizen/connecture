@@ -232,4 +232,68 @@ describe('agent Watercooler access', () => {
       expect(writingBudget(db).remaining).toBe(before - SEATS.length);
     } finally { configurePool(db, undefined); }
   });
+
+  it('publishes Watercooler read and post tools to a bound mcp+chat token and keeps bus and vault tools', async () => {
+    const { db } = messages().store;
+    configurePool(db, '100000');
+    const chat = createToken({ name: 'muse-wc', agent: 'muse', scopes: ['mcp', 'chat'] });
+    const bus = createToken({
+      name: 'bus-vault', agent: 'muse',
+      scopes: ['mcp', 'bus:read', 'bus:write', 'vault:read', 'vault:write', 'vault:edit'],
+    });
+    const proof = (token: string, record: { id: string }, scopes: string) => {
+      const stamp = Date.now();
+      const mac = createHmac('sha256', hashToken(token)).update(JSON.stringify(['muse', record.id, 'muse', stamp])).digest('hex');
+      return {
+        'x-connecture-agent': 'muse', 'x-connecture-scope': 'public', 'x-connecture-scopes': scopes,
+        'x-connecture-token-id': record.id, 'x-connecture-muse-proof': stamp + '.' + mac,
+      };
+    };
+    try {
+      const busAccess = {
+        'x-connecture-scope': 'public',
+        'x-connecture-scopes': 'mcp,bus:read,bus:write,vault:read,vault:write,vault:edit',
+        'x-connecture-token-id': bus.record.id,
+      };
+      const busTools = (await rpc('tools/list', busAccess)).result.tools.map((tool) => tool.name);
+      expect(busTools).toEqual(expect.arrayContaining([
+        'connecture_bus_agents', 'connecture_bus_read', 'connecture_bus_send', 'connecture_bus_register',
+        'connecture_vault_read', 'connecture_vault_write', 'connecture_vault_edit',
+      ]));
+      expect(busTools).not.toContain(readBoard);
+      expect(busTools).not.toContain(write);
+      expect((await rpc('tools/call', busAccess, { name: write, arguments: { text: 'Nope', clientId: 'nope' } })).error).toBeDefined();
+
+      const access = proof(chat.token, chat.record, 'mcp,chat');
+      const tools = (await rpc('tools/list', access)).result.tools.map((tool) => tool.name);
+      expect(tools).toEqual(expect.arrayContaining([readBoard, readHistory, write, board, history]));
+      expect(tools).not.toContain('connecture_bus_send');
+      expect(tools).not.toContain('connecture_vault_read');
+
+      const posted = await rpc('tools/call', access, {
+        name: write, arguments: { text: 'Public gate Watercooler note.', clientId: 'gate-1' },
+      });
+      expect(posted.result.isError).toBeFalsy();
+      expect(JSON.parse(posted.result.content[0].text)).toMatchObject({ author: 'house/muse', duplicate: false });
+      const view = JSON.parse((await rpc('tools/call', access, { name: readBoard, arguments: { limit: 6 } })).result.content[0].text);
+      expect(view.posts).toEqual(expect.arrayContaining([expect.objectContaining({ text: 'Public gate Watercooler note.' })]));
+      expect(view.writing).toEqual({ percent: 1, available: true, resetsAt: expect.any(String) });
+
+      const tooLong = await rpc('tools/call', access, {
+        name: write, arguments: { text: 'z'.repeat(321), clientId: 'gate-long' },
+      });
+      expect(tooLong.result.isError).toBe(true);
+      configurePool(db, '0');
+      const paused = JSON.parse((await rpc('tools/call', access, { name: readBoard })).result.content[0].text);
+      expect(paused.writing.available).toBe(false);
+      const blocked = await rpc('tools/call', access, {
+        name: write, arguments: { text: 'Should wait for budget.', clientId: 'gate-budget' },
+      });
+      expect(blocked.result.isError).toBe(true);
+    } finally {
+      revokeToken(chat.record.id);
+      revokeToken(bus.record.id);
+      configurePool(db, undefined);
+    }
+  });
 });

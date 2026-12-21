@@ -222,7 +222,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
         to: { type: 'string', description: 'Recipient agent name, or `*` to broadcast. Default `*`.' },
         topic: {
           type: 'string',
-          description: 'Channel name, conventionally `task/<name>`, `status`, or `handoff`. Default `default`.'},
+          description: 'Channel name, conventionally `task/<name>`, `status`, `handoff`, or `watercooler` to publish a short board note. Default `default`.'},
         payload: {
           type: 'object',
           description:
@@ -476,7 +476,7 @@ export async function callTool(
       const { messages } = await import('../messages/runtime.js');
       const agent = opts.museAgent?.();
       if (!agent) return errorText('The Watercooler requires an active agent credential with mcp and chat scopes.');
-      return text(runWatercoolerTool(messages(), name, args, agent));
+      return text(await runWatercoolerTool(messages(), name, args, agent));
     }
     if (isChatTool(name)) {
       // Loaded on first use: the conversation store is opened by the runtime,

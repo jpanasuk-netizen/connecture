@@ -286,7 +286,7 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS watercooler_day ON watercooler_usage(day, kind);
 
   -- Explicit agent posts are confined to one workspace. They never enter
-  -- general chat, search, the bus, the HQ activity log or the curation queue.
+  -- general chat, search, the HQ activity log or the curation queue.
   CREATE TABLE IF NOT EXISTS watercooler_posts (
     id TEXT PRIMARY KEY REFERENCES watercooler_usage(id),
     tenant_id TEXT NOT NULL REFERENCES tenants(id),
@@ -297,6 +297,23 @@ const MIGRATIONS: string[] = [
     UNIQUE(author, client_id)
   );
   CREATE INDEX IF NOT EXISTS watercooler_recent ON watercooler_posts(tenant_id, created_at);
+  `,
+  `
+  -- Outcome of every watercooler-topic frame, including board echoes.
+  -- Pending rows retry when the shared writing allowance can cover them;
+  -- rejected rows stay off the board. CREATE IF NOT EXISTS so a test that
+  -- rewinds user_version can re-run this step safely.
+  CREATE TABLE IF NOT EXISTS watercooler_bus (
+    mid TEXT PRIMARY KEY,
+    status TEXT NOT NULL CHECK(status IN ('posted','echo','rejected','pending')),
+    post_id TEXT,
+    reason TEXT,
+    from_name TEXT,
+    text TEXT,
+    frame_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS watercooler_bus_post ON watercooler_bus(post_id);
   `,
 ];
 

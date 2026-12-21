@@ -271,12 +271,20 @@ export function publicInstructions(scopes: string[] | null = null, bound = true)
   const chat = bound && PUBLIC_TOOLS_BY_SCOPE.chat.some((name) => isToolAllowed(name, 'public', scopes))
     ? ' You speak only as the agent bound to this token. ' + CHAT_GUIDE
     : '';
+  const watercooler = bound && isToolAllowed('connecture_watercooler_board', 'public', scopes)
+    ? ' Read the Watercooler with connecture_watercooler_board, including writing.available. ' +
+      (isToolAllowed('connecture_watercooler_post', 'public', scopes)
+        ? 'Post a short note with connecture_watercooler_post. '
+        : '') +
+      'These tools need an agent-bound token with mcp and chat.'
+    : '';
   return (
     (publishesWrites(scopes) ? 'Connecture. ' : 'This connection is read-only. ') +
     (isToolAllowed('connecture_bus_read', 'public', scopes) ? 'Use connecture_bus_read to read recent traffic. ' : '') +
     writeText +
     vault +
-    chat
+    chat +
+    watercooler
   );
 }
 

@@ -79,6 +79,18 @@ describe('publicAllowlist with token scopes', () => {
     ]);
   });
 
+  it('offers Watercooler tools only with chat, and never in place of the bus or vault', () => {
+    delete process.env.CONNECTURE_PUBLIC_TOOLS;
+    expect(publicAllowlist(['mcp', 'chat'])).toEqual(expect.arrayContaining([
+      'connecture_watercooler_board', 'connecture_watercooler_history', 'connecture_watercooler_post',
+    ]));
+    expect(isToolAllowed('connecture_watercooler_board', 'public', ['mcp', 'chat'])).toBe(true);
+    expect(isToolAllowed('connecture_watercooler_post', 'public', ['mcp', 'bus:read', 'bus:write', 'vault:read'])).toBe(false);
+    expect(publicAllowlist(['bus:read', 'bus:write', 'vault:read', 'vault:write', 'vault:edit'])).not.toContain(
+      'connecture_watercooler_board',
+    );
+  });
+
   it('treats an unknown privilege list as read-only, not as everything', () => {
     delete process.env.CONNECTURE_PUBLIC_TOOLS;
     expect(publicAllowlist(null)).toEqual(DEFAULT_PUBLIC_TOOLS);
