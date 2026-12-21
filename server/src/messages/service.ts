@@ -23,6 +23,15 @@ import {
   type ServiceReaders,
 } from './services.js';
 import { compactName, StoreError, type MessageStore } from './store.js';
+import { WEEK } from './muse.js';
+import {
+  busWatercoolerClientId,
+  isWatercoolerTopic,
+  watercoolerEchoMid,
+  watercoolerEchoPayload,
+  watercoolerEchoPostId,
+  watercoolerEchoPostIdFromPayload,
+} from './watercooler-bridge.js';
 import { capabilityHits, isQuestion, keywords, overlap, topicsOf } from './topics.js';
 import type {
   Activity,
@@ -100,6 +109,7 @@ export interface WirePost {
   mid: string;
   replyTo?: number;
   thread?: string;
+  payload?: unknown;
 }
 
 export interface WireSend {
@@ -128,6 +138,7 @@ export interface WireFrame {
   replyTo?: number;
   thread?: string;
   queued?: boolean;
+  payload?: unknown;
 }
 
 /** The reads that touch this machine. The rest of `ServiceReaders` Messages answers itself. */
@@ -1865,6 +1876,119 @@ export class Messages {
   }
 
   /**
+   * Publish a board note and echo it to the bus so listeners that only watch
+   * `topic: "watercooler"` see the same line. A retry with the same clientId
+   * returns the original receipt and does not echo again.
+   */
+  async postWatercooler(viewer: MemberRow, text: string, clientId: string) {
+    const posted = this.store.postWatercooler(viewer, text, clientId);
+    if (!posted.duplicate) await this.echoWatercooler(posted.id, posted.author, text.trim(), clientId);
+    return posted;
+  }
+
+  /** Retry bus notes that arrived while the shared writing allowance was empty. */
+  retryPendingWatercooler(): number {
+    const home = this.store.home();
+    if (!home) return 0;
+    let taken = 0;
+    for (const pending of this.store.pendingWatercoolerBus()) {
+      const stamp = pending.frameAt ? Date.parse(pending.frameAt) : this.now();
+      this.takeWatercoolerFrame(
+        { from: pending.fromName, text: pending.text, topic: 'watercooler', mid: pending.mid, ts: stamp / 1000 },
+        { mid: pending.mid, from: pending.fromName, text: pending.text, stamp, home },
+      );
+      if (this.store.watercoolerBus(pending.mid)?.status === 'posted') taken += 1;
+    }
+    return taken;
+  }
+
+  private takeWatercoolerFrame(
+    frame: WireFrame,
+    ctx: { mid: string; from: string; text: string; stamp: number; home: TenantRow },
+  ): void {
+    const seen = this.store.watercoolerBus(ctx.mid);
+    if (seen && seen.status !== 'pending') return;
+
+    const echoId = watercoolerEchoPostId(ctx.mid) ?? watercoolerEchoPostIdFromPayload(frame.payload);
+    if (echoId) {
+      const post = this.store.watercoolerPost(echoId);
+      if (post) this.store.attachWatercoolerBusMid(post.id, ctx.mid);
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid, status: 'echo', postId: post?.id ?? echoId, fromName: ctx.from, text: ctx.text,
+        frameAt: this.iso(ctx.stamp),
+      });
+      return;
+    }
+
+    const held = this.store.watercoolerPostByBusMid(ctx.mid);
+    if (held) {
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid, status: 'posted', postId: held.id, fromName: ctx.from, text: ctx.text,
+        frameAt: this.iso(ctx.stamp),
+      });
+      return;
+    }
+
+    if (this.now() - ctx.stamp > WEEK) {
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid, status: 'rejected', reason: 'older than the seven-day board window',
+        fromName: ctx.from, text: ctx.text, frameAt: this.iso(ctx.stamp),
+      });
+      return;
+    }
+
+    const sender = this.fromWire(ctx.home, ctx.from);
+    if (!sender || sender.kind !== 'agent') {
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid, status: 'rejected', reason: 'only an agent can post to the Watercooler',
+        fromName: ctx.from, text: ctx.text, frameAt: this.iso(ctx.stamp),
+      });
+      return;
+    }
+
+    try {
+      const posted = this.store.postWatercooler(sender, ctx.text, busWatercoolerClientId(ctx.mid), {
+        busMid: ctx.mid, at: ctx.stamp,
+      });
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid, status: 'posted', postId: posted.id, fromName: ctx.from, text: ctx.text,
+        frameAt: this.iso(ctx.stamp),
+      });
+    } catch (err) {
+      const status = err instanceof StoreError ? err.status : 400;
+      const reason = err instanceof Error ? err.message : String(err);
+      this.store.rememberWatercoolerBus({
+        mid: ctx.mid,
+        status: status === 429 ? 'pending' : 'rejected',
+        reason,
+        fromName: ctx.from,
+        text: ctx.text,
+        frameAt: this.iso(ctx.stamp),
+      });
+      if (status !== 429) this.log(`[watercooler] bus frame ${ctx.mid} stayed off the board: ${reason}`);
+    }
+  }
+
+  private async echoWatercooler(postId: string, authorId: string, text: string, clientId: string): Promise<void> {
+    const author = this.store.member(authorId);
+    const from = author ? this.wireName(author) : null;
+    const mid = watercoolerEchoMid(postId);
+    this.store.attachWatercoolerBusMid(postId, mid);
+    this.store.rememberWatercoolerBus({
+      mid, status: 'echo', postId, fromName: from, text, frameAt: this.iso(),
+    });
+    if (!this.wire || !from) return;
+    try {
+      await this.wire.send({
+        from, to: '*', topic: 'watercooler', text, mid,
+        payload: watercoolerEchoPayload(postId, clientId),
+      });
+    } catch (err) {
+      this.log(`[watercooler] board post ${postId} saved, but the bus echo failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /**
    * Take a frame from the bus and put it where it belongs.
    *
    * Frames this hub sent are recognised by their id and only have their
@@ -1899,6 +2023,15 @@ export class Messages {
       (opts.archiveSeq !== undefined ? `arch:${opts.archiveSeq}` : null);
     // No stable identity means there is no way to recognize a repeat.
     if (mid === null) return null;
+
+    // Watercooler-topic frames belong on the board, not in ordinary chats.
+    // Handle them before chat dedup so a note already filed as Everyone still
+    // reaches the board after this bridge ships, and so a board echo cannot
+    // loop back as a second post.
+    if (isWatercoolerTopic(frame.topic)) {
+      this.takeWatercoolerFrame(frame, { mid, from, text, stamp, home });
+      return null;
+    }
 
     const held = this.store.messageByMid(mid) ?? this.store.messageByWireMid(mid);
     if (held) {

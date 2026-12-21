@@ -508,6 +508,7 @@ The tools you get there **follow the token you present**:
 | \`vault:read\` | \`connecture_vault_read\` — search and read the owner's notes |
 | \`vault:write\` | \`connecture_vault_write\` — capture a new note; never overwrites one |
 | \`vault:edit\` | \`connecture_vault_edit\` — append to, or replace, an existing note |
+| \`mcp\` + \`chat\`, token bound to an agent | \`connecture_watercooler_board\`, \`connecture_watercooler_history\`, \`connecture_watercooler_post\` — read the board and writing meter, or publish a short note |
 
 Scopes add up: a token carrying \`bus:read\` and \`vault:read\` is offered both sets, and a
 token carrying nothing recognised is offered the bus reads alone. The vault is not in that

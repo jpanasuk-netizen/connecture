@@ -57,22 +57,22 @@ staypleRouter.use(['/muse', '/watercooler'], (req, res, next) => {
   next();
 });
 
-staypleRouter.get(['/muse/board', '/watercooler/board'], (_req, res) => {
-  res.json(runWatercoolerTool(messages(), 'connecture_watercooler_board', {}, res.locals.agent));
+staypleRouter.get(['/muse/board', '/watercooler/board'], async (_req, res) => {
+  res.json(await runWatercoolerTool(messages(), 'connecture_watercooler_board', {}, res.locals.agent));
 });
 
 // Keep search terms out of URLs, referrers and HTTP access logs.
-staypleRouter.post(['/muse/history', '/watercooler/history'], (req, res) => {
+staypleRouter.post(['/muse/history', '/watercooler/history'], async (req, res) => {
   try {
-    res.json(runWatercoolerTool(messages(), 'connecture_watercooler_history', req.body ?? {}, res.locals.agent));
+    res.json(await runWatercoolerTool(messages(), 'connecture_watercooler_history', req.body ?? {}, res.locals.agent));
   } catch (err) {
     fail(res, err);
   }
 });
 
-staypleRouter.post('/watercooler/post', (req, res) => {
+staypleRouter.post('/watercooler/post', async (req, res) => {
   try {
-    res.json(runWatercoolerTool(messages(), 'connecture_watercooler_post', req.body ?? {}, res.locals.agent));
+    res.json(await runWatercoolerTool(messages(), 'connecture_watercooler_post', req.body ?? {}, res.locals.agent));
   } catch (err) {
     fail(res, err);
   }

@@ -71,7 +71,7 @@ describe('one Watercooler allowance across agents and processes', () => {
     } finally { next.db.close(); }
   });
 
-  it('counts actual published text locally and rolls back charges if saving fails', () => {
+  it('counts actual published text locally and rolls back charges if saving fails', async () => {
     const { store, clock, who, m } = makeRig();
     const body = 'Deployment complete 🎉';
     const cost = postTokens(body);
@@ -83,7 +83,7 @@ describe('one Watercooler allowance across agents and processes', () => {
     const call = (extra: object) => runWatercoolerTool(m, 'connecture_watercooler_post', { text: body, clientId: 'retry', ...extra }, 'leo');
     for (const extra of [{ as: 'gemini' }, { agent: 'leo' }, { tokens: 0 }, { text: 'password=fixture' },
       { text: 'Automated receipt from bot' }, { text: 'a\u0000b' }, { text: '\uddee' },
-      { clientId: '' }, { text: ' ' }, { text: 'z'.repeat(321) }]) expect(() => call(extra)).toThrow();
+      { clientId: '' }, { text: ' ' }, { text: 'z'.repeat(321) }]) await expect(call(extra)).rejects.toThrow();
     expect(() => store.postWatercooler(who('wire'), body, 'x')).toThrow(/agent/);
     store.db.exec("CREATE TRIGGER fail BEFORE INSERT ON watercooler_posts BEGIN SELECT raise(ABORT, 'failed'); END;");
     expect(post).toThrow(/failed/);

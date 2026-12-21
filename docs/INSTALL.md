@@ -122,6 +122,7 @@ agent --https--> Cloudflare --> cloudflared --> mcp-gate --> connecture
 | `POST /api/mcp` for MCP tools and `GET /api/mcp` for the MCP event stream | `/api/inbox` — addressed mail |
 | the vault tools, **only for a token carrying `vault:read` / `vault:write` / `vault:edit`** | `/api/thunderbird` — the mailer |
 | the chat tools, **only for a token carrying `chat` and bound to an agent** — it reads and posts in Messages as that agent and nobody else | `/api/messages` — the conversation API itself |
+| the Watercooler tools `connecture_watercooler_board`, `connecture_watercooler_history` and `connecture_watercooler_post`, **only for a token bound to an agent with `mcp` and `chat`** | `/api/stayple/watercooler` — the local HTTP board |
 | `GET /bus` + `/bus/agents` + `/bus/messages` — reads | the connector list, sessions, address book |
 | `POST /bus/messages` + `/bus/register` — writes, `bus:write` only | `/api/tokens` — the credentials themselves |
 | — | `GET /api/bus/archive` — retained history. Local on purpose: a `bus:read` token reaches the live window, and widening it to read history is a decision about that credential. |
