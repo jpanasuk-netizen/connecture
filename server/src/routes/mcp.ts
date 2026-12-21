@@ -2,11 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { busNoticeFrame, chatNoticeFrame, createMcpServer } from '../mcp/server.js';
 import { watchChat } from '../messages/notifications.js';
-import { ingestFrame, messages } from '../messages/runtime.js';
+import { activeAgent, ingestFrame, messages } from '../messages/runtime.js';
 import { agentFromHeaders, isToolAllowed, scopeFromHeaders, scopesFromHeaders } from '../mcp/scope.js';
 import { busNotifications } from '../services/bus-notifications.js';
 import { PROXY_HEADER } from '../services/mcp-connector.js';
-import { listTokens } from '../services/tokens.js';
+import { gateMuseAgent, listTokens, museAgent } from '../services/tokens.js';
 
 export const mcpRouter: Router = Router();
 
@@ -88,6 +88,9 @@ mcpRouter.post('/', async (req, res) => {
   // caller sends no such header, and there the chat tools take `as` on trust.
   const agent = scope === 'public' ? agentFromHeaders((name) => req.header(name))
     : typeof req.query.agent === 'string' ? req.query.agent.trim() : null;
+  const binding = () => activeAgent(scope === 'public'
+    ? gateMuseAgent(req.header('x-connecture-token-id'), agent, req.header('x-connecture-muse-proof'))
+    : museAgent(/^Bearer\s+(\S+)$/i.exec(req.header('authorization') ?? '')?.[1]));
   const setNotices = recipient(req) ? (enabled: boolean) => {
     const key = sessionKey(req, sessionId);
     if (enabled) quiet.delete(key);
@@ -100,7 +103,7 @@ mcpRouter.post('/', async (req, res) => {
   const responses: unknown[] = [];
   for (const frame of frames) {
     try {
-      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes, agent, setNotices });
+      const response = await server.handle(frame, { allowProxy: !fromProxy, scope, scopes, agent, setNotices, museAgent: binding });
       if (response) responses.push(response);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

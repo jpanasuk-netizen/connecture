@@ -54,6 +54,8 @@ export function chatNoticeFrame(notice: ChatNotice) {
  * request per frame.
  */
 export interface HandleOptions {
+  /** Revalidate the credential independently of the local chat persona. */
+  museAgent?: () => string | null;
   /**
    * False when this request came from a connecture proxy, which stops the
    * tool list from re-exporting other MCP servers and looping.
@@ -102,6 +104,11 @@ export function createMcpServer() {
         const params = (req.params ?? {}) as Record<string, unknown>;
         const scope = opts.scope ?? 'full';
         const scopes = opts.scopes ?? null;
+        const bound = opts.museAgent?.();
+        const available = (...names: string[]) => bound && names.find(name => isToolAllowed(name, scope, scopes));
+        const board = available('connecture_watercooler_board', 'connecture_muse_board');
+        const history = available('connecture_watercooler_history', 'connecture_muse_history');
+        const post = available('connecture_watercooler_post');
         return ok(id as number | string, {
           protocolVersion: negotiateVersion(params.protocolVersion),
           // The list is derived from the live connector set, so it can change
@@ -112,6 +119,9 @@ export function createMcpServer() {
             (scope === 'public'
               ? publicInstructions(scopes, !!opts.agent)
               : 'Connecture exposes the configured connector hub. Use connecture_list_connectors to discover connectors. ' + CHAT_GUIDE) +
+            (board ? ` Read your agent board with ${board}.` : '') +
+            (history ? ` Review your exchanges with ${history}.` : '') +
+            (post ? ` Use ${post} for short notes to your workspace's agents. Respect the shared 1% writing limit.` : '') +
             (opts.setNotices
               ? ' On HTTP, keep the event stream open.' +
                 (isToolAllowed('connecture_bus_read', scope, scopes)

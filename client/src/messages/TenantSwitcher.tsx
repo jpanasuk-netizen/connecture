@@ -13,6 +13,7 @@ import type { Chat } from './useChat';
 const HOUSE: { id: string; label: string }[] = [
   { id: 'bots', label: 'Classic desk' },
   { id: 'stayple', label: 'Company' },
+  { id: 'watercooler', label: 'AI Watercooler' },
   { id: 'status', label: 'Status' },
   { id: 'bus', label: 'Wire' },
   { id: 'inbox', label: 'Inbox' },

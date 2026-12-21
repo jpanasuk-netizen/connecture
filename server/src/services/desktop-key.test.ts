@@ -8,6 +8,7 @@ const desks: string[] = [];
 
 afterEach(() => {
   delete process.env.CONNECTURE_DESKTOP;
+  delete process.env.CONNECTURE_DESKTOP_KEY;
   for (const dir of desks.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -30,6 +31,13 @@ describe('toLocalPath', () => {
 });
 
 describe('publishDesktopKey', () => {
+  it('keeps credentials off the desktop when launched from the Watercooler shortcut', () => {
+    const dir = desk();
+    process.env.CONNECTURE_DESKTOP_KEY = 'off';
+    expect(publishDesktopKey('ct_fixture')).toEqual({ wrote: false, path: null, reason: 'no-desktop' });
+    expect(existsSync(join(dir, DESKTOP_KEY_NAME))).toBe(false);
+  });
+
   it('writes the token as muse.api.key and skips a second identical write', () => {
     const dir = desk();
     const first = publishDesktopKey('ct_desktop_key');

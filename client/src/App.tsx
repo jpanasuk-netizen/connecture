@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+﻿import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { parseDeskHash } from './bots';
 import type { ConnectorView } from './types';
@@ -15,9 +15,11 @@ import { StayplePanel } from './components/StayplePanel';
 import { StatusPanel } from './components/StatusPanel';
 import { MessagesApp } from './messages/MessagesApp';
 
+const WatercoolerPage = lazy(() => import('./components/WatercoolerPage'));
+
 // Messages is the front door: every seat, service and tenant is a conversation.
 // `bots` is the classic desk it grew out of, and the other tabs are the house.
-const TABS = ['messages', 'bots', 'stayple', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+const TABS = ['messages', 'bots', 'stayple', 'watercooler', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tabs the house header lists. Messages and the desk have chrome of their own. */
@@ -80,9 +82,10 @@ export function App() {
     }
   }, []);
 
+  const atCooler = tab === 'watercooler';
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!atCooler) void load();
+  }, [load, atCooler]);
 
   // Keep the hash and the active tab in step, in both directions.
   useEffect(() => {
@@ -179,6 +182,10 @@ export function App() {
   const dialogConnector = dialogFor
     ? (connectors.find((c) => c.id === dialogFor.id) ?? dialogFor)
     : null;
+
+  if (atCooler) {
+    return <Suspense fallback={<p role="status" className="p-6">Opening Watercooler…</p>}><WatercoolerPage /></Suspense>;
+  }
 
   if (tab === 'messages') {
     return (

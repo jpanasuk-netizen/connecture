@@ -17,7 +17,8 @@ describe('the chat tools', () => {
       'channel', 'react', 'claim', 'members', 'status', 'preferences',
     ].map((suffix) => 'connecture_chat_' + suffix));
     for (const name of names) expect(BUILTIN_TOOLS.some((tool) => tool.name === name)).toBe(true);
-    expect(PUBLIC_TOOLS_BY_SCOPE.chat).toEqual(names);
+    expect(PUBLIC_TOOLS_BY_SCOPE.chat).toEqual([...names, 'connecture_watercooler_board',
+      'connecture_watercooler_history', 'connecture_watercooler_post', 'connecture_muse_board', 'connecture_muse_history']);
     const elsewhere = Object.entries(PUBLIC_TOOLS_BY_SCOPE)
       .filter(([scope]) => scope !== 'chat')
       .flatMap(([, tools]) => tools);
@@ -134,7 +135,7 @@ describe('the chat tools on the published endpoint', () => {
 
   it('are offered to a token carrying the chat scope, and to no other', async () => {
     const { isToolAllowed, publicAllowlist, publishesWrites } = await import('../mcp/scope.js');
-    expect(publicAllowlist(['mcp', 'chat'])).toEqual(CHAT_TOOLS.map((tool) => tool.name));
+    expect(publicAllowlist(['mcp', 'chat'])).toEqual(PUBLIC_TOOLS_BY_SCOPE.chat);
     expect(isToolAllowed('connecture_chat_send', 'public', ['mcp', 'bus:read', 'bus:write'])).toBe(false);
     expect(isToolAllowed('connecture_chat_send', 'public', ['mcp', 'chat'])).toBe(true);
     // An unknown list of privileges is the read-only bus, never the chats.

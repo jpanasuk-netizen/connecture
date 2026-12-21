@@ -1,3 +1,4 @@
+import type { AiJournal } from '../messages/journal.js';
 import type {
   ApprovalRequestParams,
   ApprovalUpdatedParams,
@@ -140,6 +141,26 @@ function isNewer(candidate: string | undefined, current: string | null): boolean
 export class MspSessionState {
   private readonly views = new Map<string, SessionViewState>();
   private readonly listeners = new Set<(sessionId: string) => void>();
+  private readonly pending = new Map<Item, NodeJS.Timeout>();
+
+  constructor(private readonly journal?: () => AiJournal) {}
+
+  private observe(view: SessionViewState, item: Item, delta = false) {
+    if (!this.journal || (item.kind !== 'agentMessage' && item.kind !== 'userMessage')) return;
+    if (!delta) {
+      this.journal().item(view.sessionId, item, view.model?.modelId);
+      return;
+    }
+    // Fold token deltas before writing. A final authoritative frame supersedes
+    // the partial text even when it arrives before the timer fires.
+    if (this.pending.has(item)) return;
+    const timer = setTimeout(() => {
+      this.pending.delete(item);
+      if (view.items.includes(item)) this.observe(view, item);
+    }, 250);
+    timer.unref?.();
+    this.pending.set(item, timer);
+  }
 
   /** Notified once per folded frame with the affected session id. */
   subscribe(listener: (sessionId: string) => void): () => void {
@@ -204,11 +225,15 @@ export class MspSessionState {
     const index = view.items.findIndex((i) => i.itemId === incoming.itemId);
     if (index === -1) {
       view.items.push(incoming);
+      this.observe(view, incoming);
       return;
     }
     const current = view.items[index];
     // Replace-iff-higher: the full-item frames are the only revision authority.
-    if (incoming.revision >= current.revision) view.items[index] = incoming;
+    if (incoming.revision >= current.revision) {
+      view.items[index] = incoming;
+      this.observe(view, incoming);
+    }
   }
 
   /**
@@ -241,6 +266,7 @@ export class MspSessionState {
         const existing = view.items.find((i) => i.itemId === itemId);
         if (existing) {
           appendDelta(existing, typeof p.field === 'string' ? p.field : undefined, p.delta);
+          this.observe(view, existing, true);
         } else {
           // A delta can outrun the item that owns it. Materialize a stub so the
           // streamed text is never silently dropped; the durable item/completed
@@ -294,6 +320,7 @@ export class MspSessionState {
       case 'userInput/request':
       case 'userInput/requested': {
         const prompt = params as UserInputRequestParams;
+        this.journal?.().question(prompt);
         const existing = view.userInputs.find((u) => u.userInputId === prompt.userInputId);
         if (existing) Object.assign(existing, prompt);
         else view.userInputs.push({ ...prompt });
@@ -323,6 +350,7 @@ export class MspSessionState {
 
       case 'session/tokenUsage': {
         const usage = params as SessionTokenUsageParams;
+        this.journal?.().usage(usage);
         view.usage = { cumulative: usage.cumulative ?? null, last: usage };
         break;
       }
@@ -399,6 +427,3 @@ export class MspSessionState {
     return [...this.views.values()].flatMap((v) => v.userInputs);
   }
 }
-
-/** One process-wide fold; the host it folds for is a singleton too. */
-export const mspState = new MspSessionState();

@@ -51,7 +51,7 @@ export function geminiSparkSay(text: string): Promise<string | null> {
     child.on('close', (code) => {
       const said = out.trim();
       if (code === 0 && said !== '') {
-        finish(said.slice(0, 4000));
+        finish(said);
         return;
       }
       console.error(`[talk] gemini spark: ${err.trim() || 'no reply'}`);

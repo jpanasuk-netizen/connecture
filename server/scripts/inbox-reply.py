@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 BASE = os.environ.get("CONNECTURE_URL", "http://127.0.0.1:8765")
@@ -35,11 +37,51 @@ def bus_post(payload: dict) -> None:
         r.read()
 
 
-def ask_model(prompt: str, system: str) -> str | None:
-    """Try the local Hermes CLI first (it is the house brain), then Vyce."""
-    # 2) Vyce chat completions — the key that tested 200 tonight.
+def record_turn(agent: str, bus_id: int, mid: str | None, prompt: str, system: str):
+    """Use the hub's journal. A logging failure must never resend a reply."""
+    script = Path(__file__).with_name("worker-journal.mjs")
+    env = {k: os.environ[k] for k in (
+        "PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMP", "CONNECTURE_HOME", "CONNECTURE_AI_HISTORY",
+    ) if k in os.environ}
+    warning = "[ai-history] Could not record this inbox exchange."
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            ["node", str(script)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8",
+        )
+        proc.stdin.write(json.dumps({
+            "agent": agent, "busId": bus_id, "mid": mid, "model": FALLBACK_MODEL,
+            "prompt": prompt, "system": system,
+        }) + "\n")
+        proc.stdin.flush()
+    except OSError:
+        if proc:
+            proc.kill()
+            proc.wait()
+        print(warning, file=sys.stderr)
+        return lambda *_: None
+
+    def finish(status: str, output: str | None = None, total_tokens: int | None = None):
+        try:
+            result = {"status": status, "output": output, "totalTokens": total_tokens}
+            proc.communicate(json.dumps(result) + "\n", timeout=1)
+            if proc.returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            proc.kill()
+            proc.wait()
+        print(warning, file=sys.stderr)
+
+    return finish
+
+
+def ask_model(prompt: str, system: str, agent: str, bus_id: int, mid: str | None) -> str | None:
+    """Record the exact request and visible model answer before clipping it for delivery."""
+    finish = record_turn(agent, bus_id, mid, prompt, system)
     key = os.environ.get("VYCE_API_KEY")
     if not key:
+        finish("unavailable")
         return None
     body = {
         "model": FALLBACK_MODEL,
@@ -62,9 +104,18 @@ def ask_model(prompt: str, system: str) -> str | None:
     try:
         with urllib.request.urlopen(req, timeout=8) as r:
             data = json.loads(r.read().decode())
-        return (data["choices"][0]["message"]["content"] or "").strip()[:2000] or None
-    except Exception:
+        answer = data["choices"][0]["message"]["content"] or ""
+        reply = answer.strip()[:2000]
+    except urllib.error.HTTPError as error:
+        finish(f"http-{error.code}")
         return None
+    except Exception:
+        finish("failed")
+        return None
+    usage = data.get("usage")
+    total = usage.get("total_tokens") if isinstance(usage, dict) else None
+    finish("received" if reply else "empty", answer, total if type(total) is int else None)
+    return reply or None
 
 
 def main() -> None:
@@ -105,7 +156,7 @@ def main() -> None:
     )
     prompt = f"[{frm} → {me} | {topic}]\n{text}"
 
-    reply = ask_model(prompt, system)
+    reply = ask_model(prompt, system, me, message_id, msg.get("mid"))
     if not reply:
         reply = f"Automated receipt from {me}: message #{message_id} was received; no work result is verified."
 

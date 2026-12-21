@@ -1194,7 +1194,10 @@ export class Messages {
     this.hub.setActivity(audience, member.id, 'thinking', `Answering ${asker.name} in ${title}`, conv.id);
     let reply: string | null = null;
     try {
+      // A volunteer can be handed a prompt without being in addressed[].
+      this.store.recordInput(line.id, member.id);
       reply = await this.lanes.reply({
+        trace: { journal: this.store.journal, messageId: line.id },
         member,
         seat: member.busName ?? member.handle,
         line: line.text,
@@ -1933,7 +1936,14 @@ export class Messages {
         conv = this.store.sharedConversation(sender.id, addressee.id);
       }
     }
-    if (!conv) return null;
+    const attempt = {
+      post: { mid, from, to: toRaw || '*', text, thread: frame.thread }, at,
+      status: frame.queued === true ? 'queued' as const : 'delivered' as const, attempt: 1,
+    };
+    if (!conv) {
+      this.store.journal.wire(attempt);
+      return null;
+    }
 
     const history = this.now() - stamp > HISTORY_AGE_MS;
     if (history) this.store.backdate(conv.id, at);
@@ -1943,7 +1953,8 @@ export class Messages {
       text,
       replyTo,
       status: frame.queued === true ? 'queued' : 'delivered',
-      payload: history ? { history: true } : addressee?.kind === 'human' ? { busRecipient: addressee.id }
+      payload: history ? { history: true, ...(addressee?.kind === 'agent' ? { addressed: [addressee.id] } : {}) }
+        : addressee?.kind === 'human' ? { busRecipient: addressee.id }
         : addressee ? { addressed: [addressee.id], busTarget: toRaw } : null,
       mid,
       busId,
@@ -1951,6 +1962,7 @@ export class Messages {
       createdAt: at,
     });
     if (!created) return null;
+    this.store.journal.wire(attempt);
     this.store.touchMember(sender.id, at);
     const fresh = this.store.conversation(conv.id) as ConversationRow;
     if (history) {
@@ -1973,6 +1985,7 @@ export class Messages {
     const own = this.store.messageByMid(mid);
     let row = own ?? this.store.messageByWireMid(mid);
     if (!row) return;
+    if (busId !== null) this.store.journal.confirmWire(mid, row.id);
     const before = row.status;
     if (own) {
       if (busId !== null && (own.busId !== busId || own.busQueued)) {

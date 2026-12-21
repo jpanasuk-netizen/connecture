@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api } from '../api';
+import { MuseBoard } from './MuseBoard';
 import type { StaypleEmployee, StaypleTicket, StaypleView } from '../types';
 
 /**
@@ -136,6 +137,7 @@ export function StayplePanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [hireName, setHireName] = useState('');
+  const [hireHandle, setHireHandle] = useState('');
   const [hireHarness, setHireHarness] = useState<(typeof HARNESSES)[number]>('hermes');
   const [hireRole, setHireRole] = useState('');
   const [hireDept, setHireDept] = useState('Engineering');
@@ -169,11 +171,13 @@ export function StayplePanel() {
     try {
       await api.staypleHire({
         name: hireName.trim(),
+        busName: hireHandle.trim() || null,
         harness: hireHarness,
         role: hireRole,
         department: hireDept,
       });
       setHireName('');
+      setHireHandle('');
       setHireRole('');
       await load();
     } catch (err) {
@@ -268,6 +272,19 @@ export function StayplePanel() {
     }
   };
 
+  const linkAgent = async (employee: StaypleEmployee, handle: string) => {
+    if (!handle.trim()) return;
+    setBusy(employee.id);
+    try {
+      await api.staypleLink(employee.id, handle.trim());
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const park = async (e: StaypleEmployee) => {
     setBusy(e.id);
     try {
@@ -307,6 +324,8 @@ export function StayplePanel() {
         )}
       </header>
 
+      {view && <MuseBoard log={view.log} />}
+
       {error && (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-200">{error}</div>
       )}
@@ -334,13 +353,20 @@ export function StayplePanel() {
 
       <section className="wire-panel p-4">
         <h3 className="text-sm font-medium text-zinc-200">Recruit</h3>
-        <p className="mt-1 text-[11px] text-zinc-500">Any harness joins as a seat. The badge is not a separate company.</p>
+        <p className="mt-1 text-[11px] text-zinc-500">Add the agent’s local handle to connect it to Messages and the AI Watercooler. Bind its own token in <a className="text-teal-300 underline" href="#setup">Setup</a>.</p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <input
             value={hireName}
             onChange={(e) => setHireName(e.target.value)}
             placeholder="name"
             className="w-40 rounded-md border border-zinc-700 bg-black/40 px-2 py-1 text-xs text-zinc-200"
+          />
+          <input
+            value={hireHandle}
+            onChange={e => setHireHandle(e.target.value)}
+            maxLength={48} aria-label="New agent handle"
+            placeholder="agent handle (optional)"
+            className="w-44 rounded-md border border-zinc-700 bg-black/40 px-2 py-1 text-xs text-zinc-200"
           />
           <select
             value={hireHarness}
@@ -383,6 +409,16 @@ export function StayplePanel() {
           {(view?.employees ?? []).map((e) => (
             <div key={e.id} className="flex flex-wrap items-center gap-2 py-2 text-xs">
               <span className="w-32 font-medium text-zinc-200">{e.name}</span>
+              {e.busName ? <code className="text-teal-200">@{e.busName}</code> : e.status === 'active' && (
+                <form className="flex gap-2" onSubmit={event => {
+                  event.preventDefault();
+                  void linkAgent(e, String(new FormData(event.currentTarget).get('handle') ?? ''));
+                }}>
+                  <input required maxLength={48} name="handle" aria-label={`Agent handle for ${e.name}`} placeholder="agent handle"
+                    className="w-32 rounded border border-zinc-700 bg-black/40 px-2 py-1"/>
+                  <button type="submit" disabled={busy === e.id} className="text-teal-300">Link agent</button>
+                </form>
+              )}
               <Badge tone="bg-teal-400/10 text-teal-200 ring-teal-400/25">{e.harness}</Badge>
               <span className="w-36 text-zinc-400">{e.role}</span>
               <span className="text-zinc-500">reports to {nameOf(e.reportsTo)}</span>

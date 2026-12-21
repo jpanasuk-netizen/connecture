@@ -27,7 +27,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 
 const args = process.argv.slice(2);
 function flag(name, fallback) {
@@ -731,6 +731,13 @@ p{color:#a1a1aa}a{color:#a78bfa}code{background:#1f1f23;padding:.1rem .35rem;bor
     // so they have to travel with the request. Overwritten, never appended to:
     // a caller that sets this header itself gets our value, not its own.
     headers['x-connecture-scopes'] = identity.scopes.join(',');
+    // A local client can also set headers and see token IDs. Prove that
+    // the gate verified this binding without forwarding a reusable secret.
+    if (identity.agent && identity.scopes.includes('chat') && presented(req)) {
+      const proof = createHmac('sha256', hashSecret(given))
+        .update(JSON.stringify(['muse', identity.id, identity.agent, now])).digest('hex');
+      headers['x-connecture-muse-proof'] = `${now}.${proof}`;
+    }
   }
   allow(ctx);
   forward(req, res, new URL(url.pathname + url.search, upstream), headers);

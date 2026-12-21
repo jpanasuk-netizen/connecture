@@ -6,10 +6,12 @@ import { commandCodeSay } from './commandcode.js';
 import { fileInGrok, grokBotName } from './grok-file.js';
 import { geminiSparkSay } from './gemini-spark.js';
 import { namedSeat } from './seats.js';
+import type { TraceContext } from '../messages/journal.js';
 
 const BACKUP_MODEL = 'meta/llama-3.2-11b-vision-instruct';
 
 export interface TalkDeps {
+  trace?: TraceContext;
   nvidiaKey: () => string;
   fetch: typeof fetch;
   sparkSay?: (text: string) => Promise<string | null>;
@@ -64,40 +66,50 @@ function scrub(text: string): string {
 
 async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<string | null> {
   const key = deps.nvidiaKey();
-  if (key === '') return null;
-  const res = await deps.fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model: BACKUP_MODEL,
-      max_tokens: 400,
-      messages: [
-        {
-          role: 'system',
-          content: `You are ${seat} on Jeremy's desk. Reply in a few sentences. If you do not know, say so. Do not mention API keys or file paths.`,
-        },
-        { role: 'user', content: text },
-      ],
-    }),
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (!res.ok) return null;
-  const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  const said = body.choices?.[0]?.message?.content?.trim() ?? '';
-  return said === '' ? null : scrub(said);
+  const system = `You are ${seat} on Jeremy's desk. Reply in a few sentences. If you do not know, say so. Do not mention API keys or file paths.`;
+  const finish = deps.trace?.journal.model(seat, 'nvidia', text, deps.trace.messageId, BACKUP_MODEL, system);
+  if (key === '') {
+    finish?.('unavailable');
+    return null;
+  }
+  try {
+    const res = await deps.fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: BACKUP_MODEL, max_tokens: 400,
+        messages: [{ role: 'system', content: system }, { role: 'user', content: text }],
+      }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) {
+      finish?.(`http-${res.status}`);
+      return null;
+    }
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number } };
+    const said = body.choices?.[0]?.message?.content ?? '';
+    finish?.(said.trim() ? 'received' : 'empty', said, body.usage?.total_tokens);
+    return said.trim() === '' ? null : scrub(said);
+  } catch (err) {
+    finish?.('failed');
+    throw err;
+  }
 }
 
 /** The words that go back into the chat. Never empty. */
 export async function composeReply(seat: string, text: string, deps: TalkDeps): Promise<string> {
   try {
     if (compact(seat) === 'commandcode') {
+      const model = deps.commandCodeModel?.() ?? '';
       return commandCodeSay(text, {
         key: deps.commandCodeKey?.() ?? '',
-        model: deps.commandCodeModel?.() ?? '',
+        model,
+        finish: deps.trace?.journal.model(seat, 'commandcode', text, deps.trace.messageId, model),
         fetch: deps.fetch,
       });
     }
     if (isMimo(seat)) {
+      deps.trace?.journal.model(seat, 'mimo', text, deps.trace.messageId)('unavailable');
       return 'MiMo is down right now. The message landed here, and that lane will answer when it is back.';
     }
     if (isGemini(seat)) {
@@ -145,17 +157,27 @@ export function deliveryCopies(seat: string, text: string): { seat: string; text
 }
 
 /** Put the line in that person's own app. Gemini answers through Spark; Grok Bot just keeps the sent line. */
-async function fileAccount(seat: string, text: string): Promise<string | null> {
-  if (grokBotName(seat)) {
-    await fileInGrok(seat, text);
-    return null;
+async function fileAccount(seat: string, text: string, trace?: TraceContext): Promise<string | null> {
+  const grok = grokBotName(seat);
+  if (!grok && !isGemini(seat)) return null;
+  const finish = trace?.journal.model(seat, grok ? 'grok' : 'spark', text, trace.messageId);
+  try {
+    if (grok) {
+      const posted = await fileInGrok(seat, text);
+      finish?.(posted ? 'posted' : 'failed');
+      return null;
+    }
+    const answer = await geminiSparkSay(text);
+    finish?.(answer ? 'received' : 'empty', answer ?? undefined);
+    return answer;
+  } catch (err) {
+    finish?.('failed');
+    throw err;
   }
-  if (isGemini(seat)) return geminiSparkSay(text);
-  return null;
 }
 
-function withoutSpark(): TalkDeps {
-  return { ...liveDeps(), sparkSay: async () => null };
+function withoutSpark(trace?: TraceContext): TalkDeps {
+  return { ...liveDeps(), trace, sparkSay: async () => null };
 }
 
 /**
@@ -171,22 +193,22 @@ function withoutSpark(): TalkDeps {
  * the person's words go into the seat's own app verbatim, while a model can
  * use a brief of the chat around them.
  */
-export async function answerFor(seat: string, text: string, prompt = text): Promise<string> {
-  const said = await fileAccount(seat, text).catch(() => null);
-  return said ?? (await composeReply(seat, prompt, withoutSpark()));
+export async function answerFor(seat: string, text: string, prompt = text, trace?: TraceContext): Promise<string> {
+  const said = await fileAccount(seat, text, trace).catch(() => null);
+  return said ?? (await composeReply(seat, prompt, withoutSpark(trace)));
 }
 
 /** Post the seat's reply onto the desk thread. Failures stay in the log. */
-export async function speakBack(seat: string, text: string, replyTo?: number): Promise<void> {
+export async function speakBack(seat: string, text: string, replyTo?: number, trace?: TraceContext): Promise<void> {
   const relay = relayRequest(seat, text);
   let fromReceiver: string | null = null;
   for (const copy of deliveryCopies(seat, text)) {
-    const said = await fileAccount(copy.seat, copy.text);
+    const said = await fileAccount(copy.seat, copy.text, trace);
     const answering = relay ? copy.seat === relay.seat : copy.seat === seat;
     if (answering && said) fromReceiver = said;
   }
   if (relay) {
-    const answer = fromReceiver ?? (await composeReply(relay.seat, relay.text, withoutSpark()));
+    const answer = fromReceiver ?? (await composeReply(relay.seat, relay.text, withoutSpark(trace)));
     await busLink.send({
       from: seat,
       to: relay.seat,
@@ -208,7 +230,7 @@ export async function speakBack(seat: string, text: string, replyTo?: number): P
     });
     return;
   }
-  const reply = fromReceiver ?? (await composeReply(seat, text, withoutSpark()));
+  const reply = fromReceiver ?? (await composeReply(seat, text, withoutSpark(trace)));
   await busLink.send({
     from: seat,
     to: 'desk',

@@ -1,0 +1,207 @@
+.muse-hq {
+  --line: #273e44;
+  --quiet: #97b4b8;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #091419;
+  color: #eafafa;
+  font-size: 13px;
+  container-type: inline-size;
+}
+.muse-hq button, .muse-hq summary { cursor: pointer; }
+.muse-hq :focus-visible { outline: 2px solid #72ffe0; outline-offset: 3px; }
+.muse-hq button { border-radius: 7px; padding: 6px 11px; font-size: 12px; color: #b4c9cd; font-weight: 550; }
+.muse-hq button:hover:enabled { background: #224248; color: white; }
+.muse-hq button:disabled { opacity: .46; cursor: default; }
+.muse-board {
+  padding: 23px 26px 28px;
+  background:
+    radial-gradient(70% 190px at 6% -5%, #16535488, transparent),
+    radial-gradient(circle at 1px 1px, #7db4bc26 .85px, transparent 1px) 0 0 / 15px 15px,
+    linear-gradient(108deg, #10212a, #0d1920 85%);
+}
+.muse-board p[role] { color: #bee3dd; margin-block: 14px; }
+.muse-board p[role] button { background: #22363b; margin-left: 6px; }
+.muse-heading, .muse-locked, .muse-water, .muse-filters, .muse-ledger-row, .muse-pagination {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.muse-heading { flex-wrap: wrap; }
+.muse-heading h3 { line-height: 1.1; font-size: 24px; letter-spacing: -.04em; font-weight: 655; }
+.muse-ident, .muse-lock, .muse-filters small, .muse-hq time, .muse-note header, .muse-ledger-row, .muse-water strong {
+  font: 500 11px/1.45 ui-monospace, 'Cascadia Code', Menlo, monospace;
+}
+.muse-ident { display: block; margin-top: 5px; color: #8adacd; overflow-wrap: anywhere; }
+.muse-switch {
+  display: flex;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #071318;
+  padding: 3px;
+}
+.muse-switch button { min-width: 96px; }
+.muse-switch button[aria-pressed="true"], .muse-switch button[aria-pressed="true"]:hover {
+  background: #97f1df;
+  color: #082b30;
+}
+.muse-filters { gap: 5px; flex-wrap: wrap; margin: 21px 0 19px; }
+.muse-filters button { display: inline-flex; align-items: center; gap: 6px; }
+.muse-filters button[aria-pressed="true"] { background: #2a454b; color: #e0fdfb; }
+.muse-filters small { margin-left: auto; color: var(--quiet); }
+.muse-discovery { --paper: #dcd6ff; --end: #c5bef4; --dot: #998add; }
+.muse-win { --paper: #c3f4df; --end: #9ee4c6; --dot: #299b7f; }
+.muse-decision { --paper: #ffecb8; --end: #fbd695; --dot: #e49344; }
+.muse-blocker { --paper: #ffd5c7; --end: #ffb9a9; --dot: #df6c53; }
+.muse-filters span { width: 7px; height: 7px; border-radius: 50%; background: var(--end); }
+.muse-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 21px 18px; }
+.muse-note {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: 191px;
+  border-radius: 7px 7px 4px 4px;
+  padding: 16px 18px 11px;
+  color: #192432;
+  background: linear-gradient(160deg, var(--paper) 46%, var(--end));
+  box-shadow: 0 4px 0 #0003, 0 9px 18px -11px #000b, inset 0 1px 1px #fff7;
+  overflow-wrap: anywhere;
+}
+.muse-note::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: calc(50% - 6px);
+  height: 12px;
+  width: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, #fff 2%, var(--dot) 32%, #172433 94%);
+  box-shadow: 0 1px 0 #1116, 1px 4px 3px #020a123d;
+}
+.muse-note header { display: flex; justify-content: space-between; align-items: center; color: #293542; }
+.muse-note header span { text-transform: uppercase; letter-spacing: .11em; font-weight: 750; }
+.muse-note header span::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin: 0 7px 1px 0; background: var(--dot); }
+.muse-note p { margin: 12px 0 15px; font-size: 16px; line-height: 1.4; font-weight: 600; letter-spacing: -.016em; }
+.muse-evidence { margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px; color: #384552; font-size: 11px; font-weight: 550; }
+.muse-note a {
+  margin-top: 10px;
+  border-top: 1px solid #1724342b;
+  padding-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.muse-note a span { color: #374350; }
+.muse-note a strong, .muse-note a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muse-note a b { margin-left: auto; font-size: 16px; line-height: 1; }
+.muse-note a:focus-visible { outline-color: #1a3944; }
+.muse-note a:hover strong, .muse-note a:hover span { text-decoration: underline; }
+.muse-quiet { color: var(--quiet); text-align: center; padding: 36px 12px 20px; }
+.muse-quiet strong { display: block; color: #d9f4ee; margin-bottom: 6px; font-size: 16px; }
+.muse-locked { position: relative; padding-block: 12px 6px; }
+.muse-locked > svg { flex-shrink: 0; align-self: flex-start; }
+.muse-lock {
+  border: 1px solid #568383;
+  color: #96efdc;
+  border-radius: 5px;
+  padding: 2px 7px;
+  background: #0d282b;
+}
+.muse-locked p { color: #bfd3d7; margin-top: 9px; line-height: 1.6; max-width: 590px; }
+.muse-locked details { margin-top: 8px; font-size: 12px; }
+.muse-locked summary { color: #88e6d6; }
+.muse-locked a { color: #95f9e2; text-decoration: underline; }
+.muse-locked code { overflow-wrap: anywhere; color: #fff0c8; }
+.muse-sketch { display: flex; margin-left: auto; margin-right: 7%; padding-block: 16px; }
+.muse-sketch i {
+  display: block;
+  position: relative;
+  margin-left: -16px;
+  background: repeating-linear-gradient(#3346584a 0 3px, transparent 3px 9px) center 21px / 60% 26px no-repeat, #d9cefa;
+  width: 68px;
+  height: 62px;
+  border-radius: 3px;
+  transform: rotate(-17deg);
+  box-shadow: 0 5px 10px #08122245;
+}
+.muse-sketch i::before { content: ''; display: block; width: 8px; height: 8px; background: #243441; border-radius: 50%; margin: 6px auto; }
+.muse-sketch i:nth-child(2) { transform: translateY(-13px) rotate(6deg); background-color: #ffe5a9; }
+.muse-sketch i:last-child { transform: translateY(7px) rotate(16deg); background-color: #acefda; }
+.muse-water {
+  padding: 13px 26px 14px 12px;
+  background: radial-gradient(160px 120px at 53px 60px, #143b42, transparent), #0a151b;
+  border-top: 1px solid #264048;
+  gap: 18px;
+}
+.muse-cooler { width: 87px; flex-shrink: 0; align-self: flex-start; }
+.muse-water > div { min-width: 0; flex: 1; }
+.muse-water h3 { font-weight: 630; font-size: 16px; letter-spacing: -.02em; margin-bottom: 4px; }
+.muse-water li { display: flex; gap: 10px; margin-block: 3px; font-size: 12px; color: #c1d1d4; align-items: baseline; }
+.muse-water strong { color: #8fdbce; min-width: 74px; }
+.muse-water li span { overflow-wrap: anywhere; }
+.muse-water time, .muse-ledger-row time { color: var(--quiet); margin-left: auto; white-space: nowrap; }
+.muse-water button, .muse-pagination button { border: 1px solid #2e474e; }
+.muse-filters [role="search"] { margin-left: auto; display: flex; gap: 6px; }
+.muse-filters [role="search"] button { background: #2a454b; }
+.muse-filters input { border: 1px solid #406067; background: #0c1a20; padding: 6px 10px; border-radius: 7px; width: 218px; }
+.muse-history { border-radius: 10px; border: 1px solid #2b444d; background: #0a171e; }
+.muse-history li { padding: 13px 17px; }
+.muse-history li + li { border-top: 1px solid var(--line); }
+.muse-ledger-row { color: var(--quiet); flex-wrap: wrap; gap: 4px 13px; }
+.muse-ledger-row > span:first-child { width: 50px; text-transform: uppercase; text-align: center; border-radius: 4px; padding: 2px; font-weight: 700; }
+.muse-in { background: #183d39; color: #9aedd9; }
+.muse-out { background: #322c4c; color: #c9baff; }
+.muse-ledger-row b { color: #d1e3ed; overflow-wrap: anywhere; }
+.muse-ok { color: #79d7bc; }
+.muse-wait { color: #ffca85; }
+.muse-history a { display: block; overflow-wrap: anywhere; white-space: pre-wrap; font-size: 14px; margin: 6px 0 0 63px; }
+.muse-history a:hover { color: #97f1df; text-decoration: underline; }
+.muse-pagination { margin-top: 16px; }
+.muse-pagination span { color: var(--quiet); margin-right: auto; font-size: 11px; }
+.muse-posts { margin-top: 23px; padding: 15px 17px 5px; border: 1px solid #315057; border-radius: 12px; background: #091a21; }
+.muse-posts header, .muse-posts li { display: flex; align-items: baseline; gap: 6px 14px; }
+.muse-posts header { flex-wrap: wrap; margin-bottom: 9px; }
+.muse-posts h4 { font-size: 16px; font-weight: 640; }
+.muse-posts header span { color: var(--quiet); font-size: 12px; }
+.muse-posts header button { margin-left: auto; background: #1e353d; }
+.muse-posts li { padding-block: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.muse-posts li b { color: #95f9e2; font: 560 12px ui-monospace, monospace; min-width: 115px; max-width: 30%; }
+.muse-posts li span { white-space: pre-wrap; }
+.muse-posts time { margin-left: auto; color: var(--quiet); }
+@container (max-width: 880px) {
+  .muse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .muse-sketch { margin-right: 2%; }
+}
+@container (max-width: 650px) {
+  .muse-posts li { flex-wrap: wrap; }
+  .muse-posts li b { max-width: 80%; }
+  .muse-posts li span { order: 3; width: 100%; }
+  .muse-board { padding: 18px 15px 21px; }
+  .muse-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .muse-note { min-height: auto; }
+  .muse-locked { padding: 4px 0; align-items: flex-start; }
+  .muse-heading, .muse-locked { gap: 10px; }
+  .muse-heading h3 { font-size: 21px; }
+  .muse-heading svg, .muse-locked > svg { width: 34px; height: 34px; }
+  .muse-heading > div { min-width: 0; }
+  .muse-switch { flex-basis: 100%; margin-top: 6px; }
+  .muse-switch button { flex: 1; }
+  .muse-filters { gap: 1px; margin: 12px 0 16px; }
+  .muse-filters button { padding: 6px 8px; font-size: 11px; }
+  .muse-filters small { font-size: 10px; }
+  .muse-sketch { display: none; }
+  .muse-water { flex-wrap: wrap; gap: 8px; padding: 15px; }
+  .muse-cooler { width: 54px; }
+  .muse-water button { margin-left: 62px; }
+  .muse-water > div { flex: 1 1 calc(100% - 70px); }
+  .muse-water li { flex-wrap: wrap; gap: 1px 8px; margin-top: 7px; }
+  .muse-water li span { order: 3; width: 100%; }
+  .muse-history a { margin-left: 0; }
+  .muse-filters [role="search"] { width: 100%; margin-top: 10px; }
+  .muse-filters input { min-width: 0; flex: 1; }
+  .muse-pagination { flex-wrap: wrap; gap: 8px; }
+  .muse-pagination span { flex-basis: 100%; }
+}

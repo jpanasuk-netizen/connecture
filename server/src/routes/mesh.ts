@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { messages } from '../messages/runtime.js';
 import { busLink } from '../services/bus-link.js';
 import { collectWeek, lastCollect } from '../services/bus-collect.js';
 import { bootstrapSeats, listen, meshStatus } from '../services/bus-mesh.js';
@@ -151,7 +152,8 @@ meshRouter.post('/dm', async (req, res) => {
     const seat = parsed.value.to;
     const said = parsed.value.text;
     const replyTo = result.id ?? undefined;
-    void speakBack(seat, said, replyTo).catch((err) => {
+    const store = messages().store;
+    void speakBack(seat, said, replyTo, { journal: store.journal, messageId: store.messageByMid(result.mid)?.id }).catch((err) => {
       console.error(`[talk] ${seat}: ${err instanceof Error ? err.message : String(err)}`);
     });
   }

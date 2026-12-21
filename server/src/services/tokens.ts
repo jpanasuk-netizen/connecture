@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import {
   appendFileSync,
   chmodSync,
@@ -241,6 +241,27 @@ export function verifyToken(secret: string): { ok: true; token: TokenRecord } | 
   if (!found) return { ok: false, reason: 'unknown' };
   if (found.revokedAt) return { ok: false, reason: 'revoked' };
   return { ok: true, token: found };
+}
+
+/** Only an active, explicitly agent-bound chat credential can open Muse.
+ * A name on a loopback URL, a token ID and an MCP session ID are public. */
+export function museAgent(secret: string | undefined): string | null {
+  if (!secret) return null;
+  const result = verifyToken(secret);
+  if (!result.ok) return null;
+  const { agent, scopes } = result.token;
+  return agent && scopes.includes('mcp') && scopes.includes('chat') ? agent : null;
+}
+
+export function gateMuseAgent(id?: string, agent?: string | null, proof?: string): string | null {
+  if (!id || !agent || !proof || !/^\d{13}\.[a-f0-9]{64}$/.test(proof)) return null;
+  const [time, signature] = proof.split('.');
+  if (Math.abs(Date.now() - Number(time)) > 30_000) return null;
+  const token = load().tokens.find((t) => t.id === id && t.agent === agent && !t.revokedAt);
+  if (!token?.scopes.includes('mcp') || !token.scopes.includes('chat')) return null;
+  const expected = createHmac('sha256', token.hash)
+    .update(JSON.stringify(['muse', id, agent, Number(time)])).digest('hex');
+  return timingSafeEqualHex(expected, signature) ? agent : null;
 }
 
 /** Compare two hex digests without leaking where they diverge. */

@@ -1,5 +1,5 @@
 import type { McpToolDefinition, McpToolResult } from './protocol.js';
-import { CHAT_TOOLS, isChatTool, runChatTool } from '../messages/tools.js';
+import { CHAT_TOOLS, WATERCOOLER_TOOLS, isChatTool, isWatercoolerTool, runChatTool, runWatercoolerTool } from '../messages/tools.js';
 import { listConnectors, testConnector } from '../services/connectors.js';
 import { CONNECTORS } from '../registry.js';
 import { customStore } from '../custom.js';
@@ -339,6 +339,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
   // Messages: how an agent sees what every chat is doing, and pitches in.
   // The gate sets the chat identity from the presenting token.
   ...CHAT_TOOLS,
+  ...WATERCOOLER_TOOLS,
 ];
 
 export interface ToolListing {
@@ -355,6 +356,7 @@ export interface ToolListing {
  * connector pointing back at this endpoint from recursing forever.
  */
 export interface ToolOptions {
+  museAgent?: () => string | null;
   allowProxy?: boolean;
   /** 'public' for a request that came through the gate. Absent means the local mount. */
   scope?: 'full' | 'public';
@@ -393,11 +395,12 @@ export async function listTools(opts: ToolOptions = {}): Promise<ToolListing> {
     generatedTools(),
     allowProxy ? proxiedTools() : Promise.resolve({ tools: [], failures: [] }),
   ]);
+  const builtin = opts.museAgent?.() ? BUILTIN_TOOLS : BUILTIN_TOOLS.filter((t) => !isWatercoolerTool(t.name));
   return {
-    tools: [...BUILTIN_TOOLS, ...api.tools.map((t) => t.tool), ...mcp.tools.map((t) => t.tool)],
+    tools: [...builtin, ...api.tools.map((t) => t.tool), ...mcp.tools.map((t) => t.tool)],
     failures: [...api.failures, ...mcp.failures],
     counts: {
-      builtin: BUILTIN_TOOLS.length,
+      builtin: builtin.length,
       api: api.tools.length,
       mcp: mcp.tools.length,
     },
@@ -469,6 +472,12 @@ export async function callTool(
   opts: ToolOptions = {},
 ): Promise<McpToolResult> {
   try {
+    if (isWatercoolerTool(name)) {
+      const { messages } = await import('../messages/runtime.js');
+      const agent = opts.museAgent?.();
+      if (!agent) return errorText('The Watercooler requires an active agent credential with mcp and chat scopes.');
+      return text(runWatercoolerTool(messages(), name, args, agent));
+    }
     if (isChatTool(name)) {
       // Loaded on first use: the conversation store is opened by the runtime,
       // and a process that never touches a chat tool should not open it.

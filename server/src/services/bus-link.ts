@@ -231,18 +231,24 @@ export class BusLink extends EventEmitter {
   async send(input: BusPost, opts: { queueOnFailure?: boolean } = {}): Promise<SendResult> {
     const mid = input.mid?.trim() || newMid();
     const post: BusPost = { ...input, mid, to: input.to ?? '*', topic: input.topic ?? 'default' };
+    this.emit('attempt', { post, status: 'sending', attempt: 1 });
     try {
       const sent = await this.deps.send(post);
       this.markUp();
       this.sentSinceStart += 1;
       const message: BusMessage = { ...post, ...sent, mid };
       this.emit('frame', message, { source: 'bus' });
+      this.emit('attempt', { post, status: 'delivered', attempt: 1 });
       return { delivered: true, queued: false, id: sent.id ?? null, mid, message };
     } catch (err) {
       this.markDown(err);
-      if (opts.queueOnFailure === false) throw err;
+      if (opts.queueOnFailure === false) {
+        this.emit('attempt', { post, status: 'failed', attempt: 1 });
+        throw err;
+      }
       const message = this.enqueue(post);
       this.emit('frame', message, { source: 'outbox' });
+      this.emit('attempt', { post, status: 'queued', attempt: 1 });
       this.schedule();
       return { delivered: false, queued: true, id: null, mid, message };
     }
@@ -262,6 +268,7 @@ export class BusLink extends EventEmitter {
     if (this.data.outbox.length > OUTBOX_CAP) {
       const dropped = this.data.outbox.splice(0, this.data.outbox.length - OUTBOX_CAP);
       this.droppedSinceStart += dropped.length;
+      for (const d of dropped) this.emit('attempt', { post: d.post, status: 'dropped', attempt: 1 + d.attempts, at: d.queuedAt });
       this.emit('dropped', dropped);
     }
     this.persist();
@@ -309,6 +316,8 @@ export class BusLink extends EventEmitter {
       while (this.data.outbox.length > 0) {
         const head = this.data.outbox[0];
         head.attempts += 1;
+        const retry = { post: head.post, attempt: 1 + head.attempts, at: head.queuedAt };
+        this.emit('attempt', { ...retry, status: 'sending' });
         try {
           const sent = await this.deps.send(head.post);
           this.data.outbox.shift();
@@ -316,7 +325,9 @@ export class BusLink extends EventEmitter {
           drained += 1;
           this.drainedSinceStart += 1;
           this.emit('drained', { mid: head.mid, id: sent.id ?? null });
+          this.emit('attempt', { ...retry, status: 'delivered' });
         } catch (err) {
+          this.emit('attempt', { ...retry, status: 'queued' });
           head.lastError = err instanceof Error ? err.message : String(err);
           this.markDown(err);
           break;

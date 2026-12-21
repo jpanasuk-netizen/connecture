@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -228,7 +228,79 @@ const MIGRATIONS: string[] = [
   -- A multi-mention sends one frame per agent. They can arrive at different times.
   ALTER TABLE wire_links ADD COLUMN recipient TEXT;
   `,
+  `
+  -- A message may be one agent's output and several agents' inputs.
+  -- Keep references, not another copy of each chat transcript.
+  CREATE TABLE IF NOT EXISTS ai_messages (
+    cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL REFERENCES members(id),
+    message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    direction TEXT NOT NULL CHECK(direction IN ('in','out')),
+    UNIQUE(agent, message_id)
+  );
+  CREATE INDEX IF NOT EXISTS ai_messages_page ON ai_messages(agent, cursor);
+  CREATE INDEX IF NOT EXISTS ai_messages_source ON ai_messages(message_id);
+  CREATE TABLE IF NOT EXISTS muse_pins (
+    message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    checked_at TEXT,
+    priority INTEGER CHECK(priority BETWEEN 0 AND 3)
+  );
+  CREATE INDEX IF NOT EXISTS muse_recent ON muse_pins(created_at);
+
+  -- Local diagnostics only. Provider prompts, MSP items and wire attempts
+  -- never enter message search, the watercooler, or the agent-facing tools.
+  CREATE TABLE IF NOT EXISTS ai_traces (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    event TEXT,
+    agent TEXT NOT NULL,
+    peer TEXT,
+    model TEXT,
+    session_id TEXT,
+    turn_id TEXT,
+    message_id TEXT,
+    system_text TEXT,
+    input TEXT,
+    output TEXT,
+    status TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 1,
+    revision INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS ai_traces_time ON ai_traces(created_at);
+  CREATE INDEX IF NOT EXISTS ai_traces_turn ON ai_traces(session_id, turn_id);
+  CREATE INDEX IF NOT EXISTS ai_traces_message ON ai_traces(message_id);
+  `,
+  `
+  -- A single ledger for all HTTP, stdio and worker processes on this host.
+  -- Only provider receipts fund the observed pool. No prompt text lives here.
+  CREATE TABLE IF NOT EXISTS watercooler_usage (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('work','post','curation')),
+    tokens INTEGER NOT NULL CHECK(typeof(tokens) = 'integer' AND tokens > 0)
+  );
+  CREATE INDEX IF NOT EXISTS watercooler_day ON watercooler_usage(day, kind);
+
+  -- Explicit agent posts are confined to one workspace. They never enter
+  -- general chat, search, the bus, the HQ activity log or the curation queue.
+  CREATE TABLE IF NOT EXISTS watercooler_posts (
+    id TEXT PRIMARY KEY REFERENCES watercooler_usage(id),
+    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+    author TEXT NOT NULL REFERENCES members(id),
+    client_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(author, client_id)
+  );
+  CREATE INDEX IF NOT EXISTS watercooler_recent ON watercooler_posts(tenant_id, created_at);
+  `,
 ];
+
+export const DATABASE_VERSION = MIGRATIONS.length;
 
 /**
  * Full-text search, when this build of SQLite has FTS5. It is a separate table
@@ -285,7 +357,12 @@ export function openDatabase(path = defaultDatabasePath()): OpenedDatabase {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const Ctor = sqlite();
   const db = new Ctor(path);
-  if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
+  if (path !== ':memory:') {
+    // The database now contains private model prompts. SQLite derives new
+    // WAL file permissions from the main file's mode on Unix.
+    if (process.platform !== 'win32') chmodSync(path, 0o600);
+    db.exec('PRAGMA journal_mode = WAL');
+  }
   db.exec('PRAGMA foreign_keys = ON');
   db.exec('PRAGMA busy_timeout = 3000');
 
