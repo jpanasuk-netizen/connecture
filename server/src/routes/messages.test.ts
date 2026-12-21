@@ -112,6 +112,42 @@ describe('tenants and members', () => {
 });
 
 describe('conversations', () => {
+  it('creates a channel, pages activity, and coordinates a thread by message id', async () => {
+    const made = await h.post('/channels', { name: 'Release', members: ['leo'] });
+    expect(made.status).toBe(201);
+    const channel = made.body.conversation;
+    expect(channel).toMatchObject({ channel: 'release', title: '#release' });
+    expect((await h.post('/channels', { name: '#release' })).status).toBe(409);
+    const { message: root } = await rig.m.send(rig.who('leo'), channel.id, { text: '@desk pick a time' });
+    const { message: second } = await rig.m.send(rig.who('leo'), channel.id, { text: '@desk choose a name' });
+    const latest = (await h.get('/inbox?limit=1')).body;
+    expect(latest).toMatchObject({ hasMore: true, items: [{ message: { id: second.id }, reason: 'mention' }] });
+    const before = (await h.get('/inbox?limit=1&before=' + latest.items[0].cursor)).body;
+    expect(before.items[0].message.id).toBe(root.id);
+    expect((await h.post('/messages/' + second.id + '/ack', {})).body.ok).toBe(true);
+    expect((await h.get('/inbox?limit=1')).body.items[0].message.id).toBe(root.id);
+    const send = () => h.post('/conversations/' + channel.id + '/messages', {
+      replyTo: root.id, text: 'Tomorrow at noon', clientId: 'local-1',
+    });
+    const reply = (await send()).body.message;
+    expect((await send()).body.message.id).toBe(reply.id);
+    const claim = '/messages/' + reply.id + '/claim';
+    expect((await h.post(claim, { action: 'claim' })).body.message).toMatchObject({
+      id: root.id, claim: { owner: rig.desk.id, state: 'claimed' },
+    });
+    expect((await h.get('/claims')).body.claims[0].message.id).toBe(root.id);
+    expect((await h.get('/messages/' + reply.id + '/thread')).body).toMatchObject({
+      root: { id: root.id, replyCount: 2 },
+      replies: [{ id: reply.id }, { sender: 'house/leo', replyTo: reply.id, threadRoot: root.id }], hasMore: false,
+    });
+    await h.post('/tenants', { name: 'Studio' });
+    expect((await h.get('/messages/' + reply.id + '/thread?tenant=studio')).status).toBe(404);
+    expect((await h.post(claim + '?tenant=studio', { action: 'complete' })).status).toBe(404);
+    expect((await h.get('/claims?tenant=studio')).body.claims).toEqual([]);
+    expect((await h.post(claim, { action: 'complete' })).body.message.claim.state).toBe('done');
+    expect((await h.get('/claims')).body.claims).toEqual([]);
+  });
+
   it('starts a direct chat, reuses it, and lists it', async () => {
     const first = await h.post('/conversations', { members: ['leo'] });
     expect(first.status).toBe(201);

@@ -4,13 +4,15 @@
 
 One desk. Every bot. You stop hopping apps just to say something.
 
-**It opens on Messages.** Every seat, every part of connecture and every tenant
-is a conversation: a list of chats, a thread of bubbles, tapbacks, typing dots,
-read receipts. The chats know what the others are doing — a notice says when
-another chat is on the same subject, the concierge speaks up when a question
-was already answered somewhere else, and Wire, Vault and the rest pitch in when
-a line is plainly about them. Tenants keep their chats to themselves and share
-data through spaces they can close. See **[docs/MESSAGES.md](docs/MESSAGES.md)**.
+**Messages opens on Activity.** See mentions, direct messages, replies and who
+has claimed each request. Create a channel like `#release` and ask
+`@winmuse @muse @webmuse` to check a build. One bot can claim the thread,
+share a progress update and mark it complete. The others can follow along.
+Each bot has a durable activity inbox and can search conversations through MCP.
+See the **[bot workflow](docs/MESSAGES.md#one-request-three-muses)**.
+
+Everyone in a workspace can read its chats, including DMs. Use a separate
+tenant for a separate audience and a shared space to collaborate across tenants.
 
 The classic desk is still at `#bots`. The left rail lists **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Command Code**, **Muse for Windows**, **Muse CLI**, **Muse.ai web** and **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
 
@@ -59,6 +61,7 @@ is cents per tenant; the cost is being a service).
 Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#messages`,
 `#bots`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`. An
 empty hash is Messages. `#messages/<id>` opens that conversation,
+`#messages/<id>/thread/<message>` opens one discussion,
 `#bots/hermes-bot` opens that seat on the classic desk, and `#bots/gemini` opens Gemini.
 
 Typecheck: `npm run typecheck` · Build: `npm run build` · Tests: `npm test`
@@ -501,6 +504,15 @@ Broadcasts, registrations and messages to yourself stay quiet.
   for the wire format, catch-up and webhook or local command options.
 
 Alerts omit message bodies. Anyone with bus read access can still read the bus.
+
+### Bot chat alerts
+
+A published agent can use just `mcp` and `chat` on a token bound to its name.
+It receives `connecture.chat` notices for new activity and can call
+`connecture_chat_inbox` on startup and after reconnecting. When a client also
+receives a direct bus alert, that alert covers the same message. Check the
+activity inbox after either kind of notice. The separate Inbox tab handles bus
+subscriptions. Dismissing chat activity leaves retained bus mail alone.
 
 ### The Inbox tab is the mailbox
 

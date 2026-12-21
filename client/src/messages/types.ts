@@ -98,9 +98,9 @@ export type MessageKind = 'text' | 'pitch' | 'card' | 'event' | 'aware' | 'share
 
 export type MessageStatus = 'sending' | 'queued' | 'delivered' | 'failed';
 
-export type Tapback = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question';
+export type Tapback = 'love' | 'like' | 'dislike' | 'laugh' | 'emphasize' | 'question' | 'eyes' | 'done';
 
-export const TAPBACKS: readonly Tapback[] = ['love', 'like', 'dislike', 'laugh', 'emphasize', 'question'];
+export const TAPBACKS: readonly Tapback[] = ['love', 'like', 'dislike', 'laugh', 'emphasize', 'question', 'eyes', 'done'];
 
 export interface Reaction {
   kind: Tapback;
@@ -166,6 +166,14 @@ export interface BusRef {
   queued: boolean;
 }
 
+export interface ThreadClaim {
+  owner: string;
+  state: 'claimed' | 'done';
+  updatedAt: string;
+}
+
+export type ClaimAction = 'claim' | 'release' | 'complete';
+
 export interface Message {
   id: string;
   /** Per-conversation, monotonic, starts at 1. */
@@ -177,6 +185,11 @@ export interface Message {
   text: string;
   /** Message id this one replies to. */
   replyTo: string | null;
+  /** First message of this discussion, even on a reply to a reply. */
+  threadRoot?: string;
+  /** Thread totals and ownership live on the root message. */
+  replyCount?: number;
+  claim?: ThreadClaim;
   /** Member ids @-mentioned or named. */
   mentions: string[];
   reactions: Reaction[];
@@ -208,6 +221,8 @@ export interface ConversationSummary {
   kind: ConversationKind;
   /** Display title. For a direct chat, the other member's name. */
   title: string;
+  /** Workspace-local address without the leading #. */
+  channel?: string;
   /** Member ids. */
   participants: string[];
   /** Tenant ids taking part. More than one only for a space. */
@@ -280,6 +295,27 @@ export interface SearchHit {
   message: Message;
 }
 
+export type InboxReason = 'mention' | 'direct' | 'reply';
+
+export interface InboxItem extends SearchHit {
+  cursor: number;
+  reason: InboxReason;
+}
+
+export interface InboxPage {
+  items: InboxItem[];
+  /** Across all reasons, for the badge even when filtering the list. */
+  total: number;
+  hasMore: boolean;
+}
+
+export interface ReplyThread {
+  conversationId: string;
+  root: Message;
+  replies: Message[];
+  hasMore: boolean;
+}
+
 export interface VaultHit {
   path: string;
   title: string;
@@ -297,6 +333,8 @@ export type StreamEvent =
   | { type: 'hello'; tenantId: string; viewer: string; at: string }
   | { type: 'message'; conversationId: string; message: Message }
   | { type: 'message-updated'; conversationId: string; message: Message }
+  | { type: 'inbox-changed' }
+  | { type: 'resync' }
   | { type: 'bus-notice'; conversationId: string; sender: string; busId: number; seq: number }
   | { type: 'conversation'; conversation: ConversationSummary }
   | { type: 'conversation-removed'; conversationId: string }
@@ -318,13 +356,19 @@ export type StreamEvent =
 //   POST   /members  { tenant?, handle, name, kind?, role?, capabilities? } → { member }
 //   PATCH  /members/:id  { name?, role?, capabilities? } → { member }
 //   GET    /conversations?tenant=                     → { conversations }
+//   POST   /channels { name, members? }               → { conversation }
+//   GET    /inbox?before=&limit=&reason=              → InboxPage, newest first
+//   POST   /messages/:id/ack                          → { ok }
+//   GET    /messages/:id/thread?since=&limit=         → ReplyThread
+//   GET    /claims                                    → { claims: SearchHit[] }
+//   POST   /messages/:id/claim { action }             → { message } (root)
 //   POST   /conversations  { tenant?, members, title? } → { conversation: ConversationDetail }
 //          one other member of the same tenant → direct (existing one reused);
 //          more → group; anyone from another tenant → space.
 //   GET    /conversations/:id?tenant=                 → { conversation: ConversationDetail }
 //   PATCH  /conversations/:id  { title?, pinned?, muted?, autopitch? } → { conversation }
 //   GET    /conversations/:id/messages?before=SEQ&limit=N → { messages, hasMore }
-//   POST   /conversations/:id/messages  { text, replyTo? } → { message } (201, or 202 when queued)
+//   POST   /conversations/:id/messages  { text, replyTo?, clientId? } → { message } (201, or 202 when queued)
 //   POST   /conversations/:id/read  { seq? }          → { ok, seq }
 //   POST   /conversations/:id/typing  { typing }      → { ok }
 //   POST   /conversations/:id/participants  { member } → { conversation }

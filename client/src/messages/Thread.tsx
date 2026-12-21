@@ -17,6 +17,10 @@ export type Drawer = 'none' | 'details' | 'pulse';
 function subtitle(conversation: ConversationSummary, chat: Chat, tenant: Tenant): string {
   const { members, viewer } = chat.state;
   if (conversation.broadcast) return tenant.home ? `Everyone in ${tenant.name} · goes out as a bus broadcast` : `Everyone in ${tenant.name}`;
+  if (conversation.channel) {
+    const n = conversation.participants.length;
+    return `${n} ${n === 1 ? 'member' : 'members'} · ${tenant.name}`;
+  }
   if (!isMine(conversation, viewer)) return 'You are watching this chat. Anything you write is pitching in.';
   if (conversation.kind === 'direct') {
     const other = members[conversation.participants.find((id) => id !== viewer) ?? ''];
@@ -46,7 +50,7 @@ export function Thread({
   drawer: Drawer;
   onDrawer: (drawer: Drawer) => void;
   onBack: () => void;
-  onOpen: (conversationId: string) => void;
+  onOpen: (conversationId: string, thread?: string) => void;
 }) {
   const { members, viewer, threads, pending, typing } = chat.state;
   const thread = threads[conversation.id];
@@ -116,16 +120,22 @@ export function Thread({
           </svg>
         </button>
         <button type="button" className="im-thread-who" onClick={() => onDrawer(drawer === 'details' ? 'none' : 'details')}>
-          <ChatAvatar ids={faces} members={members} size={38} presence={conversation.kind === 'direct'} broadcast={conversation.broadcast} />
+          <ChatAvatar ids={faces} members={members} size={38} presence={conversation.kind === 'direct'} broadcast={conversation.broadcast} channel={conversation.channel} />
           <span className="im-thread-title">
             <strong>
               {conversation.title}
               {conversation.kind === 'space' ? <span className="im-chip">Space</span> : null}
-              {!mine && !conversation.broadcast ? <span className="im-chip im-chip-quiet">Watching</span> : null}
+              {!mine && !conversation.broadcast && !conversation.channel ? <span className="im-chip im-chip-quiet">Watching</span> : null}
             </strong>
             <span>{subtitle(conversation, chat, tenant)}</span>
           </span>
         </button>
+        {conversation.channel ? (
+          <button type="button" className="im-channel-toggle" aria-label={mine ? 'Leave channel' : 'Join channel'}
+            onClick={() => void (mine ? chat.removeParticipant(viewer) : chat.addParticipant(viewer))}>
+            {mine ? 'Leave' : 'Join'}
+          </button>
+        ) : null}
         <div className="im-thread-actions">
           <button type="button" className={drawer === 'pulse' ? 'is-on' : ''} aria-label="The floor" aria-pressed={drawer === 'pulse'} onClick={() => onDrawer(drawer === 'pulse' ? 'none' : 'pulse')}>
             <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
@@ -148,7 +158,7 @@ export function Thread({
           </div>
         ) : rows.length === 0 ? (
           <div className="im-empty">
-            <ChatAvatar ids={faces} members={members} size={64} broadcast={conversation.broadcast} />
+            <ChatAvatar ids={faces} members={members} size={64} broadcast={conversation.broadcast} channel={conversation.channel} />
             <strong>{conversation.title}</strong>
             <p>{conversation.kind === 'direct' && mine ? (members[others[0] ?? '']?.lane ?? 'Nothing here yet.') : 'Nothing here yet. Say the first thing.'}</p>
           </div>
@@ -179,6 +189,7 @@ export function Thread({
                   quoted={row.message.replyTo && !adjacent ? (byId.get(row.message.replyTo) ?? null) : null}
                   onReact={chat.react}
                   onReply={setReplyingTo}
+                  onThread={(id) => onOpen(conversation.id, id)}
                   onOpen={onOpen}
                 />
               );

@@ -1,9 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { transaction, type Database, type OpenedDatabase } from './db.js';
 import type {
+  Activity,
+  ClaimAction,
   ConversationKind,
   ConversationRow,
   GrantRow,
+  InboxReason,
   MemberKind,
   MemberRow,
   MessageKind,
@@ -15,6 +18,7 @@ import type {
   ShareRow,
   Tapback,
   TenantRow,
+  ThreadClaim,
 } from './types.js';
 import { TAPBACKS } from './types.js';
 
@@ -47,6 +51,11 @@ const HANDLE_RE = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
 /** Kinds that count toward unread. Housekeeping lines never light the dot. */
 const UNREAD_KINDS: readonly MessageKind[] = ['text', 'pitch', 'card', 'share'];
+
+// Apply access before ranking or limiting a feed, including immediately after a grant ends.
+const VISIBLE = `(c.tenant_id = ? OR EXISTS (
+  SELECT 1 FROM grants g WHERE g.conversation_id = c.id AND g.tenant_id = ? AND g.revoked_at IS NULL
+))`;
 
 const TENANT_COLORS = ['#0a84ff', '#30d158', '#ff9f0a', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#ac8e68'];
 
@@ -144,6 +153,7 @@ function conversationFrom(row: Row): ConversationRow {
     tenantId: str(row.tenant_id),
     kind: str(row.kind) as ConversationKind,
     title: str(row.title),
+    channel: strOrNull(row.channel),
     directKey: strOrNull(row.direct_key),
     broadcast: num(row.broadcast) === 1,
     autopitch: num(row.autopitch) === 1,
@@ -162,6 +172,7 @@ function messageFrom(row: Row): MessageRow {
     kind: str(row.kind) as MessageKind,
     text: str(row.text),
     replyTo: strOrNull(row.reply_to),
+    threadRoot: strOrNull(row.thread_root),
     mentions: json<string[]>(row.mentions, []),
     status: str(row.status) as MessageStatus,
     payload: json<MessagePayload | null>(row.payload, null),
@@ -220,6 +231,7 @@ export interface AppendInput {
   kind?: MessageKind;
   text: string;
   replyTo?: string | null;
+  clientId?: string;
   mentions?: string[];
   status?: MessageStatus;
   payload?: MessagePayload | null;
@@ -277,6 +289,21 @@ export class MessageStore {
   }
 
   // ------------------------------------------------------------------- meta
+
+  /** Increments when a different SQLite connection (e.g. a stdio host) commits. */
+  externalVersion(): number {
+    return num(this.one('PRAGMA data_version')?.data_version);
+  }
+
+  /** Only explicit bot statuses are shared between processes. Typing stays in the hub. */
+  setStatus(activity: Activity): void {
+    this.setMeta('status:' + activity.member, JSON.stringify(activity));
+  }
+
+  status(memberId: string, ttl: number): Activity | null {
+    const held = json<Activity | null>(this.getMeta('status:' + memberId), null);
+    return held && Date.parse(held.since) + ttl > this.now() ? held : null;
+  }
 
   getMeta(key: string): string | null {
     const row = this.one('SELECT value FROM meta WHERE key = ?', key);
@@ -492,6 +519,32 @@ export class MessageStore {
     return row ? conversationFrom(row) : null;
   }
 
+  channel(tenantId: string, name: string): ConversationRow | null {
+    const row = this.one('SELECT * FROM conversations WHERE tenant_id = ? AND channel = ?', tenantId, name);
+    return row ? conversationFrom(row) : null;
+  }
+
+  createChannel(tenantId: string, creator: string, name: string, invitees: string[]): ConversationRow {
+    if (!/^[a-z0-9][a-z0-9_-]{0,47}$/.test(name) || name === 'everyone') {
+      throw new StoreError('Choose a channel name of 1–48 letters, numbers, hyphens or underscores. Everyone is reserved.');
+    }
+    return this.tx(() => {
+      if (this.channel(tenantId, name)) throw new StoreError(`#${name} already exists. Join it instead.`, 409);
+      const id = newId('c');
+      const at = this.iso();
+      this.run(
+        `INSERT INTO conversations (id, tenant_id, kind, title, channel, autopitch, created_at, updated_at)
+         VALUES (?, ?, 'group', ?, ?, 0, ?, ?)`,
+        id, tenantId, `#${name}`, name, at, at,
+      );
+      for (const member of new Set([creator, ...invitees])) {
+        if (this.member(member)?.tenantId !== tenantId) throw new StoreError('Channels stay in one workspace.', 403);
+        this.addParticipantRow(id, member, member === creator ? 'owner' : 'member');
+      }
+      return this.conversation(id) as ConversationRow;
+    });
+  }
+
   participants(conversationId: string): string[] {
     // In the order they joined. For a chat that began on the wire that is
     // sender then addressee, which is the order its title should read in.
@@ -555,6 +608,8 @@ export class MessageStore {
     const id = newId('c');
     const at = this.iso();
     return this.tx(() => {
+      const existing = this.one('SELECT * FROM conversations WHERE direct_key = ?', key);
+      if (existing) return conversationFrom(existing);
       this.run(
         `INSERT INTO conversations (id, tenant_id, kind, title, direct_key, autopitch, created_at, updated_at)
          VALUES (?, ?, 'direct', '', ?, 1, ?, ?)`,
@@ -618,7 +673,11 @@ export class MessageStore {
         throw new StoreError(`invite ${member.tenantId.replace(/^t_/, '')} to this space first`, 403);
       }
     }
-    return this.addParticipantRow(conversationId, memberId, 'member');
+    return this.tx(() => {
+      const joined = this.addParticipantRow(conversationId, memberId, 'member');
+      if (joined && conv.channel) this.markRead(conversationId, memberId, conv.lastSeq);
+      return joined;
+    });
   }
 
   removeParticipant(conversationId: string, memberId: string): boolean {
@@ -626,12 +685,23 @@ export class MessageStore {
     if (!conv) throw new StoreError('no such conversation', 404);
     if (conv.kind === 'direct') throw new StoreError('nobody can leave a direct chat');
     if (conv.broadcast) throw new StoreError('everyone in a tenant is in its Everyone channel');
-    return this.run('DELETE FROM participants WHERE conversation_id = ? AND member_id = ?', conversationId, memberId) > 0;
+    return this.tx(() => {
+      const left = this.run('DELETE FROM participants WHERE conversation_id = ? AND member_id = ?', conversationId, memberId) > 0;
+      if (left) this.clearParticipation(conversationId, memberId);
+      return left;
+    });
+  }
+
+  private clearParticipation(conversationId: string, memberId: string): void {
+    this.run(`DELETE FROM thread_claims WHERE owner = ? AND state = 'claimed'
+      AND root_id IN (SELECT id FROM messages WHERE conversation_id = ?)`, memberId, conversationId);
+    this.run(`DELETE FROM chat_inbox WHERE member_id = ?
+      AND message_id IN (SELECT id FROM messages WHERE conversation_id = ?)`, memberId, conversationId);
   }
 
   /** A group becomes a space the moment another tenant is invited. There is no way back: a space keeps its history of grants. */
   makeSpace(conversationId: string): void {
-    this.run("UPDATE conversations SET kind = 'space' WHERE id = ? AND kind = 'group' AND broadcast = 0", conversationId);
+    this.run("UPDATE conversations SET kind = 'space' WHERE id = ? AND kind = 'group' AND broadcast = 0 AND channel IS NULL", conversationId);
   }
 
   /** The newest conversation two members are both in, of any kind. */
@@ -713,10 +783,7 @@ export class MessageStore {
   /** Every conversation a tenant may see: the ones it hosts, and the spaces it is granted into. Newest first. */
   conversationsFor(tenantId: string): ConversationRow[] {
     return this.many(
-      `SELECT c.* FROM conversations c
-       WHERE c.tenant_id = ?
-          OR EXISTS (SELECT 1 FROM grants g WHERE g.conversation_id = c.id AND g.tenant_id = ? AND g.revoked_at IS NULL)
-       ORDER BY c.updated_at DESC`,
+      `SELECT c.* FROM conversations c WHERE ${VISIBLE} ORDER BY c.updated_at DESC`,
       tenantId,
       tenantId,
     ).map(conversationFrom);
@@ -807,21 +874,37 @@ export class MessageStore {
    * instead of a second copy — the same rule store-and-forward relies on.
    */
   append(conversationId: string, input: AppendInput): { message: MessageRow; created: boolean } {
-    if (input.mid) {
-      const held = this.messageByMid(input.mid);
-      if (held) return { message: held, created: false };
-    }
     return this.tx(() => {
+      if (input.mid) {
+        const held = this.messageByMid(input.mid);
+        if (held) return { message: held, created: false };
+      }
       const conv = this.conversation(conversationId);
       if (!conv) throw new StoreError('no such conversation', 404);
+      if (input.clientId !== undefined) {
+        if (!/^[a-zA-Z0-9._:-]{1,96}$/.test(input.clientId)) throw new StoreError('clientId needs 1–96 letters, digits, dots, colons, dashes or underscores');
+        const held = this.one(
+          'SELECT * FROM messages WHERE conversation_id = ? AND sender = ? AND client_id = ?',
+          conversationId, input.sender, input.clientId,
+        );
+        if (held) {
+          const message = messageFrom(held);
+          if (message.text !== input.text || message.replyTo !== (input.replyTo ?? null) || message.kind !== (input.kind ?? 'text')) {
+            throw new StoreError('That clientId was already used for a different message.', 409);
+          }
+          return { message, created: false };
+        }
+      }
+      const parent = input.replyTo ? this.message(input.replyTo) : null;
+      if (input.replyTo && parent?.conversationId !== conversationId) throw new StoreError('no such message', 404);
       const seq = conv.lastSeq + 1;
       const id = newId('msg');
       const at = input.createdAt ?? this.iso();
       const text = input.text.slice(0, 8000);
       this.run(
         `INSERT INTO messages (id, conversation_id, seq, sender, kind, text, reply_to, mentions, status, payload,
-           share_id, mid, bus_id, bus_queued, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           share_id, mid, bus_id, bus_queued, created_at, thread_root, client_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         conversationId,
         seq,
@@ -837,6 +920,8 @@ export class MessageStore {
         input.busId ?? null,
         input.busQueued ? 1 : 0,
         at,
+        parent?.threadRoot ?? parent?.id ?? null,
+        input.clientId ?? null,
       );
       // A conversation's clock follows its newest line, even when an archived
       // frame arrives out of order: `updated_at` only ever moves forward. An
@@ -850,18 +935,209 @@ export class MessageStore {
         at,
         conversationId,
       );
-      // Saying something means having read everything before it.
-      this.markRead(conversationId, input.sender, seq);
+      // A bot may be answering a single request from its inbox. Only an
+      // explicit conversation read can clear unrelated, earlier messages.
+      if (!this.unread(conversationId, input.sender)) this.markRead(conversationId, input.sender, seq);
       if (this.hasFts && (input.kind ?? 'text') !== 'event') {
         this.run('INSERT INTO messages_fts (message_id, conversation_id, text) VALUES (?, ?, ?)', id, conversationId, text);
       }
-      return { message: this.message(id) as MessageRow, created: true };
+      const message = this.message(id) as MessageRow;
+      this.fileInbox(conv, message);
+      return { message, created: true };
     });
   }
 
   message(id: string): MessageRow | null {
     const row = this.one('SELECT * FROM messages WHERE id = ?', id);
     return row ? messageFrom(row) : null;
+  }
+
+  visibleMessage(viewer: MemberRow, id: string): MessageRow {
+    const row = this.message(id);
+    if (!row || !this.canSee(viewer, row.conversationId)) throw new StoreError('no such message', 404);
+    return row;
+  }
+
+  // ----------------------------------------------------------- activity inbox
+
+  /** One reason per recipient. A reply that also mentions you is one mention. */
+  private fileInbox(conv: ConversationRow, row: MessageRow, confirmed?: string): void {
+    if ((!confirmed && row.status !== 'delivered') || row.payload?.history || !UNREAD_KINDS.includes(row.kind)) return;
+    const recipients = new Map<string, InboxReason>();
+    if (conv.kind === 'direct') {
+      for (const member of this.participants(conv.id)) recipients.set(member, 'direct');
+    }
+    for (const id of row.payload?.addressed ?? []) recipients.set(id, 'direct');
+    if (row.payload?.busRecipient) recipients.set(row.payload.busRecipient, 'direct');
+    if (row.threadRoot) {
+      // A thread follows its participants and active owner, without paging the whole channel.
+      const following = this.many(
+        `SELECT sender AS member FROM messages WHERE id IN (?, ?)
+         UNION SELECT DISTINCT m.sender FROM messages m JOIN participants p
+           ON p.conversation_id = m.conversation_id AND p.member_id = m.sender
+           WHERE m.thread_root = ? AND m.seq < ?
+         UNION SELECT owner FROM thread_claims WHERE root_id = ? AND state = 'claimed'`,
+        row.threadRoot, row.replyTo, row.threadRoot, row.seq, row.threadRoot,
+      );
+      for (const member of following) recipients.set(str(member.member), 'reply');
+    }
+    for (const id of row.mentions) recipients.set(id, 'mention');
+    recipients.delete(row.sender);
+    // Wired recipients are filed on their own frame's first confirmation.
+    // The last frame must not recreate a sibling's already dismissed item.
+    if (!confirmed && row.payload?.addressed?.length) {
+      for (const link of this.many('SELECT recipient FROM wire_links WHERE message_id = ? AND bus_id IS NOT NULL', row.id)) {
+        if (link.recipient) recipients.delete(str(link.recipient));
+      }
+    }
+    for (const [id, reason] of recipients) {
+      if (confirmed && confirmed !== id) continue;
+      const member = this.member(id);
+      if (!member || member.kind === 'service' || !this.canSee(member, conv.id)) continue;
+      const prefs = this.prefs(conv.id, id);
+      if (prefs.muted || prefs.lastReadSeq >= row.seq) continue;
+      this.run('INSERT OR IGNORE INTO chat_inbox(member_id, message_id, reason) VALUES (?, ?, ?)', id, row.id, reason);
+    }
+  }
+
+  inbox(viewer: MemberRow, opts: { after?: number; before?: number; limit?: number; newest?: boolean; reason?: InboxReason } = {}) {
+    const limit = Math.max(1, Math.min(100, Math.trunc(opts.limit || 30)));
+    const query = `FROM chat_inbox i JOIN messages m ON i.message_id = m.id
+      JOIN conversations c ON c.id = m.conversation_id
+      LEFT JOIN prefs p ON p.conversation_id = c.id AND p.member_id = i.member_id
+      WHERE i.member_id = ? AND COALESCE(p.muted, 0) = 0 AND ${VISIBLE}`;
+    const params = [viewer.id, viewer.tenantId, viewer.tenantId];
+    const rows = this.many(
+      `SELECT i.cursor, i.reason, m.* ${query} AND i.cursor > ? AND i.cursor < ?
+       ${opts.reason ? 'AND i.reason = ?' : ''}
+       ORDER BY i.cursor ${opts.newest ? 'DESC' : 'ASC'} LIMIT ?`,
+      ...params, opts.after ?? 0, opts.before ?? Number.MAX_SAFE_INTEGER, ...(opts.reason ? [opts.reason] : []), limit + 1,
+    );
+    return {
+      items: rows.slice(0, limit).map((row) => ({
+        cursor: num(row.cursor), reason: str(row.reason) as InboxReason, message: messageFrom(row),
+      })),
+      total: num(this.one(`SELECT COUNT(*) AS n ${query}`, ...params)?.n),
+      hasMore: rows.length > limit,
+    };
+  }
+
+  acknowledge(viewer: MemberRow, messageId: string): void {
+    this.visibleMessage(viewer, messageId);
+    this.run('DELETE FROM chat_inbox WHERE member_id = ? AND message_id = ?', viewer.id, messageId);
+  }
+
+  latestInboxCursor(): number {
+    return num(this.one('SELECT MAX(cursor) AS latest FROM chat_inbox')?.latest ?? 0);
+  }
+
+  /** Indexed per-recipient delta for MCP listeners. No message or share text leaves here. */
+  inboxNotices(viewer: MemberRow, after: number) {
+    return this.many(
+      `SELECT i.cursor, i.reason, m.id, m.conversation_id, m.thread_root, m.payload,
+         COALESCE(w.bus_id, m.bus_id) AS bus_id
+       FROM chat_inbox i JOIN messages m ON i.message_id = m.id
+       JOIN conversations c ON c.id = m.conversation_id
+       LEFT JOIN wire_links w ON w.message_id = m.id AND w.recipient = i.member_id
+       LEFT JOIN prefs p ON p.conversation_id = c.id AND p.member_id = i.member_id
+       WHERE i.member_id = ? AND i.cursor > ? AND COALESCE(p.muted, 0) = 0 AND ${VISIBLE}
+       ORDER BY i.cursor LIMIT 100`,
+      viewer.id, after, viewer.tenantId, viewer.tenantId,
+    ).map((row) => {
+      const payload = json<MessagePayload | null>(row.payload, null);
+      const wire = row.bus_id && payload?.addressed?.includes(viewer.id)
+        ? payload.busTarget ?? (viewer.tenantId === this.home()?.id ? viewer.busName ?? viewer.handle : null)
+        : null;
+      return {
+        cursor: num(row.cursor), wire,
+        notice: {
+          message: str(row.id), conversation: str(row.conversation_id),
+          threadRoot: str(row.thread_root ?? row.id), reason: str(row.reason) as InboxReason,
+        },
+      };
+    });
+  }
+
+  readThrough(viewer: MemberRow, conversationId: string, seq: number): number {
+    return this.tx(() => {
+      this.visible(viewer, conversationId);
+      const mark = this.markRead(conversationId, viewer.id, seq);
+      this.run(
+        `DELETE FROM chat_inbox WHERE member_id = ? AND message_id IN
+         (SELECT id FROM messages WHERE conversation_id = ? AND seq <= ?)`,
+        viewer.id, conversationId, seq,
+      );
+      return mark;
+    });
+  }
+
+  // ---------------------------------------------------------------- threads
+
+  threadRoot(viewer: MemberRow, id: string): MessageRow {
+    const row = this.visibleMessage(viewer, id);
+    return row.threadRoot ? this.visibleMessage(viewer, row.threadRoot) : row;
+  }
+
+  replies(root: MessageRow, since: number, limit: number): MessageRow[] {
+    return this.many(
+      'SELECT * FROM messages WHERE conversation_id = ? AND thread_root = ? AND seq > ? ORDER BY seq LIMIT ?',
+      root.conversationId, root.id, since, limit,
+    ).map(messageFrom);
+  }
+
+  /** Fetch counts and ownership for a page in batches instead of querying each bubble. */
+  threadInfo(roots: string[]) {
+    const info = new Map<string, { replyCount: number; claim?: ThreadClaim }>();
+    for (let i = 0; i < roots.length; i += 400) {
+      const page = roots.slice(i, i + 400);
+      const rows = this.many(
+        `SELECT m.id, (SELECT COUNT(*) FROM messages r WHERE r.thread_root = m.id) AS replies,
+          t.owner, t.state, t.updated_at FROM messages m LEFT JOIN thread_claims t ON t.root_id = m.id
+          WHERE m.id IN (${page.map(() => '?').join(',')})`, ...page,
+      );
+      for (const row of rows) {
+        const claim = row.owner ? {
+          owner: str(row.owner), state: str(row.state) as ThreadClaim['state'], updatedAt: str(row.updated_at),
+        } : undefined;
+        info.set(str(row.id), { replyCount: num(row.replies), claim });
+      }
+    }
+    return info;
+  }
+
+  /** BEGIN IMMEDIATE serializes the check and write even with independent stdio clients. */
+  claim(viewer: MemberRow, messageId: string, action: ClaimAction): MessageRow {
+    return this.tx(() => {
+      const root = this.threadRoot(viewer, messageId);
+      if (root.kind !== 'text' && root.kind !== 'pitch') throw new StoreError('Only a text discussion can be claimed.');
+      if (!['claim', 'release', 'complete'].includes(action)) throw new StoreError('Choose claim, release or complete.');
+      const held = this.one('SELECT owner, state FROM thread_claims WHERE root_id = ?', root.id);
+      if (held && held.owner !== viewer.id) throw new StoreError(`Already ${held.state === 'done' ? 'completed' : 'claimed'} by ${str(held.owner)}.`, 409);
+      if (!held) {
+        if (action === 'release') return root;
+        if (action !== 'claim') throw new StoreError('Claim this thread before completing it.', 409);
+        if (!this.isParticipant(root.conversationId, viewer.id) && !root.mentions.includes(viewer.id)) {
+          throw new StoreError('Join the conversation before claiming work.', 403);
+        }
+        this.run("INSERT INTO thread_claims VALUES (?, ?, 'claimed', ?)", root.id, viewer.id, this.iso());
+      } else if (held.state === 'done') {
+        if (action !== 'complete') throw new StoreError('This thread is already complete.', 409);
+      } else if (action === 'release') {
+        this.run('DELETE FROM thread_claims WHERE root_id = ?', root.id);
+      } else if (action === 'complete') {
+        this.run("UPDATE thread_claims SET state = 'done', updated_at = ? WHERE root_id = ?", this.iso(), root.id);
+      }
+      return root;
+    });
+  }
+
+  activeClaims(viewer: MemberRow, mine: boolean): MessageRow[] {
+    return this.many(
+      `SELECT m.* FROM thread_claims t JOIN messages m ON m.id = t.root_id
+       JOIN conversations c ON c.id = m.conversation_id WHERE t.state = 'claimed' AND ${VISIBLE}
+       ${mine ? 'AND t.owner = ?' : ''} ORDER BY t.updated_at DESC, t.root_id LIMIT 100`,
+      viewer.tenantId, viewer.tenantId, ...(mine ? [viewer.id] : []),
+    ).map(messageFrom);
   }
 
   messageByMid(mid: string): MessageRow | null {
@@ -879,14 +1155,21 @@ export class MessageStore {
   }
 
   /** Remember that a bus frame belongs to a message, so its echo and any reply find their way back. */
-  linkWire(mid: string, messageId: string, busId: number | null): void {
-    this.run(
-      `INSERT INTO wire_links (mid, message_id, bus_id) VALUES (?, ?, ?)
-       ON CONFLICT(mid) DO UPDATE SET bus_id = COALESCE(excluded.bus_id, wire_links.bus_id)`,
-      mid,
-      messageId,
-      busId,
-    );
+  linkWire(mid: string, messageId: string, busId: number | null, recipient: string | null = null): void {
+    if (busId === null) {
+      this.run('INSERT INTO wire_links (mid, message_id, recipient) VALUES (?, ?, ?)', mid, messageId, recipient);
+      return;
+    }
+    this.tx(() => {
+      const first = this.one(
+        'UPDATE wire_links SET bus_id = ? WHERE mid = ? AND message_id = ? AND bus_id IS NULL RETURNING recipient',
+        busId, mid, messageId,
+      );
+      if (first?.recipient) {
+        const row = this.message(messageId) as MessageRow;
+        this.fileInbox(this.conversation(row.conversationId) as ConversationRow, row, str(first.recipient));
+      }
+    });
   }
 
   messageByWireMid(mid: string): MessageRow | null {
@@ -907,16 +1190,22 @@ export class MessageStore {
   }
 
   updateDelivery(id: string, patch: { status?: MessageStatus; busId?: number | null; busQueued?: boolean }): MessageRow {
-    const current = this.message(id);
-    if (!current) throw new StoreError('no such message', 404);
-    this.run(
-      'UPDATE messages SET status = ?, bus_id = ?, bus_queued = ? WHERE id = ?',
-      patch.status ?? current.status,
-      patch.busId === undefined ? current.busId : patch.busId,
-      (patch.busQueued ?? current.busQueued) ? 1 : 0,
-      id,
-    );
-    return this.message(id) as MessageRow;
+    return this.tx(() => {
+      const current = this.message(id);
+      if (!current) throw new StoreError('no such message', 404);
+      this.run(
+        'UPDATE messages SET status = ?, bus_id = ?, bus_queued = ? WHERE id = ?',
+        patch.status ?? current.status,
+        patch.busId === undefined ? current.busId : patch.busId,
+        (patch.busQueued ?? current.busQueued) ? 1 : 0,
+        id,
+      );
+      const row = this.message(id) as MessageRow;
+      if (current.status !== 'delivered' && row.status === 'delivered') {
+        this.fileInbox(this.conversation(row.conversationId) as ConversationRow, row);
+      }
+      return row;
+    });
   }
 
   /** Lines before `before` (a seq), oldest first. */
@@ -997,14 +1286,16 @@ export class MessageStore {
    * iMessage's rule: one tapback per person per line. The same one again takes
    * it back; a different one replaces it.
    */
-  react(messageId: string, memberId: string, kind: Tapback): 'added' | 'removed' | 'replaced' {
+  react(messageId: string, memberId: string, kind: Tapback, active?: boolean): void {
     if (!TAPBACKS.includes(kind)) throw new StoreError(`kind must be one of ${TAPBACKS.join(', ')}`);
     if (!this.message(messageId)) throw new StoreError('no such message', 404);
     const held = this.one('SELECT kind FROM reactions WHERE message_id = ? AND member_id = ?', messageId, memberId);
     if (held && str(held.kind) === kind) {
+      if (active === true) return;
       this.run('DELETE FROM reactions WHERE message_id = ? AND member_id = ?', messageId, memberId);
-      return 'removed';
+      return;
     }
+    if (active === false) return;
     this.run(
       `INSERT INTO reactions (message_id, member_id, kind, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(message_id, member_id) DO UPDATE SET kind = excluded.kind, created_at = excluded.created_at`,
@@ -1013,7 +1304,6 @@ export class MessageStore {
       kind,
       this.iso(),
     );
-    return held ? 'replaced' : 'added';
   }
 
   reactions(messageIds: readonly string[]): Map<string, Reaction[]> {
@@ -1094,6 +1384,8 @@ export class MessageStore {
       for (const id of removed) {
         this.run('DELETE FROM participants WHERE conversation_id = ? AND member_id = ?', conversationId, id);
       }
+      // A guest can also have been mentioned without joining the space.
+      for (const member of this.members(tenantId)) this.clearParticipation(conversationId, member.id);
       const withdrawn = this.many(
         'SELECT id FROM shares WHERE conversation_id = ? AND owner_tenant = ? AND withdrawn_at IS NULL',
         conversationId,
@@ -1229,36 +1521,24 @@ export class MessageStore {
   }
 
   /** Lines matching `q` in conversations the viewer can see, newest first. */
-  search(viewer: MemberRow, q: string, limit = 30): MessageRow[] {
-    const visible = new Set(this.conversationsFor(viewer.tenantId).map((c) => c.id));
-    if (visible.size === 0) return [];
+  search(viewer: MemberRow, q: string, limit = 30, filter: { conversation?: string; sender?: string } = {}): MessageRow[] {
     const terms = q
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
       .filter((t) => t.length >= 2)
       .slice(0, 8);
     if (terms.length === 0) return [];
-    let rows: Row[];
-    if (this.hasFts) {
-      const match = terms.map((t) => `"${t}"*`).join(' ');
-      rows = this.many(
-        `SELECT m.* FROM messages_fts f JOIN messages m ON m.id = f.message_id
-         WHERE messages_fts MATCH ? ORDER BY m.created_at DESC LIMIT ?`,
-        match,
-        limit * 4,
-      );
-    } else {
-      const where = terms.map(() => 'LOWER(text) LIKE ?').join(' AND ');
-      rows = this.many(
-        `SELECT * FROM messages WHERE kind != 'event' AND ${where} ORDER BY created_at DESC LIMIT ?`,
-        ...terms.map((t) => `%${t}%`),
-        limit * 4,
-      );
-    }
-    return rows
-      .map(messageFrom)
-      .filter((m) => visible.has(m.conversationId))
-      .slice(0, limit);
+    const join = this.hasFts ? 'JOIN messages_fts ON m.id = messages_fts.message_id' : '';
+    const match = this.hasFts ? 'messages_fts MATCH ?' : terms.map(() => 'LOWER(m.text) LIKE ?').join(' AND ');
+    const params = this.hasFts ? [terms.map((t) => `"${t}"*`).join(' ')] : terms.map((t) => `%${t}%`);
+    return this.many(
+      `SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id ${join}
+       WHERE ${VISIBLE} AND m.kind != 'event' AND ${match}
+       ${filter.conversation ? 'AND c.id = ?' : ''} ${filter.sender ? 'AND m.sender = ?' : ''}
+       ORDER BY m.created_at DESC, m.rowid DESC LIMIT ?`,
+      viewer.tenantId, viewer.tenantId, ...params,
+      ...(filter.conversation ? [filter.conversation] : []), ...(filter.sender ? [filter.sender] : []), limit,
+    ).map(messageFrom);
   }
 }
 

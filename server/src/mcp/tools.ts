@@ -337,7 +337,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
     },
   },
   // Messages: how an agent sees what every chat is doing, and pitches in.
-  // Local mount only — see messages/tools.ts for why they are not published.
+  // The gate sets the chat identity from the presenting token.
   ...CHAT_TOOLS,
 ];
 
@@ -372,7 +372,7 @@ export interface ToolOptions {
  * no value of it that changes who is speaking.
  */
 export function chatArgs(args: Record<string, unknown>, opts: ToolOptions): Record<string, unknown> {
-  if (opts.scope !== 'public') return args;
+  if (opts.scope !== 'public') return opts.agent && args.as === undefined ? { ...args, as: opts.agent } : args;
   if (!opts.agent) {
     throw new Error(
       'this token is not bound to an agent, so there is nobody for it to speak as. Mint a token with the chat scope and an agent name, and use that.',

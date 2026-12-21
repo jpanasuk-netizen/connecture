@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { messagesApi } from './api';
 import { ChatAvatar } from './Avatar';
 import { facesOf, isMine, matchesQuery, nameOf, previewLine, stampOf, typingLine } from './model';
@@ -9,14 +9,15 @@ import type { ConversationSummary, SearchHit } from './types';
 /**
  * The sidebar: every conversation this tenant can see.
  *
- * Two lists share it. **Chats** are the ones the viewer is in. **Floor** is
- * everything else the tenant hosts — two agents talking to each other on the
+ * **Chats** are the ones the viewer is in. **Channels** includes every
+ * discoverable workspace channel. **Floor** shows other conversations
+ * visible to the tenant — two agents talking to each other on the
  * bus, a group the owner was never added to. The tenant is the trust boundary,
  * so its owner can read the floor, but a chat they are not in never nags: the
  * server reports those with no unread count.
  */
 
-type Scope = 'chats' | 'floor';
+type Scope = 'chats' | 'channels' | 'floor';
 
 function Row({
   conversation,
@@ -44,7 +45,7 @@ function Row({
     <li>
       <button type="button" className={`im-chat ${active ? 'is-on' : ''}`} aria-current={active ? 'true' : undefined} onClick={() => onOpen(conversation.id)}>
         <span className={`im-unread ${conversation.unread > 0 ? 'is-on' : ''}`} aria-label={conversation.unread > 0 ? `${conversation.unread} unread` : undefined} />
-        <ChatAvatar ids={faces} members={members} size={46} presence={conversation.kind === 'direct'} broadcast={conversation.broadcast} />
+        <ChatAvatar ids={faces} members={members} size={46} presence={conversation.kind === 'direct'} broadcast={conversation.broadcast} channel={conversation.channel} />
         <span className="im-chat-body">
           <span className="im-chat-top">
             <strong>
@@ -78,14 +79,20 @@ export function ConversationList({
   openId,
   onOpen,
   onCompose,
+  onChannel,
+  onActivity,
+  activityCount,
   onPulse,
   searchRef,
   header,
 }: {
   chat: Chat;
   openId: string | null;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, thread?: string) => void;
   onCompose: () => void;
+  onChannel: () => void;
+  onActivity: () => void;
+  activityCount: number;
   onPulse: () => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
   /** The tenant switcher and house menu, which sit above the search field. */
@@ -95,10 +102,12 @@ export function ConversationList({
   const [scope, setScope] = useState<Scope>('chats');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const request = useRef(0);
 
   const mine = useMemo(() => conversations.filter((c) => isMine(c, viewer)), [conversations, viewer]);
   const floor = useMemo(() => conversations.filter((c) => !isMine(c, viewer)), [conversations, viewer]);
-  const pool = scope === 'chats' ? mine : floor;
+  const channels = conversations.filter((c) => c.channel || c.broadcast);
+  const pool = scope === 'chats' ? mine : scope === 'channels' ? channels : floor;
   const shown = pool.filter((conversation) => matchesQuery(conversation, members, viewer, query));
   const pinned = query === '' && scope === 'chats' ? shown.filter((c) => c.pinned) : [];
   const rest = pinned.length > 0 ? shown.filter((c) => !c.pinned) : shown;
@@ -106,10 +115,22 @@ export function ConversationList({
   const search = () => {
     const q = query.trim();
     if (q === '' || !chat.tenant) return;
+    const key = ++request.current;
     messagesApi
       .search(chat.tenant.slug, q)
-      .then(({ results }) => setHits(results))
-      .catch(() => setHits([]));
+      .then(({ results }) => { if (key === request.current) setHits(results); })
+      .catch(() => { if (key === request.current) setHits([]); });
+  };
+
+  const clearSearch = () => {
+    request.current++;
+    setQuery('');
+    setHits(null);
+  };
+
+  const changeScope = (next: Scope) => {
+    clearSearch();
+    setScope(next);
   };
 
   return (
@@ -142,24 +163,33 @@ export function ConversationList({
           aria-label="Search conversations"
           value={query}
           onChange={(event) => {
+            request.current++;
             setQuery(event.target.value);
             setHits(null);
           }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') search();
-            if (event.key === 'Escape') {
-              setQuery('');
-              setHits(null);
-            }
+            if (event.key === 'Escape') clearSearch();
           }}
         />
       </div>
 
+      <button type="button" className="im-activity-link" aria-current={!openId ? 'page' : undefined}
+        onClick={() => { clearSearch(); onActivity(); }}>
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 13 6 5h12l3 8v6H3zM3 13h5l2 3h4l2-3h5" />
+        </svg>
+        Activity
+        {activityCount > 0 ? <span aria-label={`${activityCount} pending`}>{activityCount}</span> : null}
+      </button>
       <div className="im-segment im-scope" role="tablist" aria-label="Which conversations">
-        <button type="button" role="tab" aria-selected={scope === 'chats'} className={scope === 'chats' ? 'is-on' : ''} onClick={() => setScope('chats')}>
+        <button type="button" role="tab" aria-selected={scope === 'chats'} className={scope === 'chats' ? 'is-on' : ''} onClick={() => changeScope('chats')}>
           Chats
         </button>
-        <button type="button" role="tab" aria-selected={scope === 'floor'} className={scope === 'floor' ? 'is-on' : ''} onClick={() => setScope('floor')}>
+        <button type="button" role="tab" aria-selected={scope === 'channels'} className={scope === 'channels' ? 'is-on' : ''} onClick={() => changeScope('channels')}>
+          Channels
+        </button>
+        <button type="button" role="tab" aria-selected={scope === 'floor'} className={scope === 'floor' ? 'is-on' : ''} onClick={() => changeScope('floor')}>
           Floor{floor.length > 0 ? <small>{floor.length}</small> : null}
         </button>
       </div>
@@ -169,14 +199,14 @@ export function ConversationList({
           <>
             <div className="im-list-label">
               {hits.length === 0 ? 'No message matches' : `${hits.length} message${hits.length === 1 ? '' : 's'}`}
-              <button type="button" className="im-link" onClick={() => setHits(null)}>
+              <button type="button" className="im-link" onClick={clearSearch}>
                 Done
               </button>
             </div>
             <ul>
               {hits.map((hit) => (
                 <li key={hit.message.id}>
-                  <button type="button" className="im-chat im-hit" onClick={() => onOpen(hit.conversationId)}>
+                  <button type="button" className="im-chat im-hit" onClick={() => onOpen(hit.conversationId, hit.message.id)}>
                     <span className="im-chat-body">
                       <span className="im-chat-top">
                         <strong>{hit.title}</strong>
@@ -197,6 +227,12 @@ export function ConversationList({
           </div>
         ) : (
           <>
+            {scope === 'channels' ? (
+              <div className="im-list-label">
+                {channels.length} {channels.length === 1 ? 'channel' : 'channels'}
+                <button type="button" className="im-link" onClick={onChannel}>+ New channel</button>
+              </div>
+            ) : null}
             {pinned.length > 0 ? (
               <ul className="im-pins" aria-label="Pinned">
                 {pinned.map((conversation) => {
@@ -205,7 +241,7 @@ export function ConversationList({
                     <li key={conversation.id}>
                       <button type="button" className={openId === conversation.id ? 'is-on' : ''} onClick={() => onOpen(conversation.id)}>
                         <span className="im-pin-face">
-                          <ChatAvatar ids={faces} members={members} size={58} broadcast={conversation.broadcast} />
+                          <ChatAvatar ids={faces} members={members} size={58} broadcast={conversation.broadcast} channel={conversation.channel} />
                           {conversation.unread > 0 ? <span className="im-pin-dot" /> : null}
                         </span>
                         <span>{conversation.title}</span>

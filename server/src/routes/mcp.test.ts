@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { watchChat } from '../messages/notifications.js';
 import { busSend } from '../services/aibus.js';
 import { busLink } from '../services/bus-link.js';
 import { busNotifications } from '../services/bus-notifications.js';
@@ -9,6 +10,7 @@ import { mcpRouter } from './mcp.js';
 vi.mock('../services/bus-notifications.js', () => ({
   busNotifications: { watch: vi.fn(() => vi.fn()) },
 }));
+vi.mock('../messages/notifications.js', () => ({ watchChat: vi.fn(() => vi.fn()) }));
 vi.mock('../services/aibus.js', async (load) => ({
   ...await load<typeof import('../services/aibus.js')>(),
   busSend: vi.fn(),
@@ -21,6 +23,7 @@ const notice = { busId: 38, from: 'Leo', to: 'Muse', topic: 'handoff' };
 
 beforeEach(async () => {
   watch.mockClear();
+  vi.mocked(watchChat).mockClear();
   http = await mount('/api/mcp', mcpRouter);
   controller = new AbortController();
 });
@@ -64,9 +67,9 @@ describe('MCP bus alerts', () => {
     expect(watch).toHaveBeenCalledWith('Muse', expect.any(Function));
     const send = watch.mock.calls[0][1];
     expect(await post('logging/setLevel', { level: 'warning' })).toMatchObject({ result: {} });
-    send({ ...notice, busId: 37 });
+    send({ ...notice, busId: 37 }, { id: 37 });
     expect(await post('logging/setLevel', { level: 'info' })).toMatchObject({ result: {} });
-    send(notice);
+    send(notice, { id: 38, text: 'not part of the notice' });
     const data = (await reader.read()).value!;
     expect(JSON.parse(data.split('data: ')[1])).toEqual({
       jsonrpc: '2.0',
@@ -74,8 +77,8 @@ describe('MCP bus alerts', () => {
       params: { level: 'notice', logger: 'connecture.bus', data: notice },
     });
     revokeToken(record.id);
-    send({ ...notice, busId: 39 });
-    send({ ...notice, busId: 40 });
+    send({ ...notice, busId: 39 }, { id: 39 });
+    send({ ...notice, busId: 40 }, { id: 40 });
     expect((await reader.read()).done).toBe(true);
     expect(watch.mock.results[0].value).toHaveBeenCalledOnce();
   });
@@ -84,6 +87,27 @@ describe('MCP bus alerts', () => {
     await open(published);
     await open({ ...published, 'x-connecture-scopes': 'mcp', 'x-connecture-agent': 'Muse' });
     expect(watch).not.toHaveBeenCalled();
+    expect(watchChat).not.toHaveBeenCalled();
+  });
+
+  it('streams chat-only notices for the token agent and rechecks access before every delivery', async () => {
+    const { record } = createToken({ name: 'chat-only', agent: 'winmuse', scopes: ['mcp', 'chat'] });
+    const reader = await open({
+      ...published,
+      'x-connecture-token-id': record.id, 'x-connecture-scopes': 'mcp,chat', 'x-connecture-agent': 'winmuse',
+    });
+    expect(watch).not.toHaveBeenCalled();
+    expect(watchChat).toHaveBeenCalledWith(expect.anything(), 'winmuse', false, expect.any(Function));
+    const send = vi.mocked(watchChat).mock.calls[0][3];
+    const data = { conversation: 'room', threadRoot: 'root', message: 'id', reason: 'reply' } as const;
+    send(data);
+    expect(JSON.parse((await reader.read()).value!.split('data: ')[1])).toMatchObject({
+      method: 'notifications/message', params: { logger: 'connecture.chat', level: 'notice', data },
+    });
+    revokeToken(record.id);
+    send(data);
+    expect((await reader.read()).done).toBe(true);
+    expect(vi.mocked(watchChat).mock.results[0].value).toHaveBeenCalledOnce();
   });
 
   it('lets a loopback client choose a recipient and releases it on disconnect', async () => {

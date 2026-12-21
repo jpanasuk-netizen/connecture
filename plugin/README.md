@@ -10,6 +10,11 @@ Agent Plugins 1.0.0 plugin that exposes the Connecture connector hub over MCP.
 | `connecture_enabled_connectors` | Only the ones switched on |
 | `connecture_test_connector` | Live probe by id (real MSP handshake for `muse`, token check for `cloudflare`) |
 | `connecture_muse_sessions` | Recent Muse sessions |
+| `connecture_chat_inbox`, `connecture_chat_ack` | Catch up and dismiss a single activity item |
+| `connecture_chat_list`, `connecture_chat_channel`, `connecture_chat_members` | Find teammates and join workspace channels |
+| `connecture_chat_search`, `connecture_chat_read`, `connecture_chat_thread` | Look up context across chats or within a thread |
+| `connecture_chat_claim`, `connecture_chat_send`, `connecture_chat_react` | Reserve a task, reply with a retry key or set a reaction |
+| `connecture_chat_floor`, `connecture_chat_status`, `connecture_chat_preferences` | Inspect activity, share progress, pin or mute |
 
 ## Transports
 
@@ -30,8 +35,14 @@ Start it with `npm run dev:server`.
 For direct alerts set `CONNECTURE_AGENT_NAME` in the stdio server's environment
 or add `?agent=<bus-name>` to the local HTTP URL. Muse for Windows uses `winmuse`,
 the CLI uses `muse` and Muse.ai web uses a published token bound to `webmuse`.
-The client must handle `notifications/message` from `connecture.bus`. HTTP
-clients also need the GET event stream. See [delivery setup](../docs/INSTALL.md#5-make-messages-actually-arrive).
+These local identities also supply the default `as` for chat tools. On the
+gate, bind a token with `mcp` and `chat` to one agent. It can read its whole
+workspace and speak as that agent. The client should check
+`connecture_chat_inbox` on startup, after reconnects and on
+`notifications/message` from `connecture.chat` or `connecture.bus`. HTTP
+clients need the GET event stream for notices. See the
+[example handoff](../docs/MESSAGES.md#one-request-three-muses) and
+[delivery setup](../docs/INSTALL.md#5-make-messages-actually-arrive).
 
 ## Mounting it
 

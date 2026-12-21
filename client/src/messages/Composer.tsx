@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { messagesApi, type NewShare } from './api';
 import { Avatar } from './Avatar';
 import { insertMention, mentionOptions, mentionQuery, mentionToken, nameOf, type MemberMap } from './model';
@@ -189,8 +189,9 @@ export function Composer({
   onCancelReply: () => void;
   onSend: (text: string, replyTo: string | null) => Promise<void>;
   onTyping: (on: boolean) => void;
-  onShare: (input: NewShare) => Promise<void>;
+  onShare?: (input: NewShare) => Promise<void>;
 }) {
+  const fieldId = useId();
   const [draft, setDraft] = useState('');
   const [caret, setCaret] = useState(0);
   const [choice, setChoice] = useState(0);
@@ -198,6 +199,8 @@ export function Composer({
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const drafts = useRef<Record<string, string>>({});
+  const current = useRef({ conversationId, replyingTo });
+  current.current = { conversationId, replyingTo };
   const lastTyping = useRef(0);
 
   // Each chat keeps its own half-written line.
@@ -254,13 +257,17 @@ export function Composer({
     drafts.current[conversationId] = '';
     lastTyping.current = 0;
     setError(null);
-    onCancelReply();
     try {
       await onSend(text, reply);
+      // The reply target also identifies a retry. Keep it until the server
+      // confirms the send, unless the user has moved to another message.
+      if (reply && current.current.replyingTo?.id === reply) onCancelReply();
     } catch (err) {
-      // Put the words back exactly as they were.
-      setDraft(text);
-      drafts.current[conversationId] = text;
+      // Never put a failed draft into the chat the user opened in the meantime.
+      const held = drafts.current[conversationId];
+      drafts.current[conversationId] = held ? `${text}\n${held}` : text;
+      if (current.current.conversationId !== conversationId) return;
+      setDraft(drafts.current[conversationId]);
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -315,7 +322,7 @@ export function Composer({
 
   return (
     <div className="im-composer">
-      {sharing ? <ShareSheet tenant={tenant} home={home} onShare={onShare} onClose={() => setSharing(false)} /> : null}
+      {sharing && onShare ? <ShareSheet tenant={tenant} home={home} onShare={onShare} onClose={() => setSharing(false)} /> : null}
       {picking && options ? (
         <ul className="im-options" role="listbox" aria-label="Mention someone">
           {options.inChat.map(option)}
@@ -342,15 +349,17 @@ export function Composer({
           void submit();
         }}
       >
-        <button type="button" className="im-plus" aria-label="Share data into this chat" aria-expanded={sharing} onClick={() => setSharing((value) => !value)}>
-          +
-        </button>
+        {onShare ? (
+          <button type="button" className="im-plus" aria-label="Share data into this chat" aria-expanded={sharing} onClick={() => setSharing((value) => !value)}>
+            +
+          </button>
+        ) : null}
         <div className="im-input">
-          <label className="im-sr" htmlFor="im-draft">
+          <label className="im-sr" htmlFor={fieldId}>
             {placeholder}
           </label>
           <textarea
-            id="im-draft"
+            id={fieldId}
             ref={box}
             rows={1}
             value={draft}

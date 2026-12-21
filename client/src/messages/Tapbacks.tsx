@@ -1,7 +1,7 @@
 import { TAPBACKS, type Reaction, type Tapback } from './types';
 
 /**
- * Tapbacks: the six iMessage has, one per person per line.
+ * One reaction per person per line, including work acknowledgements.
  *
  * The picker is a row above the bubble; the badge sits on the bubble's corner
  * and shows each kind once with a count. Picking the one you already gave
@@ -16,6 +16,8 @@ export const TAPBACK_GLYPH: Record<Tapback, string> = {
   laugh: '😂',
   emphasize: '‼️',
   question: '❓',
+  eyes: '👀',
+  done: '✅',
 };
 
 const TAPBACK_LABEL: Record<Tapback, string> = {
@@ -25,6 +27,8 @@ const TAPBACK_LABEL: Record<Tapback, string> = {
   laugh: 'Laugh',
   emphasize: 'Emphasize',
   question: 'Question',
+  eyes: 'Looking into it',
+  done: 'Done',
 };
 
 export function TapbackPicker({

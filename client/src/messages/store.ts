@@ -182,6 +182,10 @@ function touched(conversation: ConversationSummary, message: Message, count: boo
 
 function onStream(state: ChatState, event: StreamEvent, now: number, watching: string | null): ChatState {
   switch (event.type) {
+    case 'resync':
+    case 'inbox-changed':
+      return state;
+
     case 'hello':
       return event.viewer === state.viewer ? state : { ...state, viewer: event.viewer };
 

@@ -17,7 +17,7 @@ import type { Card, Message, Share, Tapback } from './types';
  * arrive from `textParts` as data, never as markup.
  */
 
-function RichText({ message, members }: { message: Message; members: MemberMap }) {
+export function RichText({ message, members }: { message: Message; members: MemberMap }) {
   const parts = textParts(message.text, mentionResolver(members, message));
   return (
     <>
@@ -179,6 +179,7 @@ export function Bubble({
   quoted,
   onReact,
   onReply,
+  onThread,
   onOpen,
 }: {
   row: BubbleRow;
@@ -191,6 +192,7 @@ export function Bubble({
   quoted: Message | null;
   onReact: (messageId: string, kind: Tapback) => void;
   onReply: (message: Message) => void;
+  onThread: (id: string) => void;
   onOpen: (conversationId: string) => void;
 }) {
   const [picking, setPicking] = useState(false);
@@ -201,6 +203,9 @@ export function Bubble({
   const plain = !message.card && !message.share;
   const showName = !mine && row.first && (named || pitched);
   const showFace = !mine && (named || pitched);
+  const count = message.replyCount ?? 0;
+  const owner = message.claim?.owner;
+  const openThread = () => onThread(message.id);
 
   return (
     <li className={`im-row ${mine ? 'is-mine' : 'is-theirs'} ${row.last ? 'is-last' : ''} ${row.pending ? 'is-pending' : ''}`}>
@@ -265,9 +270,25 @@ export function Bubble({
                   />
                 </svg>
               </button>
+              <button type="button" aria-label="Open thread" title="Open thread" onClick={openThread}>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 4h12v9H9l-5 3zM8 16v2h7l5 3V9h-2" />
+                </svg>
+              </button>
             </span>
           )}
         </div>
+        {owner || count > 0 ? (
+          <button type="button" className="im-reply-count" onClick={openThread}>
+            {count > 0 ? <span>{count} {count === 1 ? 'reply' : 'replies'}</span> : null}
+            {owner ? (
+              <span className={message.claim?.state === 'done' ? 'is-finished' : 'is-claimed'}>
+                {message.claim?.state === 'done' ? '✓ Done by ' : 'Claimed by '}
+                {owner === viewer ? 'you' : nameOf(members, owner)}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
         {row.status ? <span className={`im-status im-status-${message.status}`}>{row.status}</span> : null}
       </div>
     </li>

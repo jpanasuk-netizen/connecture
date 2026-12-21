@@ -16,7 +16,12 @@ function matches(member: Member, q: string): boolean {
   return `${member.name} ${member.handle} ${member.tenant}/${member.handle} ${member.role}`.toLowerCase().includes(q);
 }
 
-export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onClose: () => void; onCreated: (id: string) => void }) {
+export function NewConversation({ chat, channel = false, onClose, onCreated }: {
+  chat: Chat;
+  channel?: boolean;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
   const { members, viewer } = chat.state;
   const tenantId = chat.tenant?.id ?? '';
   const [picked, setPicked] = useState<string[]>([]);
@@ -25,27 +30,31 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const name = useRef<HTMLInputElement>(null);
 
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => (channel ? name : input).current?.focus(), [channel]);
 
   const q = query.trim().toLowerCase();
   const pool = useMemo(
     () => Object.values(members).filter((member) => member.id !== viewer && !picked.includes(member.id) && matches(member, q)),
     [members, viewer, picked, q],
   );
-  const own = pool.filter((member) => member.tenantId === tenantId).sort((a, b) => Number(b.kind === 'service') - Number(a.kind === 'service') || a.name.localeCompare(b.name));
+  const own = pool.filter((member) => member.tenantId === tenantId)
+    .sort((a, b) => Number(b.kind === 'agent') - Number(a.kind === 'agent') || a.name.localeCompare(b.name));
   // Another tenant's people are reached through their owner: inviting a tenant is what opens a space.
-  const guests = pool.filter((member) => member.tenantId !== tenantId && member.kind === 'human');
+  const guests = channel ? [] : pool.filter((member) => member.tenantId !== tenantId && member.kind === 'human');
   const tenantName = (id: string): string => chat.tenants.find((item) => item.id === id)?.name ?? '';
   const foreign = picked.some((id) => members[id]?.tenantId !== tenantId);
   const kind = picked.length === 0 ? null : foreign ? 'space' : picked.length === 1 && title.trim() === '' ? 'direct' : 'group';
 
+  const heading = channel ? 'New channel' : 'New message';
+  const ready = channel ? title.trim() !== '' : picked.length > 0;
   const create = async () => {
-    if (picked.length === 0 || busy) return;
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     try {
-      onCreated(await chat.start(picked, title));
+      onCreated(channel ? await chat.createChannel(title.trim(), picked) : await chat.start(picked, title));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -65,23 +74,37 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
         <Avatar member={member} id={member.id} size={32} presence />
         <span>
           <strong>{member.name}</strong>
-          <small>{member.tenantId === tenantId ? member.role : `${tenantName(member.tenantId)} · ${member.role}`}</small>
+          <small>{member.tenantId === tenantId ? `@${member.handle} · ${member.role}` : `${tenantName(member.tenantId)} · ${member.role}`}</small>
         </span>
       </button>
     </li>
   );
 
   return (
-    <div className="im-modal" role="dialog" aria-label="New message" onClick={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="im-modal" role="dialog" aria-modal="true" aria-label={heading} onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="im-modal-card">
         <div className="im-sheet-head">
-          <strong>New message</strong>
+          <strong>{heading}</strong>
           <button type="button" className="im-link" onClick={onClose}>
             Cancel
           </button>
         </div>
+        {channel ? (
+          <label className="im-to im-channel-name">
+            <span aria-hidden="true">#</span>
+            <input
+              ref={name}
+              value={title}
+              maxLength={48}
+              aria-label="Channel name"
+              placeholder="project-name"
+              onChange={(event) => setTitle(event.target.value.replace(/^#/, '').toLowerCase())}
+              onKeyDown={(event) => { if (event.key === 'Enter') void create(); }}
+            />
+          </label>
+        ) : null}
         <div className="im-to">
-          <span>To:</span>
+          <span>{channel ? 'Invite' : 'To:'}</span>
           {picked.map((id) => (
             <button key={id} type="button" className="im-to-chip" onClick={() => setPicked((list) => list.filter((item) => item !== id))} aria-label={`Remove ${members[id]?.name ?? id}`}>
               {members[id]?.name ?? id} ×
@@ -90,7 +113,8 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
           <input
             ref={input}
             value={query}
-            placeholder={picked.length === 0 ? 'A name, a service, or another tenant' : ''}
+            aria-label={channel ? 'Invite members' : 'Recipients'}
+            placeholder={picked.length === 0 ? channel ? 'Search this workspace (optional)' : 'A name, a service, or another tenant' : ''}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Backspace' && query === '') setPicked((list) => list.slice(0, -1));
@@ -106,7 +130,7 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
             }}
           />
         </div>
-        {picked.length > 1 || foreign ? (
+        {!channel && (picked.length > 1 || foreign) ? (
           <input className="im-field" placeholder="Name (optional)" value={title} onChange={(event) => setTitle(event.target.value)} />
         ) : null}
         <ul className="im-pick im-pick-people">
@@ -117,7 +141,9 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
         </ul>
         <div className="im-sheet-foot">
           <span className="im-dim">
-            {kind === 'space'
+            {channel
+              ? `Everyone in ${chat.tenant?.name} can find and join this channel. Use @mentions to notify a bot.`
+              : kind === 'space'
               ? 'This will be a space: the other tenant can read and write in it until you end its access.'
               : kind === 'group'
                 ? 'A group in this tenant.'
@@ -125,11 +151,11 @@ export function NewConversation({ chat, onClose, onCreated }: { chat: Chat; onCl
                   ? 'A direct chat.'
                   : 'Pick who to talk to.'}
           </span>
-          <button type="button" className="im-primary" disabled={picked.length === 0 || busy} onClick={() => void create()}>
-            {busy ? 'Starting…' : kind === 'space' ? 'Open space' : 'Start'}
+          <button type="button" className="im-primary" disabled={!ready || busy} onClick={() => void create()}>
+            {busy ? 'Starting…' : channel ? 'Create channel' : kind === 'space' ? 'Open space' : 'Start'}
           </button>
         </div>
-        {error ? <p className="im-sheet-error">{error}</p> : null}
+        {error ? <p className="im-sheet-error" role="alert">{error}</p> : null}
       </div>
     </div>
   );
