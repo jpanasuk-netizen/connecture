@@ -350,6 +350,7 @@ export class MspSessionState {
 
       case 'session/tokenUsage': {
         const usage = params as SessionTokenUsageParams;
+        this.journal?.().usage(usage);
         view.usage = { cumulative: usage.cumulative ?? null, last: usage };
         break;
       }

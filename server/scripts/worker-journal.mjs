@@ -21,8 +21,8 @@ export async function recordWorker({ agent, provider, prompt, system, model, bus
           (SELECT message_id FROM wire_links WHERE bus_id = ? ORDER BY rowid DESC LIMIT 1),
           (SELECT id FROM messages WHERE bus_id = ? ORDER BY rowid DESC LIMIT 1)) AS id`).get(id, id);
     const finish = new AiJournal(db).model(agent, provider, prompt, source?.id, model, system);
-    return (status, reply) => {
-      try { finish(status, reply); } finally { db.close(); }
+    return (status, reply, totalTokens) => {
+      try { finish(status, reply, totalTokens); } finally { db.close(); }
     };
   } catch (error) {
     db.close();
@@ -40,7 +40,7 @@ async function inbox() {
     if (!finish) {
       finish = await recordWorker({ ...row, provider: 'vyce' });
     } else {
-      finish(row.status, row.output);
+      finish(row.status, row.output, row.totalTokens);
       return;
     }
   }

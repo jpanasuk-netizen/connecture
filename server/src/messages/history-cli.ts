@@ -5,7 +5,7 @@ import { defaultDatabasePath, type Database } from './db.js';
 import { redact } from './redact.js';
 
 const HELP = `Inspect local AI history (read-only, JSON lines)
-npm run --silent ai:history -- [--source chat|bus|model|msp] [--agent NAME]
+npm run --silent ai:history -- [--source chat|bus|model|msp|watercooler] [--agent NAME]
                             [--status STATUS] [--limit 50] [--offset 0] [--text | --summary]
 Content is omitted by default. Treat --text output as private.
 Chat counts refer to each agent's side of a message. Bus counts refer to frames.
@@ -22,7 +22,7 @@ export function readHistory(db: Database, args: string[]) {
     source: { type: 'string' }, agent: { type: 'string' }, status: { type: 'string' },
     limit: { type: 'string' }, offset: { type: 'string' }, text: { type: 'boolean' }, summary: { type: 'boolean' },
   } });
-  if (v.source && !['chat', 'model', 'bus', 'msp'].includes(v.source)) throw new Error('Unknown source.');
+  if (v.source && !['chat', 'model', 'bus', 'msp', 'watercooler'].includes(v.source)) throw new Error('Unknown source.');
   const limit = page(v.limit ?? '50', 1, 1000);
   const offset = page(v.offset ?? '0', 0, Number.MAX_SAFE_INTEGER);
   const name = v.agent?.replace(/^@/, '').toLowerCase() ?? '';
@@ -38,7 +38,12 @@ export function readHistory(db: Database, args: string[]) {
     CASE WHEN source = 'bus' THEN 'agent → peer' WHEN event IN ('agentMessage','question') THEN 'out'
          WHEN source = 'msp' THEN 'in' END AS direction,
     ${show ? 'system_text,input,output,' : ''} updated_at FROM ai_traces`;
-  const filter = `FROM (${chat} UNION ALL ${trace}) WHERE (? = '' OR source = ?)
+  // Older stores can still be inspected read-only before the host upgrades.
+  const posts = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'watercooler_posts'").get()
+    ? `UNION ALL SELECT id, 'watercooler', 'post', author, NULL, id, NULL, NULL, NULL, 'posted', NULL, created_at,
+       'out', ${show ? 'NULL, NULL, text,' : ''} created_at FROM watercooler_posts`
+    : '';
+  const filter = `FROM (${chat} UNION ALL ${trace} ${posts}) WHERE (? = '' OR source = ?)
     AND (? = '' OR status = ?) AND (? = '' OR lower(agent) = ? OR lower(substr(agent,instr(agent,'/')+1)) = ?
     OR (source = 'bus' AND lower(peer) = ?))`;
   const sql = v.summary ? `SELECT source, status, count(*) AS records ${filter} GROUP BY source,status ORDER BY source,status`

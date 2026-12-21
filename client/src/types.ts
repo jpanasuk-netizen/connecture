@@ -521,6 +521,7 @@ export interface TokenAuditEntry {
 }
 
 export interface TokensView {
+  agents?: { address: string; name: string }[];
   scopes: TokenScope[];
   tokens: TokenSummary[];
   audit: TokenAuditEntry[];

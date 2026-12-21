@@ -86,9 +86,9 @@ async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<st
       finish?.(`http-${res.status}`);
       return null;
     }
-    const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const body = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number } };
     const said = body.choices?.[0]?.message?.content ?? '';
-    finish?.(said.trim() ? 'received' : 'empty', said);
+    finish?.(said.trim() ? 'received' : 'empty', said, body.usage?.total_tokens);
     return said.trim() === '' ? null : scrub(said);
   } catch (err) {
     finish?.('failed');

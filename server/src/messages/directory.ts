@@ -181,9 +181,12 @@ export function syncLocal(store: MessageStore, sources: DirectorySources): Membe
 
   for (const employee of sources.employees()) {
     const busName = (employee.busName ?? '').trim();
-    if (employee.status !== 'active' || busName === '' || compactName(busName) === DESK_HANDLE) continue;
+    if (employee.status !== 'active' || !compactName(busName) || compactName(busName) === DESK_HANDLE) continue;
     const held = store.findByBusName(home.id, busName);
+    // A Stayple badge must never turn a service or a person into an agent.
+    if (held && held.kind !== 'agent') continue;
     const handle = held?.handle ?? handleFor(busName);
+    if (!held && store.member(`${home.slug}/${handle}`)) continue;
     const member = store.upsertMember(home.id, {
       handle,
       name: employee.name.trim() || held?.name || busName,
@@ -240,7 +243,10 @@ export function wireMember(store: MessageStore, home: TenantRow, busName: string
   let handle = base;
   // Two bus names can collapse to one handle ("Leo Bot", "leo-bot"). The second
   // gets a suffix rather than silently becoming the first.
-  for (let n = 2; store.member(`${home.slug}/${handle}`) !== null; n += 1) handle = `${base}-${n}`.slice(0, 48);
+  for (let n = 2; store.member(`${home.slug}/${handle}`) !== null; n += 1) {
+    const suffix = `-${n}`;
+    handle = base.slice(0, 48 - suffix.length) + suffix;
+  }
   return store.upsertMember(home.id, {
     handle,
     name: busName,

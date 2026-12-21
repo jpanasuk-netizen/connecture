@@ -29,10 +29,10 @@ export async function commandCodeSay(
       }
       return `Command Code: request failed (HTTP ${response.status}).`;
     }
-    const body = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
+    const body = (await response.json()) as { choices?: { message?: { content?: unknown } }[]; usage?: { total_tokens?: number } };
     const reply = body.choices?.[0]?.message?.content;
-    if (typeof reply === 'string' && reply.trim()) config.finish?.('received', reply);
-    else config.finish?.('empty');
+    if (typeof reply === 'string' && reply.trim()) config.finish?.('received', reply, body.usage?.total_tokens);
+    else config.finish?.('empty', undefined, body.usage?.total_tokens);
     return typeof reply === 'string' && reply.trim()
       ? reply.trim()
       : 'Command Code: request returned no text reply.';

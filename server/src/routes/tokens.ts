@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { directoryAgents, messages } from '../messages/runtime.js';
+import { stayple } from '../services/stayple.js';
 import {
   SCOPES,
   auditFilePath,
@@ -28,7 +30,11 @@ function fail(res: { status(c: number): { json(b: unknown): void } }, code: numb
 }
 
 tokensRouter.get('/', (_req, res) => {
-  res.json({
+  const home = messages().home().id;
+  res.set('Cache-Control', 'private, no-store').json({
+    agents: directoryAgents(stayple.view().employees, true).map(member => ({
+      address: member.tenantId === home ? member.handle : member.id, name: member.name,
+    })),
     scopes: SCOPES,
     tokens: listTokens(),
     audit: readAudit(25),

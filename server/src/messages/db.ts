@@ -274,7 +274,33 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS ai_traces_turn ON ai_traces(session_id, turn_id);
   CREATE INDEX IF NOT EXISTS ai_traces_message ON ai_traces(message_id);
   `,
+  `
+  -- A single ledger for all HTTP, stdio and worker processes on this host.
+  -- Only provider receipts fund the observed pool. No prompt text lives here.
+  CREATE TABLE IF NOT EXISTS watercooler_usage (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('work','post','curation')),
+    tokens INTEGER NOT NULL CHECK(typeof(tokens) = 'integer' AND tokens > 0)
+  );
+  CREATE INDEX IF NOT EXISTS watercooler_day ON watercooler_usage(day, kind);
+
+  -- Explicit agent posts are confined to one workspace. They never enter
+  -- general chat, search, the bus, the HQ activity log or the curation queue.
+  CREATE TABLE IF NOT EXISTS watercooler_posts (
+    id TEXT PRIMARY KEY REFERENCES watercooler_usage(id),
+    tenant_id TEXT NOT NULL REFERENCES tenants(id),
+    author TEXT NOT NULL REFERENCES members(id),
+    client_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(author, client_id)
+  );
+  CREATE INDEX IF NOT EXISTS watercooler_recent ON watercooler_posts(tenant_id, created_at);
+  `,
 ];
+
+export const DATABASE_VERSION = MIGRATIONS.length;
 
 /**
  * Full-text search, when this build of SQLite has FTS5. It is a separate table

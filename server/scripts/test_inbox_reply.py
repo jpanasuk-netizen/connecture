@@ -15,7 +15,7 @@ spec.loader.exec_module(worker)
 
 
 class InboxReplyTests(unittest.TestCase):
-    def exchange(self, response=None, error=None, **env):
+    def exchange(self, response=None, error=None, usage=None, expected_tokens=None, **env):
         message = {"from": "Leo", "to": "Muse", "id": 47, "mid": "test-frame", "text": "Review this. token=hidden"}
         with tempfile.TemporaryDirectory() as home, \
              patch.dict(worker.os.environ, {
@@ -25,6 +25,7 @@ class InboxReplyTests(unittest.TestCase):
              patch.object(worker.sys, "stdin", io.StringIO(json.dumps(message))), \
              patch.object(worker.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps({
                  "choices": [{"message": {"content": response, "reasoning": "excluded"}}],
+                 "usage": usage,
              }).encode()), side_effect=error) as request, patch.object(worker, "bus_post") as post:
             worker.main()
             self.assertEqual(request.call_count, int(bool(worker.os.environ["VYCE_API_KEY"])))
@@ -33,6 +34,8 @@ class InboxReplyTests(unittest.TestCase):
             try:
                 rows = db.execute("SELECT * FROM ai_traces").fetchall()
                 self.assertEqual(len(rows), 1)
+                totals = db.execute("SELECT tokens FROM watercooler_usage WHERE kind = 'work'").fetchall()
+                self.assertEqual([row[0] for row in totals], [] if expected_tokens is None else [expected_tokens])
                 return dict(rows[0]), post.call_args.args[0]["text"]
             finally:
                 db.close()
@@ -50,11 +53,18 @@ class InboxReplyTests(unittest.TestCase):
         self.assertNotRegex(str(trace), r"excluded|hidden|fixture-only")
 
     def test_metadata_omits_bodies(self):
-        trace, posted = self.exchange("Ready", CONNECTURE_AI_HISTORY="metadata")
+        trace, posted = self.exchange("Ready", usage={"total_tokens": 700}, expected_tokens=700,
+                                      CONNECTURE_AI_HISTORY="metadata")
         self.assertEqual(posted, "Ready")
         self.assertEqual(trace["status"], "received")
         for field in ("system_text", "input", "output"):
             self.assertIsNone(trace[field])
+
+    def test_malformed_usage_never_funds_writes_or_blocks_delivery(self):
+        for usage in ("bad", {"total_tokens": -30}, {"total_tokens": "800"}, {"total_tokens": True}):
+            with self.subTest(usage=usage):
+                _, posted = self.exchange("Ready", usage=usage)
+                self.assertEqual(posted, "Ready")
 
     def test_failed_or_unavailable_model_keeps_canned_receipt_out_of_model_history(self):
         error = urllib.error.HTTPError("https://example.invalid", 429, "busy", {}, None)

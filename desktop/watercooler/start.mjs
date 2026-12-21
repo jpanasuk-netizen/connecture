@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
-import { defaultDatabasePath } from './server/dist/messages/db.js';
+import { DATABASE_VERSION, defaultDatabasePath } from './server/dist/messages/db.js';
 
 const local = 'http://127.0.0.1:8765';
 const page = 'http://localhost:8765/#watercooler';
@@ -30,7 +30,7 @@ async function running() {
   try {
     if ((await get('/api/health'))?.service !== 'connecture') return 'busy';
     const view = await get('/api/stayple/watercooler');
-    if (!Array.isArray(view?.clients)) return 'older';
+    if (!Array.isArray(view?.clients) || !view.budget) return 'older';
     const board = await get('/api/stayple/muse/board');
     return board?.locked === true ? 'ready' : 'busy';
   } catch {
@@ -46,8 +46,8 @@ function backupBeforeUpgrade() {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const version = db.prepare('PRAGMA user_version').get().user_version;
-    if (version > 3) throw new Error('Your Connecture database is newer than this build. Use your newer installation.');
-    if (version === 3) return;
+    if (version > DATABASE_VERSION) throw new Error('Your Connecture database is newer than this build. Use your newer installation.');
+    if (version === DATABASE_VERSION) return;
     const folder = join(dirname(path), 'backups');
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const file = join(folder, `messages-before-muse-${randomUUID()}.db`);

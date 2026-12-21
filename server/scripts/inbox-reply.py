@@ -62,9 +62,10 @@ def record_turn(agent: str, bus_id: int, mid: str | None, prompt: str, system: s
         print(warning, file=sys.stderr)
         return lambda *_: None
 
-    def finish(status: str, output: str | None = None):
+    def finish(status: str, output: str | None = None, total_tokens: int | None = None):
         try:
-            proc.communicate(json.dumps({"status": status, "output": output}) + "\n", timeout=1)
+            result = {"status": status, "output": output, "totalTokens": total_tokens}
+            proc.communicate(json.dumps(result) + "\n", timeout=1)
             if proc.returncode == 0:
                 return
         except (OSError, subprocess.TimeoutExpired):
@@ -111,7 +112,9 @@ def ask_model(prompt: str, system: str, agent: str, bus_id: int, mid: str | None
     except Exception:
         finish("failed")
         return None
-    finish("received" if reply else "empty", answer)
+    usage = data.get("usage")
+    total = usage.get("total_tokens") if isinstance(usage, dict) else None
+    finish("received" if reply else "empty", answer, total if type(total) is int else None)
     return reply or None
 
 

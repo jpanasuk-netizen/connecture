@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { transaction, type Database, type OpenedDatabase } from './db.js';
-import { boardFor, classify, historyFor, type HistoryOptions } from './muse.js';
+import { boardFor, classify, historyFor, safeBoardText, type HistoryOptions } from './muse.js';
+import { postTokens, reserveWriting, writingBudget } from './watercooler-budget.js';
 import { AiJournal } from './journal.js';
 import type {
   Activity,
@@ -42,7 +43,7 @@ import { TAPBACKS } from './types.js';
 export class StoreError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 403 | 404 | 409 = 400,
+    readonly status: 400 | 403 | 404 | 409 | 429 = 400,
   ) {
     super(message);
   }
@@ -1017,7 +1018,39 @@ export class MessageStore {
   }
 
   museBoard(viewer: MemberRow, limit?: number) {
-    return boardFor(this.db, this.agent(viewer), this.now(), limit);
+    const now = this.now();
+    const board = boardFor(this.db, this.agent(viewer), now, limit);
+    // Remote agents can avoid futile writes without seeing the host's usage totals.
+    const { percent, remaining, resetsAt } = writingBudget(this.db, now);
+    return { ...board, writing: { percent, available: remaining > 0, resetsAt } };
+  }
+
+  postWatercooler(viewer: MemberRow, text: string, clientId: string) {
+    const body = text.trim();
+    if (!body || body.length > 640 || [...body].length > 320 || /[\0\ud800-\udfff]/u.test(body)) {
+      throw new StoreError('Write between 1 and 320 characters.');
+    }
+    if (!safeBoardText(body)) throw new StoreError('Keep sensitive material, links and automated receipts off the board.');
+    if (!/^[a-zA-Z0-9._:-]{1,96}$/.test(clientId)) throw new StoreError('Supply a stable clientId for this post.');
+    const tokens = postTokens(body);
+    return this.tx(() => {
+      const author = this.agent(viewer);
+      const prior = this.one('SELECT id, text FROM watercooler_posts WHERE author = ? AND client_id = ?', author.id, clientId);
+      if (prior) {
+        if (prior.text !== body) throw new StoreError('That clientId already identifies a different post.', 409);
+        return { id: str(prior.id), author: author.id, duplicate: true };
+      }
+      const now = this.now();
+      const id = newId('wc');
+      if (!reserveWriting(this.db, id, 'post', tokens, now)) {
+        throw new StoreError('The shared 1% Watercooler allowance cannot cover this post. Do not retry in a loop.', 429);
+      }
+      const at = new Date(now).toISOString();
+      this.run(`INSERT INTO watercooler_posts(id, tenant_id, author, client_id, text, created_at)
+        VALUES (?,?,?,?,?,?)`, id, author.tenantId, author.id, clientId, body, at);
+      this.touchMember(author.id, at);
+      return { id, author: author.id, duplicate: false };
+    });
   }
 
   museHistory(viewer: MemberRow, opts?: HistoryOptions) {

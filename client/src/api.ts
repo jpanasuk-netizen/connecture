@@ -483,6 +483,9 @@ export const api = {
   stayplePark: (id: string, why?: string) =>
     json<{ employee: StaypleEmployee }>(`/stayple/employees/${id}/park`, { method: 'POST', body: JSON.stringify({ why }) }),
 
+  staypleLink: (id: string, busName: string) =>
+    json<{ employee: StaypleEmployee }>(`/stayple/employees/${id}`, { method: 'PATCH', body: JSON.stringify({ busName }) }),
+
   staypleRehire: (id: string) =>
     json<{ employee: StaypleEmployee }>(`/stayple/employees/${id}/rehire`, { method: 'POST', body: JSON.stringify({}) }),
 

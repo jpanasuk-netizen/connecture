@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { Item, TurnStartResult, UserInputRequestParams } from '../protocol.js';
+import type { Item, SessionTokenUsageParams, TurnStartResult, UserInputRequestParams } from '../protocol.js';
 import type { Database } from './db.js';
 import { redact } from './redact.js';
+import { recordWork } from './watercooler-budget.js';
 
 export type ModelResult = 'received' | 'posted' | 'failed' | 'unavailable' | 'empty' | 'truncated' | `http-${number}`;
-export type Finish = (result: ModelResult, output?: string) => void;
+export type Finish = (result: ModelResult, output?: string, totalTokens?: unknown) => void;
 export interface TraceContext {
   journal: AiJournal;
   messageId?: string;
@@ -45,9 +46,20 @@ export class AiJournal {
       VALUES (?,'model',?,?,?,?,?,?,'sending',?,?)`)
       .run(id, redact(agent), provider, model ? redact(model) : null, messageId ?? null,
         this.body(system), this.body(input), at, at));
-    return (status, output) => this.record(() => this.db.prepare(
-      "UPDATE ai_traces SET status = ?, output = ?, updated_at = ? WHERE id = ? AND status = 'sending'",
-    ).run(status, this.body(output), this.stamp(), id));
+    return (status, output, totalTokens) => this.record(() => {
+      const changed = this.db.prepare(
+        "UPDATE ai_traces SET status = ?, output = ?, updated_at = ? WHERE id = ? AND status = 'sending'",
+      ).run(status, this.body(output), this.stamp(), id).changes;
+      if (changed && (status === 'received' || status === 'empty') && ['commandcode', 'nvidia', 'vyce'].includes(provider)) {
+        recordWork(this.db, id, totalTokens, this.now());
+      }
+    });
+  }
+
+  /** Use the individual completion, never the session's running total. */
+  usage({ sessionId, viewCursor, totalTokens }: SessionTokenUsageParams) {
+    if (typeof sessionId !== 'string' || !sessionId.trim() || typeof viewCursor !== 'string' || !viewCursor.trim()) return;
+    this.record(() => recordWork(this.db, mspKey(sessionId, 'usage', viewCursor), totalTokens, this.now()));
   }
 
   wire({ post, status, attempt, at }: WireAttempt) {

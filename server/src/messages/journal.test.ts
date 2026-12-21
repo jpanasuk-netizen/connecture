@@ -8,6 +8,7 @@ import { makeRig } from '../test/messages.js';
 import { openDatabase } from './db.js';
 import { AiJournal } from './journal.js';
 import { readHistory } from './history-cli.js';
+import { configurePool } from './watercooler-budget.js';
 
 vi.mock('../services/gemini-spark.js', () => ({ geminiSparkSay: async () => 'Spark answer' }));
 afterEach(() => {
@@ -17,6 +18,24 @@ afterEach(() => {
 });
 
 describe('private AI transport history', () => {
+  it('lists one private journal event per published Watercooler post and reads older stores', () => {
+    const { store, who } = makeRig();
+    configurePool(store.db, '5000');
+    const text = 'The backup completed in under a minute.';
+    const post = () => store.postWatercooler(who('leo'), text, 'backup');
+    const { id } = post();
+    expect(post().duplicate).toBe(true);
+    const args = ['--source', 'watercooler', '--agent', 'leo'];
+    expect(readHistory(store.db, [...args, '--summary'])).toEqual([{ source: 'watercooler', status: 'posted', records: 1 }]);
+    expect(JSON.stringify(readHistory(store.db, args))).not.toContain(text);
+    expect(readHistory(store.db, [...args, '--text'])).toMatchObject([
+      { agent: 'house/leo', direction: 'out', message_id: id, output: text },
+    ]);
+    expect(readHistory(store.db, ['--source', 'chat'])).toEqual([]);
+    store.db.exec('DROP TABLE watercooler_posts');
+    expect(readHistory(store.db, args)).toEqual([]);
+  });
+
   it('records the connector grant probe separately, excluding billing data and authentication', async () => {
     const { store } = await import('../store.js');
     const { messages } = await import('./runtime.js');

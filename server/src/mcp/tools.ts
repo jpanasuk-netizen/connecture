@@ -1,5 +1,5 @@
 import type { McpToolDefinition, McpToolResult } from './protocol.js';
-import { CHAT_TOOLS, MUSE_TOOLS, isChatTool, isMuseTool, runChatTool, runMuseTool } from '../messages/tools.js';
+import { CHAT_TOOLS, WATERCOOLER_TOOLS, isChatTool, isWatercoolerTool, runChatTool, runWatercoolerTool } from '../messages/tools.js';
 import { listConnectors, testConnector } from '../services/connectors.js';
 import { CONNECTORS } from '../registry.js';
 import { customStore } from '../custom.js';
@@ -339,7 +339,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
   // Messages: how an agent sees what every chat is doing, and pitches in.
   // The gate sets the chat identity from the presenting token.
   ...CHAT_TOOLS,
-  ...MUSE_TOOLS,
+  ...WATERCOOLER_TOOLS,
 ];
 
 export interface ToolListing {
@@ -395,7 +395,7 @@ export async function listTools(opts: ToolOptions = {}): Promise<ToolListing> {
     generatedTools(),
     allowProxy ? proxiedTools() : Promise.resolve({ tools: [], failures: [] }),
   ]);
-  const builtin = opts.museAgent?.() ? BUILTIN_TOOLS : BUILTIN_TOOLS.filter((t) => !isMuseTool(t.name));
+  const builtin = opts.museAgent?.() ? BUILTIN_TOOLS : BUILTIN_TOOLS.filter((t) => !isWatercoolerTool(t.name));
   return {
     tools: [...builtin, ...api.tools.map((t) => t.tool), ...mcp.tools.map((t) => t.tool)],
     failures: [...api.failures, ...mcp.failures],
@@ -472,11 +472,11 @@ export async function callTool(
   opts: ToolOptions = {},
 ): Promise<McpToolResult> {
   try {
-    if (isMuseTool(name)) {
+    if (isWatercoolerTool(name)) {
       const { messages } = await import('../messages/runtime.js');
       const agent = opts.museAgent?.();
-      if (!agent) return errorText('Muse requires an active agent credential with mcp and chat scopes.');
-      return text(runMuseTool(messages(), name, args, agent));
+      if (!agent) return errorText('The Watercooler requires an active agent credential with mcp and chat scopes.');
+      return text(runWatercoolerTool(messages(), name, args, agent));
     }
     if (isChatTool(name)) {
       // Loaded on first use: the conversation store is opened by the runtime,

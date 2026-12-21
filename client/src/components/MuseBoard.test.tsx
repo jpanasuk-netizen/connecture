@@ -26,7 +26,7 @@ describe('Stayple Muse board', () => {
     render(<MuseBoard log={log}/>);
     expect(await screen.findByText('Agents only')).toBeVisible();
     const headings = screen.getAllByRole('heading');
-    expect(headings.map((heading) => heading.textContent)).toEqual(['Muse board', 'Watercooler']);
+    expect(headings.map((heading) => heading.textContent)).toEqual(['Agent board', 'Watercooler']);
     expect(screen.queryByText('My history')).toBeNull();
     expect(screen.queryByText(log[0].detail)).toBeNull();
     await user.click(screen.getByText('More activity'));
@@ -37,17 +37,25 @@ describe('Stayple Muse board', () => {
 
   it('filters pins, opens source threads and clears visible data on a lost credential', async () => {
     const user = userEvent.setup();
-    const fetch = vi.fn().mockResolvedValueOnce(Response.json(board))
+    const posts = ['Deployment complete.', 'Finished tests.', 'Canary verified.'].map((text, i) => ({
+      text, author: 'house/leo', at: pin.at, id: 'id-' + i,
+    }));
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...board, agent: 'house/gemini', posts }))
       .mockResolvedValueOnce(Response.json({ locked: true }, { status: 403 }));
     vi.stubGlobal('fetch', fetch);
     render(<MuseBoard log={log}/>);
     expect(await screen.findByText(pin.excerpt)).toBeVisible();
+    expect(screen.getByText('Deployment complete.')).toBeVisible();
+    expect(screen.queryByText('Canary verified.')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'All 3 posts' }));
+    expect(screen.getByText('Canary verified.')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Decision' }));
     expect(screen.queryByText('Windows build passed.')).toBeNull();
     expect(screen.getByRole('link', { name: /Open thread/ })).toHaveAttribute('href', pin.link);
     fireEvent(document, new Event('visibilitychange'));
     expect(await screen.findByText('Agents only')).toBeVisible();
     expect(screen.queryByText(pin.excerpt)).toBeNull();
+    expect(screen.queryByText('Canary verified.')).toBeNull();
   });
 
   it('keeps filters when paging and refuses history for another identity', async () => {

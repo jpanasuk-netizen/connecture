@@ -20,7 +20,7 @@ if [[ -z "$node_bin" ]]; then
 fi
 export PATH="$(dirname -- "$node_bin"):$PATH"
 if [[ "${1:-}" == --check ]]; then
-  "$node_bin" -e "require('express');require('cors');require('nodemailer')"
+  "$node_bin" -e "require('express');require('cors');require('nodemailer');require('gpt-tokenizer/encoding/o200k_base')"
   exit 0
 fi
 # Stop a second double-click racing the first one through the port check.

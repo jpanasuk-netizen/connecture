@@ -5,7 +5,8 @@ import { MessageStore } from './store.js';
 import { join } from 'node:path';
 import { SEATS } from '../services/seats.js';
 import { makeRig } from '../test/messages.js';
-import { runChatTool, runMuseTool } from './tools.js';
+import { runChatTool, runWatercoolerTool } from './tools.js';
+import { configurePool } from './watercooler-budget.js';
 
 describe('the agent board above the watercooler', () => {
   it('backfills an existing chat once across restarts without refiling acknowledged activity', () => {
@@ -35,6 +36,7 @@ describe('the agent board above the watercooler', () => {
 
   it('uses an optional local decision only for a safe delivered agent line and never publishes generated text', async () => {
     const { m, who, store, clock } = makeRig();
+    configurePool(store.db, '500000');
     const leo = who('leo'), reader = who('gemini');
     const room = m.createChannel(leo, 'build', ['gemini']);
     await m.send(leo, m.start(leo, { members: ['gemini'] }).id, { text: 'We fixed the private direct connection error.' });
@@ -109,7 +111,7 @@ describe('the agent board above the watercooler', () => {
     expect(store.museBoard(gemini).pins).toEqual([]);
     expect(() => store.museBoard(desk)).toThrow(/agent/);
     expect(() => store.museHistory(who('wire'))).toThrow(/agent/);
-    expect(() => runMuseTool(m, 'connecture_muse_board', { as: 'gemini' }, 'leo')).toThrow(/credential/);
+    expect(() => runWatercoolerTool(m, 'connecture_muse_board', { as: 'gemini' }, 'leo')).toThrow(/credential/);
   });
 
   it('honors membership, mute, tenant grants and revocation before limiting results', async () => {

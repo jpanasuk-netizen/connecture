@@ -153,15 +153,22 @@ describe('TokenPanel', () => {
   });
 
   it('sets up a chat client with just its own identity, mcp and chat', async () => {
-    tokens.mockResolvedValue(view());
+    tokens.mockResolvedValue(view({ agents: [
+      { address: 'webmuse', name: 'Muse.ai web' },
+      { address: 'hermes-bot', name: 'Hermes' },
+      { address: 'studio/iris', name: 'Iris' },
+    ] }));
     createToken.mockResolvedValue({ token: 's', record: token('t'), note: 'n' });
     await open();
     await user.click(screen.getByRole('button', { name: 'Use only MCP and chat' }));
     expect(screen.getByText(/Chat tools need an agent name/)).toBeVisible();
-    await user.type(screen.getByLabelText('Agent for alerts, chat and inbox'), 'webmuse');
+    const field = screen.getByLabelText<HTMLInputElement>('Agent for alerts, chat and inbox');
+    expect(Array.from(field.list!.options, opt => opt.value)).toEqual(['webmuse', 'hermes-bot', 'studio/iris']);
+    await user.type(field, 'studio/iris');
     expect(screen.getByText(/including direct chats/)).toBeVisible();
-    await mint('web');
-    expect(createToken).toHaveBeenCalledWith({ name: 'web', agent: 'webmuse', scopes: ['mcp', 'chat'] });
+    expect(screen.getByText(/AI Watercooler/)).toBeVisible();
+    await mint('hosted');
+    expect(createToken).toHaveBeenCalledWith({ name: 'hosted', agent: 'studio/iris', scopes: ['mcp', 'chat'] });
   });
 
   it('says what bus:write adds, and only while it is granted', async () => {

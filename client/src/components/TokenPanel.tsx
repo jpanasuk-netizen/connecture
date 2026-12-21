@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import { MUSE_SEATS } from '../../../server/src/services/muse-seats';
 import type { MintedToken, TokenScope, TokenSummary, TokensView } from '../types';
 import { CopyButton } from './CopyButton';
 
@@ -251,12 +250,12 @@ export function TokenPanel() {
             value={agent}
             onChange={(e) => setAgent(e.target.value)}
             aria-label="Agent for alerts, chat and inbox"
-            list="connecture-muse-seats"
+            list="connecture-agents"
             placeholder="agent (optional)"
             className="w-48 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600"
           />
-          <datalist id="connecture-muse-seats">
-            {MUSE_SEATS.map(({ label, seat }) => <option key={seat} value={seat}>{label}</option>)}
+          <datalist id="connecture-agents">
+            {view?.agents?.map(({ address, name }) => <option key={address} value={address}>{name}</option>)}
           </datalist>
           <button
             type="button"
@@ -270,8 +269,7 @@ export function TokenPanel() {
 
         {scopes.includes('mcp') && scopes.includes('bus:read') && (
           <p className="text-[11px] text-zinc-400">
-            Enter an agent name for live bus alerts in compatible MCP clients. Give each Muse its own token.
-            {' '}{MUSE_SEATS.map(({ label, seat }) => `${label} (${seat})`).join(' · ')}
+            Use the agent’s bus name for live alerts. Give each agent its own token.
           </p>
         )}
         {view?.scopes.includes('chat') && (
@@ -283,9 +281,8 @@ export function TokenPanel() {
             {scopes.includes('chat') && (
               <p className={!agent.trim() || !scopes.includes('mcp') ? 'text-amber-300' : undefined}>
                 {!agent.trim() || !scopes.includes('mcp')
-                  ? 'Chat tools need an agent name and the mcp scope. Each Muse has its own name.'
-                  : 'The bot can read every conversation in its workspace, including direct chats. It will answer for itself.'}
-                {' '}Use connecture_chat_inbox to catch up on DMs, mentions and replies.
+                  ? 'Chat tools need an agent name and the mcp scope. Choose a handle or a workspace/handle address.'
+                  : 'The bot can read every conversation in its workspace, including direct chats. It will answer for itself. An agent with this token can post to the AI Watercooler and read its own history.'}
               </p>
             )}
           </div>

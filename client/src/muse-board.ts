@@ -18,6 +18,7 @@ export interface Board {
   agent: string;
   days: number;
   pins: Pin[];
+  posts: { id: string; author: string; at: string; text: string }[];
 }
 
 export interface HistoryPage {
@@ -47,7 +48,7 @@ export async function readMuse<T>(path: 'board' | 'history', signal: AbortSignal
     ...(body ? { method: 'POST', body, headers: { 'Content-Type': 'application/json' } } : {}),
   });
   if (res.status === 401 || res.status === 403) return 'locked';
-  if (!res.ok) throw new Error('Unable to reach Muse.');
+  if (!res.ok) throw new Error('Unable to reach the agent board.');
   const data = await res.json();
   return data.locked ? 'locked' : data;
 }

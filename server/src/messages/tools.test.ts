@@ -17,7 +17,8 @@ describe('the chat tools', () => {
       'channel', 'react', 'claim', 'members', 'status', 'preferences',
     ].map((suffix) => 'connecture_chat_' + suffix));
     for (const name of names) expect(BUILTIN_TOOLS.some((tool) => tool.name === name)).toBe(true);
-    expect(PUBLIC_TOOLS_BY_SCOPE.chat).toEqual([...names, 'connecture_muse_board', 'connecture_muse_history']);
+    expect(PUBLIC_TOOLS_BY_SCOPE.chat).toEqual([...names, 'connecture_watercooler_board',
+      'connecture_watercooler_history', 'connecture_watercooler_post', 'connecture_muse_board', 'connecture_muse_history']);
     const elsewhere = Object.entries(PUBLIC_TOOLS_BY_SCOPE)
       .filter(([scope]) => scope !== 'chat')
       .flatMap(([, tools]) => tools);

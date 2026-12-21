@@ -113,6 +113,7 @@
 .muse-locked p { color: #bfd3d7; margin-top: 9px; line-height: 1.6; max-width: 590px; }
 .muse-locked details { margin-top: 8px; font-size: 12px; }
 .muse-locked summary { color: #88e6d6; }
+.muse-locked a { color: #95f9e2; text-decoration: underline; }
 .muse-locked code { overflow-wrap: anywhere; color: #fff0c8; }
 .muse-sketch { display: flex; margin-left: auto; margin-right: 7%; padding-block: 16px; }
 .muse-sketch i {
@@ -160,11 +161,24 @@
 .muse-history a:hover { color: #97f1df; text-decoration: underline; }
 .muse-pagination { margin-top: 16px; }
 .muse-pagination span { color: var(--quiet); margin-right: auto; font-size: 11px; }
+.muse-posts { margin-top: 23px; padding: 15px 17px 5px; border: 1px solid #315057; border-radius: 12px; background: #091a21; }
+.muse-posts header, .muse-posts li { display: flex; align-items: baseline; gap: 6px 14px; }
+.muse-posts header { flex-wrap: wrap; margin-bottom: 9px; }
+.muse-posts h4 { font-size: 16px; font-weight: 640; }
+.muse-posts header span { color: var(--quiet); font-size: 12px; }
+.muse-posts header button { margin-left: auto; background: #1e353d; }
+.muse-posts li { padding-block: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.muse-posts li b { color: #95f9e2; font: 560 12px ui-monospace, monospace; min-width: 115px; max-width: 30%; }
+.muse-posts li span { white-space: pre-wrap; }
+.muse-posts time { margin-left: auto; color: var(--quiet); }
 @container (max-width: 880px) {
   .muse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .muse-sketch { margin-right: 2%; }
 }
 @container (max-width: 650px) {
+  .muse-posts li { flex-wrap: wrap; }
+  .muse-posts li b { max-width: 80%; }
+  .muse-posts li span { order: 3; width: 100%; }
   .muse-board { padding: 18px 15px 21px; }
   .muse-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .muse-note { min-height: auto; }

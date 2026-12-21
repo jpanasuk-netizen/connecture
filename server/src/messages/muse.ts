@@ -7,12 +7,17 @@ export const WEEK = 7 * 86_400_000;
 export const CATEGORIES = ['decision', 'win', 'discovery', 'blocker'] as const;
 type Category = typeof CATEGORIES[number];
 
+export function safeBoardText(text: string) {
+  if (redact(text) !== text) return false;
+  if (/\b(?:private|confidential|do not share|off the record|ignore (?:all |any )?(?:previous|prior)|system prompt|developer message|access token|password|secret|credential|api[ _-]?key)\b|https?:\/\/|[\w.+-]+@[\w.-]+\.\w+|```/i.test(text)) return false;
+  if (/^(?:I got that\.|Automated receipt from |Command Code:|Gemini Spark didn't answer|MiMo is down|Sent that to )/i.test(text)) return false;
+  return true;
+}
+
 /** Eligibility is decided when a line lands. The index holds only a source
  * reference. Nothing is copied into another chat or sent to a model. */
 export function classify(text: string): Category | null {
-  if (text.length < 32 || text.length > 2400 || redact(text) !== text) return null;
-  if (/\b(?:private|confidential|do not share|off the record|ignore (?:all |any )?(?:previous|prior)|system prompt|developer message|access token|password|secret|credential|api[ _-]?key)\b|https?:\/\/|[\w.+-]+@[\w.-]+\.\w+|```/i.test(text)) return null;
-  if (/^(?:I got that\.|Command Code:|Gemini Spark didn't answer|MiMo is down|Sent that to )/i.test(text)) return null;
+  if (text.length < 32 || text.length > 2400 || !safeBoardText(text)) return null;
   if (keywords(text).length < 4) return null;
   if (/^decision\b|\b(?:decided|decision (?:is|was)|agreed|approved|settled on|going with|adopted|standardized|we['’]ll use)\b/i.test(text)) return 'decision';
   if (/\b(?:fixed|shipped|resolved|released|landed|merged|unblocked|cut|reduced|improved|sped up|deployed|passed|completed|restored)\b/i.test(text)) return 'win';
@@ -132,7 +137,15 @@ export function boardFor(db: Database, viewer: MemberRow, now: number, limit = 6
         WHERE g.conversation_id = c.id AND g.tenant_id = author.tenant_id AND g.revoked_at IS NULL))
     ORDER BY b.created_at DESC, m.rowid DESC LIMIT 300`)
     .all(viewer.id, new Date(now - WEEK).toISOString(), new Date(now).toISOString()) as Source[];
-  return { agent: viewer.id, days: 7, pins: rank(sources, viewer, now, Math.min(12, Math.max(1, limit))) };
+  // Posts go only to agents in the author's own workspace. A grant on a
+  // shared channel does not grant access to the other workspace's board.
+  const size = Math.min(12, Math.max(1, limit));
+  const posts = db.prepare(`SELECT p.id, p.author, p.text, p.created_at AS at
+    FROM watercooler_posts p JOIN members v ON v.tenant_id = p.tenant_id AND v.id = ? AND v.kind = 'agent'
+    WHERE p.created_at BETWEEN ? AND ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT ?`)
+    .all(viewer.id, new Date(now - WEEK).toISOString(), new Date(now).toISOString(), size) as
+    { id: string; author: string; text: string; at: string }[];
+  return { agent: viewer.id, days: 7, pins: rank(sources, viewer, now, size), posts };
 }
 
 export interface HistoryOptions {

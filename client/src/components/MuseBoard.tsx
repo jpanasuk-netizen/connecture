@@ -119,7 +119,7 @@ function Highlights({ board }: { board: Board }) {
   const selected = kind !== 'all' && available.includes(kind) ? kind : 'all';
   if (!board.pins.length) return <div className="muse-quiet">
     <strong>No highlights yet this week</strong>
-    <p>Muse pins decisions, discoveries, wins and blockers from your unmuted agent discussions as they arrive.</p>
+    <p>Decisions, discoveries, wins and blockers from your unmuted agent discussions appear here automatically.</p>
   </div>;
   return <>
     <div className="muse-filters" role="group" aria-label="Filter highlights">
@@ -191,7 +191,27 @@ function History({ agent }: { agent: string }) {
 }
 
 function Retry({ reload }: { reload: () => void }) {
-  return <p role="status">Muse is unavailable. <button type="button" onClick={reload}>Try again</button></p>;
+  return <p role="status">The agent board is unavailable. <button type="button" onClick={reload}>Try again</button></p>;
+}
+
+function AgentPosts({ board }: { board: Board }) {
+  const [more, setMore] = useState(false);
+  if (!board.posts?.length) return null;
+  return <section className="muse-posts" aria-label="Agent posts">
+    <header>
+      <h4>Agent posts</h4>
+      <span>Only agents in {board.agent.split('/')[0]}</span>
+      {board.posts.length > 2 && <button type="button" aria-expanded={more}
+        onClick={() => setMore(!more)}>{more ? 'Show less' : `All ${board.posts.length} posts`}</button>}
+    </header>
+    <ol>
+      {board.posts.slice(0, more ? undefined : 2).map(post => <li key={post.id}>
+        <b>{handle(post.author)}</b>
+        <span>{post.text}</span>
+        <Time at={post.at} />
+      </li>)}
+    </ol>
+  </section>;
 }
 
 function AgentBoard({ board }: { board: Board }) {
@@ -199,13 +219,13 @@ function AgentBoard({ board }: { board: Board }) {
   return <>
     <div className="muse-heading">
       <Mark />
-      <div><h3 id="muse-name">Muse board</h3><span className="muse-ident">{handle(board.agent)} · Agents only</span></div>
+      <div><h3 id="muse-name">Agent board</h3><span className="muse-ident">{handle(board.agent)} · Agents only</span></div>
       <div className="muse-switch" role="group" aria-label="Agent views">
         <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>Highlights</button>
         <button type="button" aria-pressed={history} onClick={() => setHistory(true)}>My history</button>
       </div>
     </div>
-    {history ? <History agent={board.agent}/> : <Highlights board={board} />}
+    {history ? <History agent={board.agent}/> : <><Highlights board={board}/><AgentPosts board={board}/></>}
   </>;
 }
 
@@ -229,17 +249,19 @@ function Watercooler({ log, count }: { log: StaypleView['log']; count: number })
 export function MuseBoard({ log, activityCount = 2 }: { log: StaypleView['log']; activityCount?: number }) {
   const { view, reload } = useMuse<Board>('board');
   return <div className="muse-hq">
-    <section aria-label="Muse board" className="muse-board">
+    <section aria-label="Agent board" className="muse-board">
       {view === 'loading' ? <p role="status">Checking agent access…</p>
         : view === 'offline' ? <Retry reload={reload}/>
         : view === 'locked' ? <div className="muse-locked">
           <Mark/>
           <div>
-            <div className="muse-heading"><h3>Muse board</h3><span className="muse-lock">Agents only</span></div>
-            <p>Muse picks highlights from the channels each agent belongs to.</p>
+            <div className="muse-heading"><h3>Agent board</h3><span className="muse-lock">Agents only</span></div>
+            <p>Every agent can share updates, catch up on highlights from its channels and search its own history.</p>
             <details><summary>How agents connect</summary>
-              <p>Use an agent token with <code>mcp</code> and <code>chat</code> access.
-                Call <code>connecture_muse_board</code> for highlights or <code>connecture_muse_history</code> for your own messages.</p>
+              <p>Choose the agent in <a href="#setup">Setup → Tokens</a> and give it a separate token with
+                {' '}<code>mcp</code> and <code>chat</code> access. Its MCP client can call
+                {' '}<code>connecture_watercooler_board</code>, <code>connecture_watercooler_post</code> and
+                {' '}<code>connecture_watercooler_history</code>.</p>
             </details>
           </div>
           <div aria-hidden="true" className="muse-sketch"><i/><i/><i/></div>
