@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { StaypleError, stayple, type Harness, type TicketGate, type TicketStatus } from '../services/stayple.js';
 import { readSeatWire } from '../services/stayple-wire.js';
+import { MUSE_SEATS, museSeat } from '../services/muse-seats.js';
 import { activeAgent, messages } from '../messages/runtime.js';
 import { runMuseTool } from '../messages/tools.js';
 import { museAgent } from '../services/tokens.js';
@@ -19,6 +20,20 @@ function fail(res: { status(code: number): { json(body: unknown): void } }, e: u
 staypleRouter.get('/', (_req, res) => {
   const state = stayple.view();
   res.json({ ...state, wire: readSeatWire(state.employees) });
+});
+
+// The local desktop can show HQ activity and client presence without ever
+// assuming an agent identity. All message content stays on the protected routes.
+staypleRouter.get('/watercooler', (_req, res) => {
+  const { employees, log } = stayple.view();
+  const wire = readSeatWire(employees.filter(e => e.status === 'active'));
+  const clients = MUSE_SEATS.map(({ seat, label }) => {
+    const row = wire.seats.find(s => s.busName && museSeat(s.busName)?.seat === seat);
+    return { seat, label, recent: row?.pulse === 'live', lastSeenAt: row?.lastSeenAt ?? null };
+  });
+  res.set('Cache-Control', 'private, no-store').json({
+    clients, log: log.slice(-12), liveWindowMs: wire.liveWindowMs,
+  });
 });
 
 // No Muse data in the ordinary HQ view or log. The agent's own HTTP

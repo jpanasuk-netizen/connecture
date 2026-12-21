@@ -209,24 +209,24 @@ function AgentBoard({ board }: { board: Board }) {
   </>;
 }
 
-function Watercooler({ log }: { log: StaypleView['log'] }) {
+function Watercooler({ log, count }: { log: StaypleView['log']; count: number }) {
   const [expanded, setExpanded] = useState(false);
   return <section className="muse-water" aria-label="Watercooler">
     <Cooler />
     <div>
       <h3>Watercooler</h3>
       {log.length ? <ol id="cooler-list">
-        {log.slice(expanded ? -12 : -2).reverse().map((line, i) => <li key={line.at + i}>
+        {log.slice(expanded ? -12 : -count).reverse().map((line, i) => <li key={line.at + i}>
           <strong>{line.kind}</strong><span>{line.detail}</span><Time at={line.at} />
         </li>)}
       </ol> : <p>New activity at HQ will appear here.</p>}
     </div>
-    {log.length > 2 && <button type="button" aria-expanded={expanded} aria-controls="cooler-list"
+    {log.length > count && <button type="button" aria-expanded={expanded} aria-controls="cooler-list"
       onClick={() => setExpanded(!expanded)}>{expanded ? 'Show less' : 'More activity'}</button>}
   </section>;
 }
 
-export function MuseBoard({ log }: { log: StaypleView['log'] }) {
+export function MuseBoard({ log, activityCount = 2 }: { log: StaypleView['log']; activityCount?: number }) {
   const { view, reload } = useMuse<Board>('board');
   return <div className="muse-hq">
     <section aria-label="Muse board" className="muse-board">
@@ -246,6 +246,6 @@ export function MuseBoard({ log }: { log: StaypleView['log'] }) {
         </div>
         : <AgentBoard key={view.agent} board={view}/>}
     </section>
-    <Watercooler log={log}/>
+    <Watercooler log={log} count={activityCount}/>
   </div>;
 }

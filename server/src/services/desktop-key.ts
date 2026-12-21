@@ -40,6 +40,7 @@ function desktopFromShell(): string | null {
 
 /** The desktop directory. `CONNECTURE_DESKTOP` wins so a test never touches the real one. */
 export function desktopDir(): string | null {
+  if (process.env.CONNECTURE_DESKTOP_KEY === 'off') return null;
   const override = process.env.CONNECTURE_DESKTOP?.trim();
   if (override) return override;
   return desktopFromShell();

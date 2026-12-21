@@ -39,6 +39,17 @@ afterEach(() => vi.unstubAllEnvs());
 afterAll(async () => { await Promise.all([hq.close(), mcp.close()]); });
 
 describe('server-side Muse access', () => {
+  it('provides a narrow desktop view without prompts, highlights, inbox contents or the full HQ record', async () => {
+    const res = await fetch(hq.url + '/watercooler');
+    expect(res.headers.get('cache-control')).toContain('no-store');
+    const data = await res.json() as { clients: { seat: string }[] };
+    expect(Object.keys(data).sort()).toEqual(['clients', 'liveWindowMs', 'log']);
+    expect(data.clients.map(c => c.seat)).toEqual(['winmuse', 'muse', 'webmuse']);
+    expect(Object.keys(data.clients[0]).sort()).toEqual(['label', 'lastSeenAt', 'recent', 'seat']);
+    expect(JSON.stringify(data)).not.toContain(decision);
+    expect(JSON.stringify(data)).not.toContain(privateContent);
+  });
+
   it('locks anonymous HQ, refuses human, service, unbound and wrong-scope credentials, rechecks revocation', async () => {
     const url = hq.url + '/muse/board';
     expect((await hq.get('/')).text).not.toContain(decision);
