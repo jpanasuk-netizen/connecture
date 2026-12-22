@@ -53,11 +53,20 @@ function aliasPattern(phrase: string): RegExp {
   return new RegExp(`(?<![a-z0-9+])${escaped.replace(/ /g, '[ _-]+')}(?![a-z0-9+])`, 'gi');
 }
 
+/** Resolve a known seat without conflating any of the three Muse clients. */
+export function seatSpec(name: string): SeatSpec | undefined {
+  const key = compactSeat(name);
+  if (!key) return undefined;
+  return SEATS.find(spec => compactSeat(spec.seat) === key || spec.aliases.some(alias => compactSeat(alias) === key));
+}
+
+export function seatKey(name: string): string {
+  return seatSpec(name)?.seat ?? name.trim().toLowerCase();
+}
+
 /** The Grok Bot sidebar label, when this person lives in that app. */
 export function grokBotName(seat: string): string | null {
-  const name = compactSeat(seat);
-  const spec = SEATS.find((item) => compactSeat(item.seat) === name || item.aliases.some((alias) => compactSeat(alias) === name));
-  return spec?.grokButton ?? null;
+  return seatSpec(seat)?.grokButton ?? null;
 }
 
 /** The other person named in "tell Cursor…", or null when this line stays with the open chat. */

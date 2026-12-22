@@ -53,6 +53,29 @@ afterEach(async () => {
   await bus.close();
 });
 
+describe('known seats in the published roster', () => {
+  it('shows every non-Grok seat without inventing registration, and folds real alias traffic', async () => {
+    bus.setFrames([
+      { id: 1, from: 'Command Code', topic: 'watercooler', text: 'Hi', ts: Date.now() / 1000 },
+      { id: 2, from: 'Muse Windows app', topic: 'status', text: 'Ready', ts: Date.now() / 1000 },
+      { id: 3, from: 'Muse.ai', topic: 'status', text: 'Ready', ts: Date.now() / 1000 },
+    ]);
+    const { body } = await h.get('/agents');
+    expect(body.agents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ agent: 'commandcode', label: 'Command Code', activity: 'live', registered: false }),
+      expect.objectContaining({ agent: 'freebuff', activity: 'unseen', lastSeenAt: null, registered: false }),
+      expect.objectContaining({ agent: 'muse', registered: true }),
+      expect.objectContaining({ agent: 'winmuse', activity: 'live' }),
+      expect.objectContaining({ agent: 'webmuse', activity: 'live' }),
+    ]));
+    expect(body.agents.filter((a: { agent: string }) => a.agent === 'muse')).toHaveLength(1);
+    expect(body.events).toBe(3);
+    const text = await h.get('/summary?format=text');
+    expect(text.text).toContain('freebuff');
+    expect(text.text).toContain('unseen');
+  });
+});
+
 describe('POST /api/bus/agents/:name/retire', () => {
   it('holds a name back from the roster while still reporting that it is held back', async () => {
     const retired = await h.post('/agents/leo/retire', { note: 'tried and abandoned' });
@@ -62,7 +85,8 @@ describe('POST /api/bus/agents/:name/retire', () => {
 
     expect(status).toBe(200);
     // Gone from what is republished…
-    expect(body.agents.map((a: { agent: string }) => a.agent)).toEqual(['Muse']);
+    expect(body.agents.map((a: { agent: string }) => a.agent)).not.toContain('leo');
+    expect(body.agents).toContainEqual(expect.objectContaining({ agent: 'muse', registered: true }));
     // …but named, with its reason, so the roster never looks like the bus holds
     // fewer agents than it does.
     expect(body.retired).toEqual([
@@ -201,6 +225,7 @@ describe('when the bus is unreachable', () => {
     expect(body.degraded).toBe(true);
     expect(body.source).toBe('fallback');
     expect(body.error).toMatch(/no bus listening at .*is hermes-aibus running\?/);
+    expect(body.agents).toContainEqual(expect.objectContaining({ agent: 'webmuse', activity: 'unseen', registered: false }));
   });
 
   it('accepts a send into the outbox so a DM is not lost', async () => {

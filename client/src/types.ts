@@ -538,7 +538,7 @@ export interface MintedToken {
 // --------------------------------------------------------------------- bus
 
 /** How recently a registered name was seen on the bus. */
-export type BusActivity = 'live' | 'idle' | 'stale';
+export type BusActivity = 'live' | 'idle' | 'stale' | 'unseen';
 
 /** One row of the roster: a registered name and whether it is still around. */
 export interface BusRosterEntry {
@@ -548,6 +548,8 @@ export interface BusRosterEntry {
   /** Unix seconds, as the bus writes it. */
   ts?: number;
   activity: BusActivity;
+  registered?: boolean;
+  label?: string;
   /** When the name was last seen; null when no frame carried a timestamp. */
   lastSeenAt: string | null;
   lastMessageId: number | null;
@@ -996,6 +998,7 @@ export type StaypleHarness =
   | 'hermes'
   | 'openclaw'
   | 'claude-code'
+  | 'commandcode'
   | 'codex'
   | 'grok'
   | 'muse'

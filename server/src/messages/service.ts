@@ -1946,6 +1946,7 @@ export class Messages {
       return;
     }
 
+    this.store.touchMember(sender.id, this.iso(ctx.stamp));
     try {
       const posted = this.store.postWatercooler(sender, ctx.text, busWatercoolerClientId(ctx.mid), {
         busMid: ctx.mid, at: ctx.stamp,

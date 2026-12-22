@@ -2,7 +2,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MUSE_SEATS, museSeat } from './muse-seats.js';
+import { MUSE_SEATS } from './muse-seats.js';
+import { SEATS, seatKey } from './seats.js';
 
 /**
  * Stayple — the company layer on top of the bus.
@@ -18,6 +19,7 @@ export type Harness =
   | 'hermes'
   | 'openclaw'
   | 'claude-code'
+  | 'commandcode'
   | 'codex'
   | 'grok'
   | 'muse'
@@ -127,7 +129,7 @@ const HOUSE_REPORTS: Record<string, string | null> = {
   mimo: 'cynthia-res',
   proposalcloser: 'cynthia-res',
   taproot: 'leo',
-  'annie++': 'taproot',
+  annie: 'taproot',
   freebuff: 'leo',
   // GadDesk is a Grok Bot desk, a peer of Leo, not a Freebuff child.
   gaddesk: 'leo',
@@ -178,11 +180,11 @@ function emptyState(): StaypleState {
 }
 
 function bossIdFor(employees: Employee[], busName: string | null, selfId: string): string | null {
-  const key = (busName ?? '').trim().toLowerCase();
+  const key = seatKey(busName ?? '');
   if (!(key in HOUSE_REPORTS)) return null;
   const bossBus = HOUSE_REPORTS[key];
   if (!bossBus) return null;
-  const boss = employees.find((e) => (e.busName ?? '').trim().toLowerCase() === bossBus && e.id !== selfId);
+  const boss = employees.find((e) => seatKey(e.busName ?? '') === bossBus && e.id !== selfId);
   return boss?.id ?? null;
 }
 
@@ -222,11 +224,38 @@ function seedHouse(): StaypleState {
   hire('GadDesk', 'hermes', 'Windows / desktop', 'Ops', 'gaddesk');
   hire('Cursor', 'claude-code', 'Editor', 'Engineering', 'cursor');
   hire('Gemini', 'codex', 'Spark', 'Engineering', 'gemini');
+  addMissingSeats(s.employees);
   for (const emp of s.employees) {
     emp.reportsTo = bossIdFor(s.employees, emp.busName, emp.id);
   }
   s.log.push({ at: now(), kind: 'hired', detail: `seeded ${s.employees.length} employees` });
   return s;
+}
+
+/** Reconcile the canonical cast on fresh and existing stores. A parked or
+ * retired badge still owns its address; do not rehire it or overwrite edits. */
+function addMissingSeats(employees: Employee[]): boolean {
+  const present = new Set(employees.map(emp => seatKey(emp.busName ?? '')));
+  const defaults: Record<string, [Harness, string, string]> = {
+    commandcode: ['commandcode', 'Provider API', 'Engineering'],
+    freebuff: ['local', 'Desk UI / Kalshi', 'Ops'],
+    cursor: ['claude-code', 'Editor', 'Engineering'],
+    gemini: ['codex', 'Spark', 'Engineering'],
+    mimo: ['mimo', 'Render lane', 'Growth'],
+    ...Object.fromEntries(MUSE_SEATS.map(m => [m.seat, ['muse', m.role, 'Growth']])),
+  };
+  const added: Employee[] = [];
+  for (const spec of SEATS) {
+    if (present.has(spec.seat)) continue;
+    const [harness, role, department] = defaults[spec.seat] ??
+      (spec.grokButton ? ['grok', 'Bot', 'Dispatch'] : ['custom', 'Seat', 'Ops']);
+    const badge = employee(spec.label, harness, role, department, spec.seat);
+    employees.push(badge);
+    added.push(badge);
+    present.add(spec.seat);
+  }
+  for (const badge of added) badge.reportsTo = bossIdFor(employees, badge.busName, badge.id);
+  return added.length > 0;
 }
 
 /**
@@ -276,12 +305,9 @@ function normalize(raw: unknown): { state: StaypleState; changed: boolean } {
     emp.harness === 'muse' && emp.role === 'Video gateway');
   if (original) {
     original.name = 'Muse CLI';
-    for (const m of MUSE_SEATS) {
-      if (s.employees.some((emp) => museSeat(emp.busName ?? '') === m)) continue;
-      s.employees.push(employee(m.label, 'muse', m.role, 'Growth', m.seat));
-    }
     changed = true;
   }
+  if (addMissingSeats(s.employees)) changed = true;
   for (const emp of s.employees) {
     if (!Object.prototype.hasOwnProperty.call(emp, 'reportsTo')) {
       emp.reportsTo = bossIdFor(s.employees, emp.busName ?? null, emp.id);

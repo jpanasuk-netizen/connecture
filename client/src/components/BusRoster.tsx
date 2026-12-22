@@ -20,12 +20,14 @@ import type { BusActivity, BusRoster as BusRosterView, BusRosterEntry } from '..
 const ACTIVITY_STYLE: Record<BusActivity, string> = {
   live: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30',
   idle: 'bg-amber-500/15 text-amber-300 ring-amber-500/30',
+  unseen: 'bg-zinc-500/10 text-zinc-400 ring-zinc-500/20',
   stale: 'bg-zinc-500/15 text-zinc-400 ring-zinc-500/30',
 };
 
 const ACTIVITY_HINT: Record<BusActivity, string> = {
   live: 'seen in the last 10 minutes',
   idle: 'seen, but quiet for over 10 minutes',
+  unseen: 'known seat — no registration or bus traffic observed yet',
   stale: 'no traffic for over 6 hours — the name is registered, the agent is not around',
 };
 
@@ -104,9 +106,10 @@ export function BusRoster() {
           <span className="text-xs font-medium text-zinc-300">Roster</span>
           {view && (
             <span className="text-xs text-zinc-500">
-              {view.agents.length} republished
+              {view.agents.length} visible
+              {view.agents.some(entry => entry.registered !== undefined) ? ` · ${view.agents.filter(entry => entry.registered).length} registered` : ''}
               {view.retired.length > 0 ? ` · ${view.retired.length} held back` : ''}
-              {view.events > view.agents.length + view.retired.length
+              {view.events > view.agents.filter(entry => entry.registered !== false).length + view.retired.length
                 ? ` · ${view.events} registration records`
                 : ''}
             </span>
@@ -132,7 +135,8 @@ export function BusRoster() {
           {view.agents.map((entry) => (
             <li key={entry.agent} className="flex flex-wrap items-center gap-2 py-1.5">
               <Activity value={entry.activity} />
-              <span className="font-mono text-xs text-zinc-200">{entry.agent}</span>
+              <span className="font-medium text-xs text-zinc-200">{entry.label ?? entry.agent}</span>
+              {entry.label && entry.label !== entry.agent && <span className="font-mono text-xs text-zinc-400">@{entry.agent}</span>}
               <RoleModel entry={entry} />
               <span className="text-[11px] text-zinc-600" title={entry.lastSeenAt ?? undefined}>
                 {when(entry.lastSeenAt)}
@@ -196,8 +200,8 @@ export function BusRoster() {
       {view && view.retired.length > 0 && (
         <div className="space-y-1 rounded-md border border-zinc-800/70 bg-zinc-900/40 p-2">
           <p className="text-[11px] text-zinc-500">
-            Held back from the roster. The bus still holds these names — it has no unregister — so
-            this only changes what connecture publishes.
+            Held back from the roster. Registration records cannot be removed from the bus;
+            this only changes what Connecture publishes.
           </p>
           <ul className="divide-y divide-zinc-800/70">
             {view.retired.map((entry) => (

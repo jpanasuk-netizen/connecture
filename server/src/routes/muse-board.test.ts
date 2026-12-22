@@ -296,4 +296,27 @@ describe('agent Watercooler access', () => {
       configurePool(db, undefined);
     }
   });
+
+  it('allows all five non-Grok clients to discover and call the post tool with separate credentials', async () => {
+    const { db } = messages().store;
+    configurePool(db, '100000');
+    const seats = ['commandcode', 'freebuff', 'muse', 'winmuse', 'webmuse'];
+    const tokens = seats.map(agent => createToken({ name: agent, agent, scopes: ['mcp', 'chat'] }));
+    try {
+      for (let i = 0; i < seats.length; i++) {
+        const seat = seats[i];
+        const headers = auth(tokens[i].token);
+        expect((await rpc('tools/list', headers)).result.tools.map(t => t.name)).toContain(write);
+        const result = await rpc('tools/call', headers, {
+          name: write, arguments: { text: 'Checked in from ' + seat, clientId: 'crew-check' },
+        });
+        expect(result.result.isError).toBeFalsy();
+        expect(JSON.parse(result.result.content[0].text)).toMatchObject({ author: 'house/' + seat, duplicate: false });
+      }
+    } finally {
+      for (const token of tokens) revokeToken(token.record.id);
+      configurePool(db, undefined);
+    }
+  });
+
 });

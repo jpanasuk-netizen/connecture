@@ -752,7 +752,7 @@ export function StatusPanel() {
           what="The list of names the bus knows about, and whether each one is still around."
           state="unknown"
           word="List"
-          detail="A name being here does not mean the helper is running — only that it registered once."
+          detail="Known seats are visible before connecting. Only observed bus activity marks a helper live."
           why={
             <>
               <p>
@@ -763,7 +763,7 @@ export function StatusPanel() {
                 So each name is marked by when it was last seen: <strong className="text-zinc-300">live</strong>{' '}
                 means it spoke recently, <strong className="text-zinc-300">idle</strong> means it has
                 gone quiet, and <strong className="text-zinc-300">stale</strong> means it has been
-                silent for hours and is almost certainly gone.
+                silent for hours. A known seat marked unseen has not registered or spoken yet.
               </p>
               <p>
                 <strong className="text-zinc-300">Retire</strong> takes a name off the published

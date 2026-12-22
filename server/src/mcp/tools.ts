@@ -193,7 +193,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
     name: 'connecture_bus_agents',
     title: 'Who is on the bus',
     description:
-      'List the agents registered on the local hermes-aibus message bus, with their role, model, and whether each is still showing up. Agents marked idle are registered but have no traffic in the current window; `retired` names are held back from the roster. Use this to find who to hand work to.',
+      'List known seats and registered agents on the local hermes-aibus message bus, with their role, model and activity. Unseen seats have not registered or spoken yet. Agents marked idle are registered but have no traffic in the current window; `retired` names are held back from the roster. Use this to find who to hand work to.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -670,20 +670,31 @@ async function runBuiltin(
       const { busAgents, busRead } = await import('../services/aibus.js');
       const { BUS_MAX_WINDOW, rosterView } = await import('../services/bus-summary.js');
       const { roster: rosterStore } = await import('../services/roster.js');
-      const [info, window] = await Promise.all([busAgents(), busRead(BUS_MAX_WINDOW)]);
-      // The bus logs every registration, so one agent can appear more than once.
-      // `rosterView` collapses to the latest entry per name, marks which names are
-      // still showing up in the window, and reports the names connecture holds
-      // back rather than letting them vanish from the answer.
-      const view = rosterView(info.agents, window, { retired: rosterStore.list() });
+      const options = { retired: rosterStore.list(), knownSeats: true };
+      const snapshot = await Promise.all([busAgents(), busRead(BUS_MAX_WINDOW)])
+        .then(([info, window]) => ({
+          bus: info.bus, downstream: info.endpoint, degraded: false,
+          view: rosterView(info.agents, window, options),
+        }))
+        .catch(async () => {
+          const { degradedWindow } = await import('../services/bus-mesh.js');
+          return {
+            bus: 'hermes-aibus', downstream: null, degraded: true,
+            view: rosterView([], degradedWindow(BUS_MAX_WINDOW).messages.filter(message => !message.queued), options),
+          };
+        });
+      const { bus, downstream, degraded, view } = snapshot;
       return text({
-        bus: info.bus,
-        downstream: info.endpoint,
+        bus,
+        downstream,
+        degraded,
         count: view.agents.length,
         agents: view.agents.map((a) => ({
           agent: a.agent,
           role: a.role ?? null,
           model: a.model ?? null,
+          label: a.label ?? a.agent,
+          registered: a.registered,
           registeredAt: a.ts ?? null,
           activity: a.activity,
           lastSeenAt: a.lastSeenAt,

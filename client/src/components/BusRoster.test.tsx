@@ -168,7 +168,7 @@ describe('BusRoster', () => {
     await open();
 
     // Two duplicate registrations collapsed: 5 records, 3 names.
-    expect(screen.getByText(/2 republished · 1 held back · 5 registration records/)).toBeInTheDocument();
+    expect(screen.getByText(/2 visible · 1 held back · 5 registration records/)).toBeInTheDocument();
   });
 
   it('reports a bus it cannot read instead of rendering an empty roster', async () => {
