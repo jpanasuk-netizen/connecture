@@ -1,6 +1,7 @@
 import type { BusMessage } from './aibus.js';
 import { archive } from './bus-archive.js';
 import { LIVE_WINDOW_MS, rosterView } from './bus-summary.js';
+import { seatKey } from './seats.js';
 import { delivery } from './delivery.js';
 
 /**
@@ -37,14 +38,18 @@ export function classifySeats(
   const now = opts.now ?? Date.now();
   const named = employees.filter((e) => (e.busName ?? '').trim() !== '');
   const roster = rosterView(
-    named.map((e) => ({ agent: (e.busName ?? '').trim() })),
-    frames,
+    named.map((e) => ({ agent: seatKey(e.busName ?? '') })),
+    frames.map(frame => ({
+      ...frame,
+      ...(frame.from ? { from: seatKey(frame.from) } : {}),
+      ...(frame.agent ? { agent: seatKey(frame.agent) } : {}),
+    })),
     { now },
   );
   const byKey = new Map(roster.agents.map((a) => [String(a.agent ?? '').trim().toLowerCase(), a]));
   return employees.map((e) => {
     const busName = e.busName;
-    const key = (busName ?? '').trim().toLowerCase();
+    const key = seatKey(busName ?? '');
     const row = key ? byKey.get(key) : undefined;
     return {
       employeeId: e.id,

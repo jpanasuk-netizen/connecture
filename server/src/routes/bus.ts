@@ -52,7 +52,7 @@ async function readWindow(query: ReturnType<typeof parseBusQuery>) {
   // Liveness is read from the whole window, never the caller's filter: a reader
   // asking for `from=Muse` must not see every other agent turn idle because
   // their frames were filtered out of the view they were shown.
-  const view = rosterView(info.agents, window, { retired: roster.list() });
+  const view = rosterView(info.agents, window, { retired: roster.list(), knownSeats: true });
   const filtered = filterMessages(window, query);
   const summary: BusSummary = {
     bus: info.bus,
@@ -84,7 +84,7 @@ function sendFallback(
   err: unknown,
 ) {
   const fallback = degradedWindow(BUS_MAX_WINDOW);
-  const view = rosterView([], fallback.messages, { retired: roster.list() });
+  const view = rosterView([], fallback.messages.filter(message => !message.queued), { retired: roster.list(), knownSeats: true });
   const filtered = filterMessages(fallback.messages, query);
   const summary: BusSummary = {
     bus: 'hermes-aibus',
@@ -155,11 +155,11 @@ busRouter.get('/summary', async (req, res) => {
 busRouter.get('/agents', async (_req, res) => {
   try {
     const [info, window] = await Promise.all([busAgents(), busRead(BUS_MAX_WINDOW)]);
-    const view = rosterView(info.agents, window, { retired: roster.list() });
+    const view = rosterView(info.agents, window, { retired: roster.list(), knownSeats: true });
     res.json({ bus: info.bus, endpoint: info.endpoint, degraded: false, ...view });
   } catch (err) {
     const fallback = degradedWindow(BUS_MAX_WINDOW);
-    const view = rosterView([], fallback.messages, { retired: roster.list() });
+    const view = rosterView([], fallback.messages.filter(message => !message.queued), { retired: roster.list(), knownSeats: true });
     res.status(200).json({
       bus: 'hermes-aibus',
       endpoint: null,

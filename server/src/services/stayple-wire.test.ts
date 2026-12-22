@@ -32,6 +32,14 @@ describe('classifySeats', () => {
     expect(seats.find((s) => s.employeeId === 'e-leo')?.lastSeenAt).toBe(new Date(NOW - 20_000).toISOString());
   });
 
+  it('keeps the three Muse clients separate and recognizes non-Grok aliases', () => {
+    const crew = ['commandcode', 'freebuff', 'muse', 'winmuse', 'webmuse'].map(id => ({ id, busName: id }));
+    const seen = classifySeats(crew, ['Command Code', 'Free Buff', 'Muse Windows app', 'Muse.ai'].map(name => frame(name, 1000)), { now: NOW });
+    expect(seen.map(s => [s.employeeId, s.pulse])).toEqual([
+      ['commandcode', 'live'], ['freebuff', 'live'], ['muse', 'silent'], ['winmuse', 'live'], ['webmuse', 'live'],
+    ]);
+  });
+
   it('labels a subscribed seat silent when the wire has not seen them', () => {
     const seats = classifySeats(employees, [frame('leo', 20_000)], {
       now: NOW,

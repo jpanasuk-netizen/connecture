@@ -1,5 +1,6 @@
 import type { BusAgent, BusMessage } from './aibus.js';
 import type { Retirement } from './roster.js';
+import { SEATS, seatKey, seatSpec } from './seats.js';
 
 /**
  * A compact view of the bus, for readers that cannot mount MCP.
@@ -94,7 +95,7 @@ export function latestAgents(
  * Whether a name is still showing up: spoken recently, quiet a while, or long
  * gone but impossible for the bus to forget.
  */
-export type Activity = 'live' | 'idle' | 'stale';
+export type Activity = 'live' | 'idle' | 'stale' | 'unseen';
 
 /** Seen this recently: the agent is around. */
 export const LIVE_WINDOW_MS = 10 * 60_000;
@@ -103,6 +104,9 @@ export const STALE_AFTER_MS = 6 * 60 * 60_000;
 
 export interface RosterEntry extends BusAgent {
   activity: Activity;
+  /** Configured seats can be listed without pretending they registered. */
+  registered?: boolean;
+  label?: string;
   /** When the name was last seen, ISO 8601, or null when the bus carried no timestamp. */
   lastSeenAt: string | null;
   /** Highest message id this name was the actor of in the window, or null. */
@@ -169,6 +173,8 @@ export function rosterView(
     retired?: readonly Retirement[];
     /** Wall clock in ms, injected so the classification is testable. */
     now?: number;
+    /** Publish configured seats as well as observed registrations. */
+    knownSeats?: boolean;
   } = {},
 ): RosterView {
   const now = opts.now ?? Date.now();
@@ -176,15 +182,27 @@ export function rosterView(
   // The environment list is the baseline, so a retirement from the store is
   // added to it rather than replacing it — otherwise adding the first retirement
   // would resurrect every name the env var had been hiding.
-  const hidden = hiddenSet([...(opts.hide ?? hiddenAgents()), ...retiredRecords.map((r) => r.name)]);
-  const retiredByKey = new Map(retiredRecords.map((r) => [r.name.trim().toLowerCase(), r]));
+  const keyFor = (name: string) => opts.knownSeats ? seatKey(name) : name.trim().toLowerCase();
+  const hidden = hiddenSet([...(opts.hide ?? hiddenAgents()), ...retiredRecords.map((r) => r.name)].map(keyFor));
+  const retiredByKey = new Map(retiredRecords.map((r) => [keyFor(r.name), r]));
+  const registrations = opts.knownSeats ? agents.map(agent => {
+    const spec = seatSpec(agent.agent ?? '');
+    return spec ? { ...agent, agent: spec.seat } : agent;
+  }) : agents;
+  const rows = collapseLatest(registrations, hidden);
+  const registered = new Set([...rows.keys()]);
+  if (opts.knownSeats) {
+    for (const spec of SEATS) {
+      if (!rows.has(spec.seat) && !hidden.has(spec.seat)) rows.set(spec.seat, { agent: spec.seat });
+    }
+  }
 
   // Last-seen time and newest message id per name, from both its registrations
   // and its own traffic. Keyed lowercased, so two casings of one name are one
   // observation.
   const seen = new Map<string, { ms: number | null; id: number | null }>();
   const observe = (name: string, ts: unknown, id?: unknown): void => {
-    const key = name.trim().toLowerCase();
+    const key = keyFor(name);
     if (key === '') return;
     const ms = timestampToMs(ts);
     const parsedId = Number(id);
@@ -210,19 +228,21 @@ export function rosterView(
   for (const message of messages) {
     const actor = actorOf(message);
     if (actor === null) continue;
-    inWindow.add(actor.trim().toLowerCase());
+    inWindow.add(keyFor(actor));
     observe(actor, message.ts, message.id);
   }
 
-  const rosterRows: RosterEntry[] = [...collapseLatest(agents, hidden).values()]
+  const rosterRows: RosterEntry[] = [...rows.values()]
     .map((agent) => {
       const name = String(agent.agent ?? '');
-      const key = name.trim().toLowerCase();
+      const key = keyFor(name);
       const observed = seen.get(key);
       const lastSeenMs = observed?.ms ?? null;
       return {
         ...agent,
-        activity: activityAt(lastSeenMs, inWindow.has(key), now),
+        ...(opts.knownSeats ? { registered: registered.has(name), label: seatSpec(name)?.label ?? name } : {}),
+        activity: opts.knownSeats && !registered.has(name) && !observed
+          ? 'unseen' as const : activityAt(lastSeenMs, inWindow.has(key), now),
         lastSeenAt: lastSeenMs === null ? null : new Date(lastSeenMs).toISOString(),
         lastMessageId: observed?.id ?? null,
       };
@@ -231,14 +251,14 @@ export function rosterView(
 
   const retired: RetiredName[] = [];
   const done = new Set<string>();
-  for (const agent of agents) {
+  for (const agent of [...registrations, ...(opts.knownSeats ? SEATS.map(spec => ({ agent: spec.seat })) : [])]) {
     const name = typeof agent.agent === 'string' ? agent.agent.trim() : '';
     if (name === '') continue;
-    const key = name.toLowerCase();
+    const key = keyFor(name);
     if (!hidden.has(key) || done.has(key)) continue;
     done.add(key);
     const record = retiredByKey.get(key);
-    retired.push({ name, note: record?.note ?? null, retiredAt: record?.retiredAt ?? null });
+    retired.push({ name: record?.name ?? name, note: record?.note ?? null, retiredAt: record?.retiredAt ?? null });
   }
   retired.sort((a, b) => byNameAsc(a.name, b.name));
 
@@ -248,7 +268,7 @@ export function rosterView(
 /** The activity marker on a row, if it carries one. */
 function activityOf(agent: BusAgent): Activity | null {
   const value = (agent as { activity?: unknown }).activity;
-  return value === 'live' || value === 'idle' || value === 'stale' ? value : null;
+  return value === 'live' || value === 'idle' || value === 'stale' || value === 'unseen' ? value : null;
 }
 
 /** The largest window the bus itself will hand back. */
@@ -387,7 +407,7 @@ export function renderBusText(summary: BusSummary): string {
       // retirement.
       const activity = activityOf(agent);
       const marker = activity !== null && activity !== 'live' ? ` · ${activity}` : '';
-      lines.push(`  - ${agent.agent}${bits.length > 0 ? ` (${bits.join(', ')})` : ''}${marker}`);
+      lines.push(`  - ${agent.agent}${agent.label && agent.label !== agent.agent ? ' — ' + agent.label : ''}${bits.length > 0 ? ` (${bits.join(', ')})` : ''}${marker}`);
     }
   }
   lines.push('');

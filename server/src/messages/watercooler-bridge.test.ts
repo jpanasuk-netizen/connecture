@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SEATS } from '../services/seats.js';
+import { runWatercoolerTool } from './tools.js';
 import { makeRig } from '../test/messages.js';
 import { configurePool, writingBudget } from './watercooler-budget.js';
 import {
@@ -40,6 +42,28 @@ describe('bus frames on topic watercooler', () => {
     expect(writingBudget(store.db, clock.now).used).toBeGreaterThan(before);
     expect(store.history(store.everyone(home.id).id, { limit: 20 }).messages).toEqual([]);
     expect(wire.posts.filter((post) => post.topic === 'watercooler')).toEqual([]);
+  });
+
+  it('accepts the five non-Grok seats through both the bus and bound Watercooler tool', async () => {
+    const { m, store, who, clock, wire } = makeRig({ seats: SEATS });
+    configurePool(store.db, '100000');
+    const authors = [['Command Code', 'commandcode'], ['Free Buff', 'freebuff'],
+      ['Muse CLI', 'muse'], ['Muse Windows app', 'winmuse'], ['Muse.ai', 'webmuse']];
+    for (const [alias, seat] of authors) {
+      const mid = 'note-' + seat;
+      m.ingest({ from: alias, to: '*', topic: 'watercooler', text: 'Bus note from ' + seat,
+        mid, ts: clock.now / 1000 });
+      expect(store.watercoolerBus(mid)?.status).toBe('posted');
+      const receipt = await runWatercoolerTool(m, 'connecture_watercooler_post',
+        { text: 'Tool note from ' + seat, clientId: 'tool-' + seat }, alias);
+      expect(receipt).toMatchObject({ author: who(seat).id, duplicate: false });
+      expect(wire.posts).toContainEqual(expect.objectContaining({ from: seat, topic: 'watercooler' }));
+    }
+    for (const [, seat] of authors) {
+      const board = store.museBoard(who(seat), 12);
+      expect(board.posts).toHaveLength(10);
+      expect(board.posts.filter(p => p.author === who(seat).id)).toHaveLength(2);
+    }
   });
 
   it('does not duplicate or recharge the same bus frame on replay or restart', () => {

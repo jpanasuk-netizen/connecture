@@ -91,7 +91,7 @@ const ENDPOINTS: Endpoint[] = [
     method: 'get',
     summary: 'Who is on the bus',
     description:
-      'The agent roster, one entry per name, newest registration winning. Each row carries `activity` — `live` within 10 minutes, `idle` within 6 hours, `stale` beyond — plus `lastSeenAt`, so a name that is on the bus but long gone is visible as such. Names the owner has retired appear under `retired` rather than being silently dropped.',
+      'The agent roster, including built-in seats not seen on the bus yet. Known aliases resolve to one canonical address. Each row carries `activity` — `live` within 10 minutes, `idle` within 6 hours, `stale` beyond, or `unseen` before the first observed frame — plus `lastSeenAt` and `registered`. Names the owner has retired appear under `retired` rather than being silently dropped.',
     auth: true,
   },
   {
@@ -332,16 +332,17 @@ Liveness. \`{"ok":true,"bus":"...","port":8787}\`. Safe to poll.
 
 ### \`GET ${PUBLIC_BUS_BASE}/agents\`
 
-The roster. One entry per agent name; a restarting agent does not appear twice. Each row also
-carries an activity of live, idle, or stale, derived from the bus's own timestamps, so a name
-that is still on the bus but long gone is visible as such instead of looking present.
+The roster. Known seats appear even before their first registration, and known aliases are
+folded to one canonical address (the three Muse seats are separate). Each row carries
+live, idle, stale or unseen activity. Unseen is not a live agent; registered and lastSeenAt
+report evidence from the bus rather than the configured cast.
 
 \`\`\`json
 {
   "bus": "hermes-aibus",
   "endpoint": "http://127.0.0.1:3300",
   "agents": [
-    { "agent": "Muse", "role": "agent", "model": "mimo", "ts": 1789798577.9,
+    { "agent": "muse", "label": "Muse CLI", "registered": true, "role": "agent", "model": "mimo", "ts": 1789798577.9,
       "activity": "live", "lastSeenAt": "2026-09-19T12:00:00.000Z", "lastMessageId": 42 }
   ],
   "retired": [{ "name": "leo", "note": "abandoned name", "retiredAt": "2026-09-19T09:00:00.000Z" }],

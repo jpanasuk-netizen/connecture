@@ -52,6 +52,24 @@ describe('stayple', () => {
     expect(stayple.view().employees).toEqual(next);
   });
 
+  it('reconciles missing non-Grok seats on any saved company, without replacing badges', () => {
+    const { company, goals, employees, tickets, log } = stayple.view();
+    const missing = ['commandcode', 'freebuff', 'winmuse', 'webmuse'];
+    const cli = employees.find(e => e.busName === 'muse')!;
+    cli.name = 'My CLI';
+    cli.status = 'parked';
+    cli.busName = 'Muse CLI';
+    writeFileSync(stayple.file, JSON.stringify({
+      company, goals, tickets, log, employees: employees.filter(e => !missing.includes(e.busName ?? '')),
+    }));
+    const next = stayple.view().employees;
+    expect(next.find(e => e.id === cli.id)).toEqual(cli);
+    for (const seat of missing) expect(next.filter(e => e.busName === seat)).toHaveLength(1);
+    expect(next.find(e => e.busName === 'commandcode')?.harness).toBe('commandcode');
+    expect(next.filter(e => e.harness === 'muse')).toHaveLength(3);
+    expect(stayple.view().employees).toEqual(next);
+  });
+
   it('treats harness as a badge — hermes, grok, and muse are all employees', () => {
     const v = stayple.view();
     const kinds = new Set(v.employees.map((e) => e.harness));
@@ -235,7 +253,7 @@ describe('stayple', () => {
     vi.resetModules();
     const mod = await import('./stayple.js');
     const v = mod.stayple.view();
-    expect(v.employees.map((e) => e.id)).toEqual(['emp-leo', 'emp-hermes']);
+    expect(v.employees.slice(0, 2).map((e) => e.id)).toEqual(['emp-leo', 'emp-hermes']);
     expect(v.employees[0].notes).toBe('keep');
     expect(v.employees[1].reportsTo).toBe('emp-leo');
     expect(v.employees[0].reportsTo).toBeNull();
@@ -251,7 +269,7 @@ describe('stayple', () => {
       employees: { id: string }[];
       tickets: { id: string; goalId: string | null }[];
     };
-    expect(disk.employees.map((e) => e.id)).toEqual(['emp-leo', 'emp-hermes']);
+    expect(disk.employees.map((e) => e.id)).toEqual(v.employees.map(e => e.id));
     expect(disk.tickets[0].goalId).toBeNull();
   });
 });
