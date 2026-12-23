@@ -153,7 +153,11 @@ meshRouter.post('/dm', async (req, res) => {
     const said = parsed.value.text;
     const replyTo = result.id ?? undefined;
     const store = messages().store;
-    void speakBack(seat, said, replyTo, { journal: store.journal, messageId: store.messageByMid(result.mid)?.id }).catch((err) => {
+    void speakBack(seat, said, replyTo, {
+      journal: store.journal,
+      messageId: store.messageByMid(result.mid)?.id,
+      conversationId: parsed.value.thread ?? `desk-${seat.trim().toLowerCase()}`,
+    }).catch((err) => {
       console.error(`[talk] ${seat}: ${err instanceof Error ? err.message : String(err)}`);
     });
   }

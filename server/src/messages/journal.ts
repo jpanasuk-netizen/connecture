@@ -9,6 +9,8 @@ export type Finish = (result: ModelResult, output?: string, totalTokens?: unknow
 export interface TraceContext {
   journal: AiJournal;
   messageId?: string;
+  /** Stable chat identity, used as Command Code's Provider API session ID. */
+  conversationId?: string;
 }
 
 export interface WireAttempt {

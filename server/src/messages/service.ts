@@ -1208,7 +1208,7 @@ export class Messages {
       // A volunteer can be handed a prompt without being in addressed[].
       this.store.recordInput(line.id, member.id);
       reply = await this.lanes.reply({
-        trace: { journal: this.store.journal, messageId: line.id },
+        trace: { journal: this.store.journal, messageId: line.id, conversationId: conv.id },
         member,
         seat: member.busName ?? member.handle,
         line: line.text,
