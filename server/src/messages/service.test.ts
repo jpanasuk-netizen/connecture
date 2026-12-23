@@ -32,6 +32,7 @@ describe('a line to one seat', () => {
     expect(sent.message.status).toBe('delivered');
     expect(rig.wire.posts[0]).toMatchObject({ from: 'desk', to: 'leo', topic: 'talk', text: 'what is the plan for launch?', thread: chat.id });
     expect(rig.lanes.asks.map((ask) => ask.seat)).toEqual(['leo']);
+    expect(rig.lanes.asks[0]?.trace?.conversationId).toBe(chat.id);
     expect(transcript(rig, chat.id)).toEqual(['Desk [text]: what is the plan for launch?', 'Leo-Bot [text]: Leo-Bot here.']);
   });
 

@@ -348,8 +348,12 @@ Command Code's [Provider API](https://commandcode.ai/docs/provider). Set
 environment before starting it. Choose a model ID from Command Code's Provider
 API model catalogue that supports Chat Completions and is available to your account.
 The key stays in the environment;
-do not put it in this repository. A missing key or model, denied account access or
-credits, and a timed out call produce a clear reply on the bus.
+do not put it in this repository. Each Provider API request sends a
+`CommandCode-Session-Id` header: the Messages conversation ID when the prompt
+comes from a chat, the bus thread or `desk-commandcode` for a classic desk
+talk, and a fresh UUID when a caller has no conversation ID. A missing key or
+model, denied account access or credits, a missing session ID, and a timed out
+call produce a clear reply on the bus.
 
 With Connecture and its bus running, send one prompt and check the returned bus
 message with:

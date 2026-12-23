@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { makeRig } from '../test/messages.js';
 import { composeReply, deliveryCopies, relayRequest, shouldAnswer, type TalkDeps } from './talk-reply.js';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -72,10 +73,40 @@ describe('composeReply', () => {
       'https://api.commandcode.ai/provider/v1/chat/completions',
       expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ authorization: 'Bearer test-key' }),
+        headers: expect.objectContaining({
+          authorization: 'Bearer test-key',
+          'CommandCode-Session-Id': expect.stringMatching(/^[\x20-\x7E]{1,256}$/),
+        }),
         body: JSON.stringify({ model: 'test-model', messages: [{ role: 'user', content: 'Say hello' }], stream: false }),
       }),
     );
+  });
+
+  it('reuses the conversation ID as Command Code session ID', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse(200, { choices: [{ message: { content: 'Hello from Command Code' } }] }),
+    );
+    const { store } = makeRig();
+    const talk = {
+      ...deps(fetchImpl),
+      commandCodeKey: () => 'test-key',
+      commandCodeModel: () => 'test-model',
+      trace: { journal: store.journal, conversationId: 'c_deskchat' },
+    };
+    await composeReply('commandcode', 'Say hello', talk);
+    await composeReply('commandcode', 'And again', talk);
+    expect(fetchImpl.mock.calls.map((call) => {
+      const init = (call as unknown[])[1] as { headers?: Record<string, string> } | undefined;
+      return init?.headers?.['CommandCode-Session-Id'];
+    })).toEqual(['c_deskchat', 'c_deskchat']);
+  });
+
+  it('reports a missing Command Code session ID', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(400, { error: { code: 'session_id_required' } }));
+    const reply = await composeReply('commandcode', 'hello', {
+      ...deps(fetchImpl), commandCodeKey: () => 'test-key', commandCodeModel: () => 'test-model',
+    });
+    expect(reply).toContain('session ID');
   });
 
   it('reports a missing key and denied credits without a stand-in reply', async () => {

@@ -106,6 +106,7 @@ export async function composeReply(seat: string, text: string, deps: TalkDeps): 
         model,
         finish: deps.trace?.journal.model(seat, 'commandcode', text, deps.trace.messageId, model),
         fetch: deps.fetch,
+        sessionId: deps.trace?.conversationId,
       });
     }
     if (isMimo(seat)) {
