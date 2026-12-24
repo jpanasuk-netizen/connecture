@@ -1,4 +1,4 @@
-import { hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
+import { NoLoyalAnswer, hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
 import { Router } from 'express';
 import type { Database } from '../messages/db.js';
 import { Missions, InputError, requireInput } from '../services/missions.js';
@@ -128,6 +128,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         );
         requireInput(typeof query === 'string' && query.length <= 300, 'Invalid search phrase');
         const sources: Source[] = [];
+        let evidenceOnly = false;
         const answer = await engine.call(
           id,
           async () => {
@@ -145,9 +146,13 @@ export function missionRouter(db: Database, origins: Set<string>) {
             ].join('\n');
           },
           false,
-        );
+        ).catch((error: unknown) => {
+          if (!(error instanceof NoLoyalAnswer) || !sources.length) throw error;
+          evidenceOnly = true;
+          return error.message;
+        });
         state.research = [
-          { question, query, model: id.slice(6), answer, sources, at: Date.now() },
+          { question, query, model: id.slice(6), answer, evidenceOnly, sources, at: Date.now() },
           ...(state.research ?? []),
         ].slice(0, 20);
         engine.save();

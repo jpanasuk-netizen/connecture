@@ -30,7 +30,7 @@ type Mission = {
   error?: string;
 };
 type State = {
-  research?:{question:string;query:string;model:string;sources:Source[];answer:string;at:number}[];
+  research?:{question:string;query:string;model:string;sources:Source[];answer:string;evidenceOnly?:boolean;at:number}[];
   missions: Mission[];
   stats: Record<string, Stats>;
   memory: string;
@@ -110,6 +110,7 @@ export class Missions {
     } catch (e) {
       stats.error =
         e instanceof InputError ? e.message : 'Connection failed. Check the bus and provider configuration.';
+      if (e instanceof InputError) throw e;
       throw new InputError(stats.error);
     } finally {
       stats.checked = Date.now();
