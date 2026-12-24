@@ -767,3 +767,39 @@ It does not pull changes, write notes or run scripts from Oracle.
    Regular missions also list Ollama models as direct workers. Their outputs
    may pass to the next agent or the shared bus. Regular missions do not
    automatically access Oracle or web search.
+
+### Grokbot handoff for the Windows OfflineAI-Hub desktop
+
+Run in Ubuntu WSL with Node 22.5+ and Windows interop enabled. Preserve local
+changes. If the checkout is dirty or cannot fast-forward, stop and report that.
+Use the existing checkout on main. Stop the prior Connecture server before
+starting a new one on port 8765. Leave the existing Ollama installation intact.
+
+```bash
+cd /home/jpanasuk/connecture
+git switch main && git pull --ff-only origin main
+npm ci && npm run build
+# Skip the clone when CONNECTURE_ORACLE_ROOT already points to Oracle.
+if [ -z "$CONNECTURE_ORACLE_ROOT" ] && [ ! -e ../oracle ]; then
+  git clone --depth 1 https://github.com/jpanasuk-netizen/oracle.git ../oracle
+fi
+npm run loyal -- --launch
+```
+
+Stop on any build or setup failure. Omit `--launch` if the hub is already
+running. The flag starts the existing Windows Python 3.14 pythonw.exe with
+`D:\OfflineAI-Hub\hub.py --run loyal` in `D:\OfflineAI-Hub`. It does not
+install models or change the shortcut. The launcher waits up to about one
+minute for a resident model. Windows curl.exe accesses Windows Ollama on
+loopback, even when WSL localhost is separate. A single resident model is
+preferred. For multiple models set CONNECTURE_PREFERRED_MODEL to the actual
+Ollama tag. The loyal profile name may differ from the tag.
+
+In a second WSL terminal in the same folder run `npm run loyal -- --verify`
+for a local inference check. Use `--check` instead for discovery only.
+Check http://127.0.0.1:8765/#missions and run an Oracle-only question with
+the selected model. Confirm that the report cites a real Oracle passage.
+Report model names, reply latency, Oracle status, search configuration status
+and errors only. Never print keys or report contents. Web search requires
+OLLAMA_API_KEY in the WSL server environment. Windows user variables may not
+be inherited. No key is required for the local test.
