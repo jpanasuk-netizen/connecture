@@ -696,3 +696,39 @@ Connecture is a personal project, free to use, and nothing in it is gated behind
 If it saves you time and you would like to chip in:
 
 **[Donate via PayPal →](https://paypal.me/jeremypanasuk649)**
+
+### Mission Control
+
+Open **Messages → Mission Control** from the workspace menu, or use
+[`#missions`](http://127.0.0.1:8765/#missions) on the local server. The
+company page links there too. This is a local owner console. Keep it off the public gate.
+
+1. Check setup in **Connectors**. Enable a configured inference provider with
+   **+**. It needs a key, a model and a compatible chat endpoint. Direct
+   providers have no bus presence. For Command Code use the environment
+   settings above and configure MiMo (aibus).
+2. **Test** sends a fresh challenge. **Test all** includes configured, idle
+   agents within budget and can incur charges. **Reconnect** restores a
+   missing local inbox and retests. It cannot launch another app or sign it in.
+   Bus seats must listen for a desk talk and reply to desk with the original
+   numeric replyTo and matching thread if supplied, within 45 seconds.
+   Command Code uses the Provider API and reads the response back on the bus.
+   The check never substitutes the desk backup model. A matching bus reply
+   demonstrates routing, not authenticated identity. The last Watercooler
+   post comes from the home board. Checks do not post to the board.
+3. Choose 2–5 agents in order. The first drafts, intermediate agents refine,
+   and the final agent reviews. The bus is shared. Only send material suitable
+   for every participant. Saved notes are opt-in per mission. The dashboard
+   retains up to 4,000 characters per result and forwards the first 1,600
+   characters of the previous result. Approval and rejection are local
+   decisions. No built-in tool executes code, opens a PR or deploys a result.
+   External agents retain their own permissions. Cancel stops future steps.
+4. The local Messages database holds mission history, notes and counters.
+   The console shows the latest 100 missions. Interrupted work requires manual
+   retry. Check for duplicate work first. Each step gets one retry.
+5. Mission Control defaults to 100 lifetime attempts per agent, adjustable in
+   settings. **Budget** reserves your estimate in cents before each new attempt
+   and reconciles it when a provider returns a numeric USD usage cost. Both
+   checks and failed attempts count. Unknown charges stay unpriced. Estimates
+   cannot enforce an actual invoice ceiling. Set billing limits with the
+   provider for that. Other Connecture traffic is outside these counters.
