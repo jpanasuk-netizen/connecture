@@ -790,16 +790,29 @@ Stop on any build or setup failure. Omit `--launch` if the hub is already
 running. The flag starts the existing Windows Python 3.14 pythonw.exe with
 `D:\OfflineAI-Hub\hub.py --run loyal` in `D:\OfflineAI-Hub`. It does not
 install models or change the shortcut. The launcher waits up to about one
-minute for a resident model. Windows curl.exe accesses Windows Ollama on
-loopback, even when WSL localhost is separate. A single resident model is
-preferred. For multiple models set CONNECTURE_PREFERRED_MODEL to the actual
-Ollama tag. The loyal profile name may differ from the tag.
+minute for a resident model. Loyal 6GB runs on Windows llama-server at
+127.0.0.1:8095. Connecture checks /health and uses /v1/chat/completions.
+Windows Ollama remains separate on 11434. Embedding tags such as bge-m3 and
+nomic-embed-text are excluded from the chat list. Windows curl.exe keeps
+both endpoints on loopback. The loyal command prefers the existing
+HermesVault on C: when CONNECTURE_ORACLE_ROOT is unset.
 
-In a second WSL terminal in the same folder run `npm run loyal -- --verify`
-for a local inference check. Use `--check` instead for discovery only.
-Check http://127.0.0.1:8765/#missions and run an Oracle-only question with
-the selected model. Confirm that the report cites a real Oracle passage.
-Report model names, reply latency, Oracle status, search configuration status
-and errors only. Never print keys or report contents. Web search requires
-OLLAMA_API_KEY in the WSL server environment. Windows user variables may not
-be inherited. No key is required for the local test.
+Run `npm run loyal -- --verify` in a second WSL terminal to check Loyal's
+READY reply. This never substitutes another model. Run `--check` instead
+for discovery only. In Mission Control at http://127.0.0.1:8765/#missions
+select Loyal 6GB, enable Oracle, leave web off, and ask what CANON records
+about the RTX 4070 local lab. Check the answer against the actual source.
+Web search requires OLLAMA_API_KEY in the WSL service environment.
+
+For persistent startup use the existing connecture-api service. Check
+whether the unit belongs to the user or system. Install desktop/loyal.conf
+as a new 80-loyal.conf in that unit's connecture-api.service.d directory
+(~/.config/systemd/user or /etc/systemd/system respectively), preserving
+existing settings. Reload the corresponding systemd manager. Stop only
+the temporary Connecture listener before starting the service. Verify
+the service can run Windows curl.exe under WSL and repeat the Mission
+Control test. This drop-in configures Connecture only. Start the existing
+Windows Loyal profile separately after Windows restarts. If service
+interop fails, remove only the new drop-in, reload the manager and return
+to the working interactive Ubuntu launcher. Never run two API servers.
+Report only model tags, checks, latency and redacted errors.

@@ -224,7 +224,7 @@ export function App() {
             Connecture
             {enabled > 0 && (
               <span className="ml-2 rounded-full bg-teal-400/15 px-2 py-0.5 text-[11px] font-medium text-teal-200 ring-1 ring-teal-400/30">
-                {enabled} connected
+                {enabled} connectors enabled
               </span>
             )}
           </h1>

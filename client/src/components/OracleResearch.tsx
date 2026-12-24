@@ -40,7 +40,7 @@ export function OracleResearch({
       </header>
       {!view.local.length && (
         <p>
-          Start Ollama on this machine and install a local chat model. Connecture checks port 11434
+          Start Loyal in OfflineAI-Hub (8095) or a local Ollama chat model (11434). Connecture refreshes
           automatically.
         </p>
       )}
