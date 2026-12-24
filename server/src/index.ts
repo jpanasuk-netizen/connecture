@@ -1,3 +1,4 @@
+import { missionRouter } from './routes/missions.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,6 +84,7 @@ app.use('/api/connect', connectRouter);
 // gate forwards none of it, and the tenant a caller names is believed for that
 // reason alone. See routes/messages.ts.
 app.use('/api/messages', createMessagesRouter(messages()));
+app.use('/api/missions', missionRouter(messages().store.db, new Set([...ALLOWED_ORIGINS, 'http://localhost:8786', 'http://127.0.0.1:8786'])));
 // The owner's console. Local only: the gate forwards neither /ui nor /api/ui.
 app.use('/api/ui', uiRouter);
 app.get('/ui', uiPage);

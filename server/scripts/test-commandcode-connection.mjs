@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+
+const challenge = randomUUID().slice(0, 8);
 const base = (process.env.CONNECTURE_URL || 'http://127.0.0.1:8765').replace(/\/+$/, '');
 
 if (!process.env.COMMANDCODE_API_KEY) throw new Error('Set COMMANDCODE_API_KEY before running this test.');
@@ -13,7 +16,7 @@ await request('/api/mesh/listen?seat=desk');
 const sent = await request('/api/mesh/dm', {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ from: 'desk', to: 'commandcode', topic: 'talk', text: 'Reply with a short greeting.' }),
+  body: JSON.stringify({ from: 'desk', to: 'commandcode', topic: 'talk', text: `Respond with only this code: ${challenge}` }),
 });
 if (sent.queued || !sent.id) throw new Error('Connecture bus did not accept the test prompt.');
 
@@ -21,11 +24,11 @@ const deadline = Date.now() + 45_000;
 while (Date.now() < deadline) {
   const inbox = await request('/api/mesh/listen?seat=desk&limit=200');
   const reply = inbox.messages?.find((message) =>
-    message.from === 'commandcode' && message.replyTo === sent.id,
+    message.from === 'commandcode' && message.to === 'desk' && message.replyTo === sent.id,
   );
   if (reply) {
-    if (typeof reply.text !== 'string' || !reply.text.trim() || reply.text.startsWith('Command Code:')) {
-      throw new Error('Command Code did not return a usable text reply; check the desk reply for details.');
+    if (typeof reply.text !== 'string' || reply.text.trim() !== challenge) {
+      throw new Error('Command Code did not return the requested challenge code; check the desk reply for details.');
     }
     console.log('Command Code replied through Connecture.');
     process.exit(0);

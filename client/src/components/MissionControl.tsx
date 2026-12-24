@@ -1,0 +1,401 @@
+import {OracleResearch,type OracleState} from './OracleResearch';
+import { useEffect, useState, useRef } from 'react';
+
+type Agent = {
+  rate?: number;
+  cap?: number;
+  reserved?: number;
+  id: string;
+  name: string;
+  direct: boolean;
+  ready: boolean;
+  busy: boolean;
+  seen?: number;
+  post?: string;
+  calls?: number;
+  successes?: number;
+  tokens?: number;
+  cost?: number;
+  unpriced?: number;
+  ms?: number;
+  checked?: number;
+  success?: number;
+  error?: string;
+  lastTask?: string;
+};
+type Mission = {
+  id: string;
+  goal: string;
+  state: string;
+  attempts: number;
+  agents: string[];
+  outputs: string[];
+  error?: string;
+};
+type View = OracleState & {
+  online: boolean;
+  limit: number;
+  memory: string;
+  agents: Agent[];
+  missions: Mission[];
+  providers: { id: string; name: string; ready: boolean; enabled: boolean }[];
+};
+const btn = 'rounded-lg bg-teal-400/10 px-3 py-2 text-teal-200 hover:bg-teal-400/20 disabled:opacity-40';
+const field = 'rounded-lg border border-zinc-700 bg-zinc-950 p-2 text-zinc-100';
+const stamp = (v?: number | string) => (v ? new Date(v).toLocaleString() : 'Unverified');
+const headers = { 'X-Connecture-Control': '1', 'Content-Type': 'application/json' };
+async function request(body?: object) {
+  const r = await fetch('/api/missions', {
+    headers,
+    ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}),
+  });
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || 'Mission Control unavailable');
+  return data;
+}
+export default function MissionControl() {
+  const [view, setView] = useState<View>();
+  const [error, setError] = useState(''),
+    [goal, setGoal] = useState(''),
+    [team, setTeam] = useState<string[]>([]);
+  const [share, setShare] = useState(false),
+    [pending, setPending] = useState(false);
+  const [memory, setMemory] = useState<string>(),
+    [limit, setLimit] = useState<number>();
+  const [filter, setFilter] = useState('');
+  const seq = useRef(0);
+  async function load() {
+    const n = ++seq.current;
+    try {
+      const data = await request();
+      if (n === seq.current) setView(data);
+    } catch {
+      if (n === seq.current) setError('Cannot refresh Mission Control. Check the local server.');
+    }
+  }
+  useEffect(() => {
+    void load();
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, []);
+  async function send(action: string, id?: string, extra?: object) {
+    setPending(true);
+    setError('');
+    try {
+      await request({ action, id, ...extra });
+      if (action === 'start') {
+        setGoal('');
+        setTeam([]);
+        setShare(false);
+      }
+      await load();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  if (!view) return <p role="status">{error || 'Checking the bus…'}</p>;
+  const eligible = view.agents.filter(
+    (a) =>
+      a.ready &&
+      (!a.cap || (a.reserved ?? 0) + (a.rate ?? 0) <= a.cap) &&
+      !a.busy &&
+      (a.calls ?? 0) < view.limit,
+  );
+  const name = (id: string) => view.agents.find((a) => a.id === id)?.name ?? id;
+  const fresh = (a: Agent) => !a.error && !!a.success && Date.now() - a.success < 300000;
+  function budget(a: Agent) {
+    const rate = prompt(
+      'Estimated cents per call for ' + a.name + ' (0 disables estimates)',
+      String(a.rate ?? 0),
+    );
+    if (rate === null) return;
+    const cap =
+      Number(rate) === 0
+        ? '0'
+        : prompt(
+            'Lifetime cap in cents. Estimates cannot guarantee a provider billing limit.',
+            String(a.cap ?? 0),
+          );
+    if (cap !== null) void send('budget', a.id, { rate: Number(rate), cap: Number(cap) });
+  }
+  async function testAll() {
+    if (
+      !confirm('Send a challenge to ' + eligible.length + ' configured agents? Provider charges may apply.')
+    )
+      return;
+    setPending(true);
+    setError('');
+    try {
+      const failed = [];
+      for (const a of eligible) {
+        try {
+          await request({ action: 'test', id: a.id });
+        } catch {
+          failed.push(a.name);
+        }
+      }
+      if (failed.length) setError('Could not start checks for ' + failed.join(', '));
+      await load();
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="space-y-4 text-sm text-zinc-300">
+      <header className="wire-panel glow-teal flex flex-wrap items-center justify-between gap-4 p-5">
+        <div>
+          <h2 className="text-xl font-semibold text-white">Mission Control</h2>
+          <p className="mt-1 text-zinc-400">
+            Bus {view.online ? 'connected' : 'unavailable'} · {view.agents.filter(fresh).length} of{' '}
+            {view.agents.length} replied in the last 5 minutes
+          </p>
+        </div>
+        <button className={btn} disabled={pending || !eligible.length} onClick={testAll}>
+          Test all agents ({eligible.length})
+        </button>
+      </header>
+      <OracleResearch view={view} pending={pending} run={(id,args)=>send('research',id,args)} />
+      {error && (
+        <p role="alert" className="text-amber-300">
+          {error}
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="wire-panel space-y-3 p-4">
+          <h3 className="font-semibold text-white">New mission</h3>
+          <textarea
+            className={field + ' w-full'}
+            rows={3}
+            maxLength={1000}
+            placeholder="What should the team deliver?"
+            aria-label="Mission goal"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+          />
+          <p>Choose 2–5 agents in order. The last one reviews the work.</p>
+          <div className="flex flex-wrap gap-2">
+            {team.map((id, i) => (
+              <button key={id} className={btn} onClick={() => setTeam(team.filter((t) => t !== id))}>
+                {i + 1}. {name(id)} ×
+              </button>
+            ))}
+          </div>
+          <select
+            className={field}
+            value=""
+            aria-label="Add agent"
+            disabled={team.length >= 5}
+            onChange={(e) => setTeam([...team, e.target.value])}
+          >
+            <option value="" disabled>
+              Add agent…
+            </option>
+            {eligible
+              .filter((a) => !team.includes(a.id))
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+          </select>
+          <label className="block">
+            <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> Include
+            saved team notes
+          </label>
+          <p className="text-xs text-zinc-400">
+            Goals and drafts go to selected providers or the shared bus. Charges may apply. Approval records
+            your decision locally.
+          </p>
+          <button
+            className={btn}
+            disabled={pending || !goal.trim() || team.length < 2}
+            onClick={() => send('start', undefined, { goal, agents: team, share })}
+          >
+            Start mission
+          </button>
+        </section>
+        <section className="wire-panel space-y-3 p-4">
+          <h3 className="font-semibold text-white">Team memory & budget</h3>
+          <textarea
+            rows={4}
+            className={field + ' w-full'}
+            aria-label="Team notes"
+            maxLength={800}
+            placeholder="Decisions and context to carry into future missions. Keep secrets out."
+            value={memory ?? view.memory}
+            onChange={(e) => setMemory(e.target.value)}
+          />
+          <label className="block">
+            Lifetime calls per agent{' '}
+            <input
+              className={field + ' w-24'}
+              type="number"
+              min={1}
+              max={10000}
+              value={limit ?? view.limit}
+              onChange={(e) => setLimit(Number(e.target.value))}
+            />
+          </label>
+          <p className="text-xs text-zinc-400">
+            Includes checks and failed attempts in Mission Control. Costs include reported amounts only.
+          </p>
+          <button
+            className={btn}
+            disabled={pending}
+            onClick={() =>
+              send('settings', undefined, { memory: memory ?? view.memory, limit: limit ?? view.limit })
+            }
+          >
+            Save settings
+          </button>
+        </section>
+      </div>
+      {view.missions.map((m) => (
+        <details key={m.id} className="wire-panel p-4">
+          <summary className="cursor-pointer break-words">
+            <b className="mr-3 text-teal-200">
+              {m.state} · {m.outputs.length}/{m.agents.length}
+            </b>
+            {m.goal}
+          </summary>
+          {m.agents.map((a, i) => (
+            <div key={a} className="my-3">
+              <b>{name(a)}</b>
+              <p className="whitespace-pre-wrap break-words">{m.outputs[i] ?? '—'}</p>
+            </div>
+          ))}
+          <p className="text-amber-300">{m.error}</p>
+          {(m.state === 'review'
+            ? ['approve', 'reject']
+            : m.state === 'failed' && m.attempts < 2
+              ? ['retry']
+              : m.state === 'running'
+                ? ['cancel']
+                : []
+          ).map((action) => (
+            <button
+              key={action}
+              className={btn + ' mr-2 capitalize'}
+              disabled={pending}
+              onClick={() => send(action, m.id)}
+            >
+              {action}
+            </button>
+          ))}
+          {m.state === 'approved' && (
+            <button
+              className={btn}
+              onClick={() =>
+                setMemory(((memory ?? view.memory) + '\n' + m.outputs.at(-1)).trim().slice(0, 800))
+              }
+            >
+              Copy final review into notes for editing
+            </button>
+          )}
+        </details>
+      ))}
+      <section className="wire-panel space-y-3 p-4">
+        <h3 className="font-semibold text-white">Add a provider</h3>
+        <div className="flex flex-wrap gap-2">
+          {view.providers
+            .filter((p) => !p.enabled)
+            .map((p) =>
+              p.ready ? (
+                <button key={p.id} className={btn} disabled={pending} onClick={() => send('enable', p.id)}>
+                  + {p.name}
+                </button>
+              ) : (
+                <a className={btn} key={p.id} href="#connectors">
+                  Configure {p.name} ↗
+                </a>
+              ),
+            )}
+        </div>
+      </section>
+      <section className="wire-panel overflow-auto p-4">
+        <input
+          className={field}
+          placeholder="Find an agent"
+          aria-label="Find an agent"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <p className="my-3 text-xs text-zinc-400">
+          Setup indicates local configuration. Bus names are self-reported. Reconnect restores a missing inbox
+          and runs a paid check if applicable.
+        </p>
+        <table className="w-full min-w-[800px] text-left text-xs">
+          <thead className="text-zinc-400">
+            <tr>
+              {[
+                'Agent / setup',
+                'Last bus activity',
+                'Last reply check',
+                'Watercooler post',
+                'Success / calls',
+                'Actions',
+              ].map((h) => (
+                <th key={h} className="py-3">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {view.agents
+              .filter((a) => (a.name + ' ' + a.id).toLowerCase().includes(filter.toLowerCase()))
+              .map((a) => (
+                <tr key={a.id} className="border-t border-zinc-800">
+                  <td className="py-3 pr-2">
+                    <b>{a.name}</b>
+                    <div>
+                      {a.ready
+                        ? a.direct
+                          ? a.id.startsWith('local:') ? 'Local Ollama' : 'Direct API'
+                          : 'Bus configured'
+                        : a.id === 'commandcode'
+                          ? 'Check bus, key & model'
+                          : 'Setup needed'}
+                    </div>
+                  </td>
+                  <td>{a.direct ? '—' : stamp(a.seen)}</td>
+                  <td className="max-w-48 break-words pr-2">
+                    <span className={a.error ? 'text-amber-300' : fresh(a) ? 'text-teal-300' : ''}>
+                      {a.busy ? 'Waiting…' : a.error || stamp(a.success)}
+                    </span>
+                    <div>{a.ms != null && a.ms + ' ms'}</div>
+                    {a.lastTask && <div>Last task · {a.lastTask}</div>}
+                  </td>
+                  <td>{a.direct ? '—' : stamp(a.post)}</td>
+                  <td>
+                    {a.successes ?? 0} / {a.calls ?? 0}
+                    <div>{a.tokens ?? 0} tokens</div>
+                    {!!a.cost && '$' + a.cost.toFixed(4)} {!!a.unpriced && a.unpriced + ' unpriced'}
+                  </td>
+                  <td>
+                    <button className={btn} disabled={pending || a.busy} onClick={() => budget(a)}>
+                      {a.cap ? 'Est. ' + (a.reserved ?? 0) + ' / ' + a.cap + '¢' : 'Budget'}
+                    </button>{' '}
+                    <button className={btn} disabled={pending || a.busy} onClick={() => send('test', a.id)}>
+                      Test
+                    </button>{' '}
+                    {!a.direct && (
+                      <button
+                        className={btn}
+                        disabled={pending || a.busy}
+                        onClick={() => send('reconnect', a.id)}
+                      >
+                        Reconnect
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

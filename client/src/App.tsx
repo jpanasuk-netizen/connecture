@@ -15,11 +15,12 @@ import { StayplePanel } from './components/StayplePanel';
 import { StatusPanel } from './components/StatusPanel';
 import { MessagesApp } from './messages/MessagesApp';
 
+const MissionControl = lazy(() => import('./components/MissionControl'));
 const WatercoolerPage = lazy(() => import('./components/WatercoolerPage'));
 
 // Messages is the front door: every seat, service and tenant is a conversation.
 // `bots` is the classic desk it grew out of, and the other tabs are the house.
-const TABS = ['messages', 'bots', 'stayple', 'watercooler', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
+const TABS = ['messages', 'bots', 'missions', 'stayple', 'watercooler', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The tabs the house header lists. Messages and the desk have chrome of their own. */
@@ -250,7 +251,7 @@ export function App() {
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {t}
+              {t === 'missions' ? 'Mission Control' : t}
             </button>
           ))}
         </nav>
@@ -273,6 +274,8 @@ export function App() {
       <main className="flex-1">
         {!loaded ? (
           <p className="text-sm text-zinc-500">Loading connectors…</p>
+        ) : tab === 'missions' ? (
+          <Suspense fallback={<p role="status">Opening Mission Control…</p>}><MissionControl /></Suspense>
         ) : tab === 'stayple' ? (
           <StayplePanel />
         ) : tab === 'status' ? (

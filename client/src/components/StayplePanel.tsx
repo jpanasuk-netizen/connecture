@@ -308,6 +308,7 @@ export function StayplePanel() {
     <div className="space-y-4">
       <header className="wire-panel glow-teal p-4">
         <div className="mono text-[10px] uppercase tracking-[0.22em] text-teal-300/80">Stayple · company</div>
+        <a className="float-right text-sm text-teal-300" href="#missions">Mission Control →</a>
         <h2 className="mt-1 text-lg font-semibold text-zinc-100">{view?.company.name ?? 'Stayple'}</h2>
         <p className="mt-1 text-sm text-zinc-200">{view?.company.mission ?? 'Loading the mission…'}</p>
         <p className="mt-1 text-[11px] text-zinc-500">{view?.company.motto}</p>
