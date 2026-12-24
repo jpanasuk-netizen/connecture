@@ -30,6 +30,7 @@ export function museSeat(name: string) {
 /** Leave other agents' punctuation intact. */
 export function busNameKey(name: string): string {
   const key=compact(name);
+  if(key==='openai'||key==='chatgpt')return key;
   if(key==='commandcode')return 'commandcode';
   if(key==='hermes'||key==='hermesbot')return 'hermes-bot';
   if(key==='kiro'||key==='kirocli')return 'kiro';

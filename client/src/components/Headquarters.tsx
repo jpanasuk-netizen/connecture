@@ -1,3 +1,4 @@
+import { Spending, DecisionRoom } from './DecisionRoom';
 import { useEffect, useState, useRef } from 'react';
 import type { HQ } from '../../../server/src/services/hq-data';
 import type { View } from './MissionControl';
@@ -24,6 +25,7 @@ type Data = HQ & {
 };
 const tabs = [
   'Overview',
+  'Decision Room',
   'Dispatch',
   'Floor',
   'Projects',
@@ -174,6 +176,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           : 'Pause cancels missions and blocks new Mission Control calls. Other services stay online.'}{' '}
         {h.gaming ? 'Schedules and benchmarks paused.' : ''}
       </p>
+      <Spending h={h} run={run} name={name} />
       <nav className="my-4 flex flex-wrap gap-1 border-b border-zinc-800 pb-3">
         {tabs.map((t) => (
           <button
@@ -197,6 +200,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       )}
       {busy && <p role="status">Working…</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
+        {tab === 'Decision Room' && <DecisionRoom view={view} run={run} paused={h.paused} />}
         {tab === 'Overview' && (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -257,11 +261,11 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
               </div>
             </div>
             <div className={tile}>
-              <h3 className="font-semibold text-white">Loyal · Chicago schedule</h3>
-              <p>
-                Each enabled hour uses one local call when resources permit. Configure the 3 AM web check
-                below HQ.
-              </p>
+              {Object.keys(h.schedule).length ? (
+                <h3>Loyal · Chicago schedule</h3>
+              ) : (
+                <p className="text-teal-200">Manual mode · no scheduled research or briefings</p>
+              )}
               {Object.entries(h.schedule).map(([hour, label]) => (
                 <label key={hour} className="block">
                   <input
@@ -720,6 +724,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         )}
         {tab === 'Watercooler' && (
           <>
+            <a href="#watercooler" className="text-teal-200 underline">Open full Watercooler feed</a>
             <p>
               Route a recent post into a human-gated internal ticket. Disagreements and escalations go to Leo.
               No automated replies or posts.

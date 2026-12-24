@@ -1,5 +1,27 @@
 export type Project = { id: string; title: string; due: string; notes: string; created: number };
+export type Entry = {
+  agent: string;
+  task: string;
+  at: number;
+  end?: number;
+  tokens?: number;
+  cost?: number;
+  status: 'running' | 'finished' | 'failed' | 'interrupted';
+};
+export type Meter = {
+  day: string;
+  calls: number;
+  localCalls: number;
+  tokens: number;
+  localTokens: number;
+  missing: number;
+  cost: number;
+  unpriced: number;
+};
 export type HQ = {
+  dailyRemote?: number;
+  meter?: Meter;
+  ledger?: Entry[];
   paused: boolean;
   gaming: boolean;
   hours: number[];

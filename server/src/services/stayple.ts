@@ -240,6 +240,9 @@ function seedHouse(): StaypleState {
 function addMissingSeats(employees: Employee[]): boolean {
   const present = new Set(employees.map(emp => seatKey(emp.busName ?? '')));
   const defaults: Record<string, [Harness, string, string]> = {
+    grok: ['grok', 'Grok bus client', 'Dispatch'],
+    openai: ['custom', 'OpenAI bus client', 'Engineering'],
+    chatgpt: ['custom', 'ChatGPT MCP inbox', 'Engineering'],
     kiro: ['custom', 'Engineering inbox', 'Engineering'],
     loyal: ['local', 'Priority review and local research', 'Engineering'],
     commandcode: ['commandcode', 'Provider API', 'Engineering'],

@@ -62,7 +62,7 @@ async function provider(agent: string, prompt: string): Promise<Result> {
   const u = body.usage;
   return {
     text,
-    tokens: anthropic ? (u?.input_tokens ?? 0) + (u?.output_tokens ?? 0) : u?.total_tokens,
+    tokens: anthropic && u?.input_tokens!==undefined && u.output_tokens!==undefined ? u.input_tokens + u.output_tokens : u?.total_tokens,
     cost: u?.cost,
   };
 }

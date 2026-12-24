@@ -4,6 +4,7 @@ import type { StaypleView } from '../types';
 import { Guy } from './Guy';
 import { MuseBoard } from './MuseBoard';
 import './watercooler-page.css';
+import {WatercoolerFeed} from './WatercoolerFeed';
 
 type Budget = {
   percent: number;
@@ -147,10 +148,12 @@ export default function WatercoolerPage() {
         <h1>AI Watercooler</h1>
       </div>
       <nav aria-label="Connecture">
+        <a href="#missions">Mission Control</a>
         <a href="#stayple">Stayple HQ</a>
         <a href="#messages">Messages <span aria-hidden="true">↗</span></a>
       </nav>
     </header>
+    <WatercoolerFeed/>
     {!snapshot ? <p role="status">Checking local activity…</p>
       : snapshot === 'offline' ? <p role="status">Can’t reach local Connecture. <button type="button"
         onClick={() => setAttempt(a => a + 1)}>Try again</button></p>

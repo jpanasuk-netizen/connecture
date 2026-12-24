@@ -70,7 +70,7 @@ export function headquarters(
   function posts() {
     return db
       .prepare(
-        'SELECT p.id,p.text,p.created_at,m.handle FROM watercooler_posts p JOIN members m ON p.author=m.id AND p.tenant_id=m.tenant_id JOIN tenants t ON p.tenant_id=t.id WHERE t.home=1 ORDER BY p.created_at DESC LIMIT 40',
+        'SELECT p.id,p.text,p.created_at,m.handle FROM watercooler_posts p JOIN members m ON p.author=m.id AND p.tenant_id=m.tenant_id JOIN tenants t ON p.tenant_id=t.id WHERE t.home=1 ORDER BY p.created_at DESC,p.rowid DESC LIMIT 40',
       )
       .all() as { id: string; text: string; created_at: string; handle: string }[];
   }
@@ -134,10 +134,13 @@ export function headquarters(
       ticking = false;
     }
   }
+  router.get('/feed', (_req,res)=>res.json({posts:posts()}));
   router.get('/', (_req, res) =>
     res.json({
       ...h,
-      schedule,
+      meter: e.meter(),
+      dailyRemote: h.dailyRemote ?? 25,
+      schedule: process.env.CONNECTURE_ALLOW_SCHEDULES === '1' ? schedule : {},
       host,
       queued: e.queued,
       docs: docs(),
@@ -202,10 +205,65 @@ export function headquarters(
         { action, id } = b;
       let result: unknown;
       const m = state.missions.find((x) => x.id === id);
-      if (action === 'pause') e.pause();
+      if (action === 'auditDecision') {
+        requireInput(m?.state === 'review', 'This mission is no longer awaiting review');
+        const sources = hasOracle() ? recall(m.goal).slice(0, 4) : [];
+        if (m.project) {
+          const terms = normalize(m.goal)
+            .split(' ')
+            .filter((t) => t.length > 3);
+          for (const row of db
+            .prepare('SELECT title,body FROM hq_docs WHERE project=? ORDER BY rowid DESC LIMIT 20')
+            .all(m.project) as { title: string; body: string }[]) {
+            const index = terms.map((t) => row.body.toLowerCase().indexOf(t)).find((i) => i >= 0);
+            if (index !== undefined)
+              sources.push({
+                title: row.title,
+                excerpt: row.body.slice(Math.max(0, index - 150), index + 450),
+              });
+            if (sources.length >= 6) break;
+          }
+        }
+        for (const r of state.research ?? []) {
+          if (similar(m.goal, r.question)) {
+            sources.push(...r.sources.slice(0, 2));
+            break;
+          }
+        }
+        const prior = m.dossier;
+        const evidence = sources.map((s) => ({ ...s, excerpt: s.excerpt.slice(0, 800) }));
+        const answer = await loyal(
+          'Decision review · ' +
+            m.goal.slice(0, 80) +
+            '\nCompare agent claims, disagreements, unsupported assumptions, stale information and the strongest reason to reject. Cite numbered sources only when directly supported. Identify missing evidence. Recommend one next step. Jeremy alone decides.\n' +
+            JSON.stringify({
+              goal: m.goal,
+              submissions: m.outputs.map((v, i) => [m.agents[i], v.slice(0, 1800)]),
+              sources: evidence.map((v, i) => [i + 1, v]),
+            }),
+        );
+        requireInput(m.state === 'review' && m.dossier === prior, 'Decision changed during review');
+        m.dossier = { at: Date.now(), answer, sources: evidence };
+      } else if (action === 'verdict') {
+        requireInput(
+          m?.state === 'review' &&
+            (b.choice === 'approve' || b.choice === 'reject') &&
+            (m.dossier?.at ?? 0) === b.auditAt,
+          'Refresh this decision first',
+        );
+        m.reason = str(b.reason, 800);
+        e.decide(m.id, b.choice);
+      } else if (action === 'dailyRemote') {
+        requireInput(
+          Number.isSafeInteger(b.limit) && b.limit >= 0 && b.limit <= 10000,
+          'Choose 0–10000 daily remote calls',
+        );
+        h.dailyRemote = b.limit;
+      } else if (action === 'pause') e.pause();
       else if (action === 'resume') h.paused = false;
       else if (action === 'gaming') h.gaming = b.enabled === true;
       else if (action === 'schedule') {
+        requireInput(!b.enabled || process.env.CONNECTURE_ALLOW_SCHEDULES === '1', 'Manual mode');
         requireInput(Number.isInteger(b.hour) && Object.hasOwn(schedule, b.hour), 'Unknown hour');
         h.hours = h.hours.filter((x) => x !== b.hour);
         if (b.enabled === true) h.hours.push(b.hour);

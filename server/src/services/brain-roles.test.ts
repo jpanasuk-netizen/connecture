@@ -67,3 +67,48 @@ it('keeps role briefs separate while fitting a boardroom review into the bus', a
   expect(last).not.toContain('first role');
   expect(last.length).toBeLessThanOrEqual(4000);
 });
+it('keeps Muse clients, OpenAI, ChatGPT, Grok and every Grok desk independent', async () => {
+  const { managedSeats } = await import('./engineering-seats.js');
+  const { SEATS, seatKey } = await import('./seats.js');
+  const labels = [
+    'Muse CLI',
+    'Muse for Windows',
+    'Muse.ai web',
+    'OpenAI',
+    'ChatGPT',
+    'Grok',
+    'Grok Build',
+    'Grok Bot',
+  ];
+  expect(labels.map(seatKey)).toEqual([
+    'muse',
+    'winmuse',
+    'webmuse',
+    'openai',
+    'chatgpt',
+    'grok',
+    'grok-build',
+    'leo',
+  ]);
+  const employees = [
+    ...SEATS.map((x) => ({ status: 'active', busName: x.seat, harness: 'custom' })),
+    { status: 'active', busName: 'new-bot', harness: 'grok' },
+    { status: 'retired', busName: 'old-bot', harness: 'grok' },
+  ];
+  const active = managedSeats(employees as Parameters<typeof managedSeats>[0]);
+  expect(active).toContain('new-bot');
+  expect(active).not.toContain('old-bot');
+  for (const spec of SEATS.filter((x) => x.grokButton)) expect(active).toContain(spec.seat);
+  const register = vi.fn(async ({ name }: { name: string }) => ({ agent: name, endpoint: null }));
+  await registerEngineering(
+    active,
+    async () => ({ bus: 'bus', endpoint: null, agents: [{ agent: 'Muse CLI' }, { agent: 'Grok Build' }] }),
+    register,
+  );
+  const names = register.mock.calls.map((c) => c[0].name);
+  expect(names).not.toContain('muse');
+  expect(names).not.toContain('grok-build');
+  expect(names).toEqual(
+    expect.arrayContaining(['winmuse', 'webmuse', 'grok', 'leo', 'openai', 'chatgpt', 'new-bot']),
+  );
+});
