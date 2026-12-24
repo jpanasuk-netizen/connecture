@@ -63,8 +63,8 @@ it('keeps HQ behind local mission headers', async () => {
   const { base } = await api(missionRouter(db, new Set()));
   expect((await fetch(base + '/hq')).status).toBe(403);
   expect((await fetch(base + '/hq/feed')).status).toBe(403);
-  const feed=await fetch(base+'/hq/feed',{headers:{'x-connecture-control':'1'}});
-  expect(await feed.json()).toEqual({posts:[]});
+  const feed = await fetch(base + '/hq/feed', { headers: { 'x-connecture-control': '1' } });
+  expect(await feed.json()).toEqual({ posts: [] });
   expect(
     (await fetch(base + '/hq', { headers: { 'x-connecture-control': '1', origin: 'https://example.org' } }))
       .status,
@@ -261,4 +261,54 @@ it('requires a deliberate local evidence check and saves the matching verdict', 
   expect(m.reason).toBe('Verified manually');
   await post('auditDecision', { id: m.id }, 400);
   expect(worker).toHaveBeenCalledTimes(3);
+});
+
+it('keeps rooms passive, requires approval and persists local messages across restart', async () => {
+  const { db, e, worker, hq } = rig();
+  const known = new Map([
+    ['leo', 'Leo'],
+    ['local:test', 'Test'],
+  ]);
+  const doWork = (op: string, data: object) => hq.studio({ op, ...data }, known);
+  await doWork('room', { team: [...known.keys()], title: 'Desk' });
+  const id = e.studio.rooms[0].id;
+  await doWork('say', { id, team: [], text: '@leo draft' });
+  const msg = { id, team: ['leo'], text: 'review' };
+  await expect(doWork('say', msg)).rejects.toThrow(/Review remote/);
+  expect(worker).not.toHaveBeenCalled();
+  await doWork('say', { ...msg, approved: true });
+  await expect(doWork('say', { ...msg, approved: true })).rejects.toThrow(/Duplicate/);
+  await doWork('offline', { enabled: true });
+  await expect(doWork('say', { ...msg, text: 'another', approved: true })).rejects.toThrow(/Review remote/);
+  await doWork('say', { id, text: 'local only', team: ['local:test'] });
+  expect(worker).toHaveBeenCalledTimes(2);
+  const restored = new Missions(db, worker);
+  expect(restored.studio.offline).toBe(true);
+  expect(restored.studio.rooms[0].posts.at(-1)?.text).toContain('local:test');
+});
+it('keeps memory editable, rejects cloud embeddings and leaves project cards passive', async () => {
+  const { e, worker, hq } = rig();
+  const act = (op: string, data: object) => hq.studio({ op, ...data }, new Map([['leo', 'Leo']]));
+  await act('memory', { title: 'Favorite', text: 'saffron' });
+  expect(await act('search', { query: 'saffron' })).toHaveLength(1);
+  await expect(act('search', { query: 'saffron', model: 'other:cloud' })).rejects.toThrow(/supported local/);
+  await act('forget', { id: e.studio.notes[0].id });
+  expect(await act('search', { query: 'saffron' })).toEqual([]);
+  await act('room', { title: 'Design', team: ['leo'] });
+  await act('promote', { id: e.studio.rooms[0].id, notes: 'draft' });
+  await act('card', { project: e.hq.projects[0].id, title: 'Review', owner: 'leo' });
+  await act('card', { id: e.studio.cards[0].id, stage: 'Blocked' });
+  expect(e.studio.cards[0].stage).toBe('Blocked');
+  expect(worker).not.toHaveBeenCalled();
+});
+it('enforces a shared project allowance across remote steps with unlimited local work', async () => {
+  const { e, worker, hq } = rig();
+  e.hq.projects.push({ id: 'p', title: 'Demo', created: 1, notes: '', due: '' });
+  await hq.studio({ op: 'projectLimit', project: 'p', limit: 1 }, new Map());
+  const attempt = (id: string) => e.call(id, 'test', false, undefined, false, undefined, 'p');
+  await attempt('leo');
+  await expect(attempt('kiro')).rejects.toThrow(/Project remote/);
+  await attempt('local:test');
+  expect(worker).toHaveBeenCalledTimes(2);
+  expect(e.hq.projects[0].remoteUsed).toBe(1);
 });

@@ -1,3 +1,4 @@
+import { reviewTargets } from './approval';
 import Headquarters from './Headquarters';
 import { OracleResearch, type OracleState } from './OracleResearch';
 import { useEffect, useState, useRef } from 'react';
@@ -160,7 +161,30 @@ export default function MissionControl() {
     setPending(true);
     setError('');
     try {
-      await request({ action, id, ...extra });
+      const spec = extra as
+        { agents?: string[]; goal?: string; share?: boolean; roles?: unknown } | undefined;
+      const prior = view?.missions.find((m) => m.id === id);
+      const targets =
+        action === 'start'
+          ? (spec?.agents ?? [])
+          : action === 'retry'
+            ? (prior?.agents ?? [])
+            : id && ['test', 'reconnect'].includes(action)
+              ? [id]
+              : [];
+      if (
+        !reviewTargets(
+          targets,
+          spec?.goal ?? prior?.goal ?? 'Connection challenge',
+          action === 'retry'
+            ? 'Resume from checkpoint with saved drafts and any attached notes.'
+            : (spec?.share ? 'Shared notes: ' + view?.memory : '') +
+                (spec?.roles ? ' Role restrictions included.' : '') +
+                ' Selected agents may receive prior drafts.',
+        )
+      )
+        return;
+      await request({ action, id, ...extra, approved: true });
       if (action === 'start') {
         setGoal('');
         setPreview(undefined);
@@ -262,7 +286,7 @@ export default function MissionControl() {
       const failed = [];
       for (const a of eligible) {
         try {
-          await request({ action: 'test', id: a.id });
+          await request({ action: 'test', id: a.id, approved: true });
         } catch {
           failed.push(a.name);
         }

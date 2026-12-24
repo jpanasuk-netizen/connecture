@@ -1,3 +1,4 @@
+import { studio } from './studio.js';
 import { archive } from './bus-archive.js';
 import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
@@ -60,6 +61,18 @@ export function headquarters(
     h = e.hq,
     state = e.state;
   db.exec('CREATE TABLE IF NOT EXISTS hq_docs(id TEXT PRIMARY KEY,project TEXT,title TEXT,body TEXT)');
+  function org() {
+    const { employees } = stayple.view();
+    const ids = new Map(employees.map((x) => [x.id, seatKey(x.busName ?? x.name)]));
+    return employees
+      .filter((x) => x.status === 'active')
+      .map((x) => ({
+        seat: ids.get(x.id),
+        boss: ids.get(x.reportsTo ?? '') ?? '',
+        department: x.department,
+        role: x.role,
+      }));
+  }
   function docs() {
     return db.prepare('SELECT id,title,project FROM hq_docs ORDER BY rowid DESC').all() as {
       id: string;
@@ -86,7 +99,7 @@ export function headquarters(
   let host: Awaited<ReturnType<typeof inspectHost>> | undefined;
   let ticking = false;
   async function tick(date = new Date()) {
-    if (ticking || h.paused || h.gaming || process.env.CONNECTURE_LOYAL !== '1') return;
+    if (e.studio.offline || ticking || h.paused || h.gaming || process.env.CONNECTURE_LOYAL !== '1') return;
     const time = new Intl.DateTimeFormat('sv-SE', {
       timeZone: 'America/Chicago',
       dateStyle: 'short',
@@ -134,10 +147,12 @@ export function headquarters(
       ticking = false;
     }
   }
-  router.get('/feed', (_req,res)=>res.json({posts:posts()}));
+  router.get('/feed', (_req, res) => res.json({ posts: posts() }));
   router.get('/', (_req, res) =>
     res.json({
       ...h,
+      studio: e.studio,
+      org: org(),
       meter: e.meter(),
       dailyRemote: h.dailyRemote ?? 25,
       schedule: process.env.CONNECTURE_ALLOW_SCHEDULES === '1' ? schedule : {},
@@ -365,6 +380,7 @@ export function headquarters(
           item.status = path;
         } else item.status = 'rejected';
       } else if (action === 'radar') {
+        requireInput(!e.studio.offline, 'Offline mode');
         requireInput(!h.paused, 'Paused');
         const query = str(b.query, 240);
         requireInput(
@@ -525,5 +541,5 @@ export function headquarters(
             : 'HQ operation failed. Check the local service and file permissions.',
       }),
   );
-  return { router, tick };
+  return { router, tick, studio: studio(db, e, posts) };
 }
