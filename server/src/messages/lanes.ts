@@ -70,7 +70,7 @@ export function laneOf(member: Pick<MemberRow, 'kind' | 'handle' | 'busName'>, h
   if (name === 'gemini' || name === 'geminispark') kind = 'spark';
   else if (name === 'mimo' || name === 'mimodesktop' || name === 'xiaomimimo') kind = 'down';
   else if (name === 'loyal' || name === 'loyal6gb') kind = 'loyal';
-  else if (name === 'kiro' || name === 'kirocli') kind = 'tools';
+  else if (name === 'grok' || name === 'openai' || name === 'chatgpt' || name === 'kiro' || name === 'kirocli') kind = 'tools';
   else if (name === 'commandcode') kind = 'commandcode';
   else if (grokBotName(member.busName ?? member.handle)) kind = 'grok';
   return { kind, sentence: SENTENCES[kind] };

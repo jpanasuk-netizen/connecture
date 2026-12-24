@@ -10,6 +10,9 @@ export interface SeatSpec {
 }
 
 export const SEATS: SeatSpec[] = [
+  { seat: 'grok', label: 'Grok', aliases: ['grok'] },
+  { seat: 'openai', label: 'OpenAI', aliases: ['openai','open ai'] },
+  { seat: 'chatgpt', label: 'ChatGPT', aliases: ['chatgpt','chat gpt'] },
   { seat: 'kiro', label: 'Kiro', aliases: ['kiro', 'kiro cli'] },
   { seat: 'loyal', label: 'Loyal 6GB', aliases: ['loyal', 'loyal 6gb'] },
   { seat: 'commandcode', label: 'Command Code', aliases: ['command code', 'commandcode'] },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 /**
  * Copy text to the clipboard, with a brief acknowledgement.
@@ -9,6 +9,11 @@ import { useState } from 'react';
  */
 export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const timer = window.setTimeout(() => setDone(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [done]);
   return (
     <button
       type="button"
@@ -16,7 +21,6 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
         try {
           await navigator.clipboard.writeText(text);
           setDone(true);
-          setTimeout(() => setDone(false), 1500);
         } catch {
           // Clipboard access is refused outside a secure context; the text is on screen anyway.
         }

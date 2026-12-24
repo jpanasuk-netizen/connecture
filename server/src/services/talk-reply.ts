@@ -99,6 +99,7 @@ async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<st
 /** The words that go back into the chat. Never empty. */
 export async function composeReply(seat: string, text: string, deps: TalkDeps): Promise<string> {
   try {
+    if (['grok','openai','chatgpt'].includes(compact(seat))) return 'Check the connected client for a reply. This inbox does not start a model session.';
     if (['kiro','kirocli'].includes(compact(seat))) return 'Kiro uses the bus inbox. Check for a reply from the connected Kiro client.';
     if (['loyal','loyal6gb'].includes(compact(seat))) {
       const { localChat, LOYAL } = await import('./oracle.js');

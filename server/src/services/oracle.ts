@@ -239,7 +239,7 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
   };
   const text = body.message?.content;
   requireInput(typeof text === 'string' && text.trim(), 'No text from local model');
-  return { text, tokens: (body.eval_count ?? 0) + (body.prompt_eval_count ?? 0), cost: 0 };
+  return { text, tokens: body.eval_count!==undefined&&body.prompt_eval_count!==undefined?body.eval_count+body.prompt_eval_count:undefined, cost: 0 };
 }
 export function useSearxng() {
   return process.env.CONNECTURE_SEARXNG === '1' ||

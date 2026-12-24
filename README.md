@@ -867,7 +867,7 @@ Use local Mission Control with the existing desktop/loyal.conf settings. CONNECT
 
 * Inspect GPU and Loyal slots reads NVIDIA telemetry and llama-server occupancy on demand. The server may disable slot reporting. Neither action restarts a process.
 * Check Oracle + web + Loyal submits a fixed public RTX 4070 query to SearXNG. Only the local model gets the combined passages. The last seven checks include local excerpts and answers in the local database. Citation counts indicate references, not factual verification.
-* Daily checks are off initially. When enabled, the API starts one check during the 3 AM Chicago hour if the mission lane is free. Missed nights are skipped. Diagnostics consume the same mission call allowance as research.
+* Schedules require CONNECTURE_ALLOW_SCHEDULES=1 and a separate opt-in for each hour. When enabled, the API starts one check during the 3 AM Chicago hour if the mission lane is free. Missed nights are skipped. Direct local model calls have no Mission Control usage ceiling.
 * Inbox polling stores messages for ChatGPT and Loyal on the local host. It cannot start a ChatGPT session. Loyal uses port 8095 for direct Messages replies.
 * Suggest team prefers recently verified local agents then faster agents. Review the selection before starting. Boardroom gives the final reviewer up to 1,600 characters per opinion. Replay loads the goal and team for editing with saved notes unchecked. Review research before adding it to team memory since recipients can include off-device providers.
 
@@ -883,7 +883,7 @@ Ask Loyal for priorities runs locally on demand. It considers up to 15 open tick
 
 Open Mission Control at http://127.0.0.1:8765/#missions after rebuilding and restarting the API. The local-only HQ routes share the Mission Control host, origin and control-header checks. No mobile client or public control endpoint is added.
 
-* **Overview** shows actual activity, open gates and local call share. Five optional Loyal briefings run at 06, 08, 12, 17 and 22 Chicago time alongside the existing optional 03 research check. Runs need an awake API and model. A missed hour is skipped. An attempted run consumes the normal call budget even on failure. Last 30 briefings are retained.
+* **Overview** shows actual activity, open gates and local call share. Five optional Loyal briefings run at 06, 08, 12, 17 and 22 Chicago time alongside the existing optional 03 research check. Runs need an awake API and model. A missed hour is skipped. Local attempts are tracked separately from remote allowances. Last 30 briefings are retained.
 * **Gaming** holds schedules and benchmark calls. Automatic detection uses Windows tasklist in WSL. Scheduled work waits within its hour when WoW is detected, multiple llama-server processes are present, slots are full, GPU utilization is at least 95%, or less than 512 MiB remains. Missing telemetry cannot detect pressure. The Mission Control local queue prioritizes interactive work before waiting background calls. No model or game is stopped.
 * **Emergency pause** cancels running missions and prevents new Mission Control inference, trials, schedules and radar scans. It does not recall already transmitted requests, stop external tools or shut down the bus. Resume does not replay cancelled missions.
 * **Dispatch** suggests one to three specialists by Brain scope, current ticket keywords, response reliability and team acceptance. Test the proposed seats before launching. Leo plans, each specialist receives the prior findings, and Loyal reviews for Jeremy. Mission prompts may be shortened for bus limits. Check evidence before approving. Similar objectives are flagged and identical normalized running goals are blocked.
@@ -895,3 +895,14 @@ Open Mission Control at http://127.0.0.1:8765/#missions after rebuilding and res
 * **Watercooler** lets the operator route recent home-board posts to a specialist or escalate conflicts to Leo. Each action creates a human-gated Stayple ticket. No automatic reply loop or external publication.
 
 Back up messages.db, Stayple state and the vault before rollout. The local database contains document text, mission records, notes and receipt references. Keep credentials out of these fields.
+
+
+### Decision Room and resource controls
+
+The desktop starts in manual mode. Previously saved schedules stay dormant unless the server explicitly enables CONNECTURE_ALLOW_SCHEDULES=1. Existing bus registration and polling continue without inference. No voice or autonomous task discovery is required.
+
+* The Mission Control meter separates direct local chat from API and bus attempts. Local Loyal and installed local Ollama chat models have no call or spend ceiling. Context size, output length, queue and timeout limits still apply.
+* The default daily remote limit is 25 attempts per Chicago day, adjustable to 0–10000. Set it to zero for local inference only in Mission Control. Tests and failures count. A bus client may use a local model but is still counted as remote. Existing remote per-seat limits still apply. Costs are provider reports, not a billing guarantee. Direct messaging, Watercooler, search and other applications are outside this meter.
+* Open Decision Room to compare submissions. The optional local evidence check uses one Loyal request with excerpts of available evidence. A decision is a local record. Exported JSON can include private notes, replies and vault excerpts.
+* LightBringer checks active, visible Command Code, Kiro, Hermes, Muse CLI, Muse for Windows, Muse.ai web, OpenAI, ChatGPT, Grok and configured Grok bot seats. Only missing registrations are added. This does not install clients or enable paid provider credentials. The OpenAI API remains independent of its bus seat.
+* The main Watercooler button opens the home feed and refreshes the latest 40 posts every eight seconds while visible. The operator can route selected posts to internal tickets from the HQ Watercooler tab.

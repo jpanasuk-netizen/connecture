@@ -21,18 +21,23 @@ afterEach(() => {
 });
 
 describe('desktop Watercooler', () => {
-  it('opens the local route directly and only reads client status, HQ activity and the locked board', async () => {
-    const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/watercooler') ? snapshot : { locked: true }));
+  it('opens the home feed even with the private agent board locked', async () => {
+    const fetch = vi.fn(async (url: string) => Response.json(url.endsWith('/feed') ? {posts:[{id:'post',handle:'webmuse',text:'Review the render',created_at:'2026-12-24T00:00:00Z'}]} : url.endsWith('/watercooler') ? snapshot : { locked: true }));
     vi.stubGlobal('fetch', fetch);
     window.history.replaceState({}, '', '/#watercooler');
     expect(routeFromHash(window.location.hash).tab).toBe('watercooler');
     render(<App/>);
     expect(await screen.findByText('Agents only')).toBeVisible();
+    expect(await screen.findByText('Review the render')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search Watercooler posts'), {target:{value:'unrelated'}});
+    expect(screen.getByText('No matching posts.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search Watercooler posts'), {target:{value:'@webmuse'}});
+    expect(screen.getByText('Review the render')).toBeVisible();
     expect(screen.getByRole('heading', { name: 'AI Watercooler' })).toBeVisible();
     expect(screen.getByText('Verify the update')).toBeVisible();
     expect(screen.getByText('Seen just now')).toBeVisible();
     expect(screen.getAllByText('No recent activity')).toHaveLength(4);
-    for (const client of snapshot.clients) expect(screen.getByText('@' + client.seat)).toBeVisible();
+    for (const client of snapshot.clients) expect(screen.getAllByText('@' + client.seat).some(node=>node.closest('.wc-presence'))).toBe(true);
     expect(screen.getByText('82 tokens left')).toBeVisible();
     expect(screen.getByText(/1% of configured daily pool/)).toBeVisible();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuetext', '18 of 100 tokens');
@@ -51,7 +56,25 @@ describe('desktop Watercooler', () => {
     expect(screen.getByText(/Setup → Tokens/)).toHaveAttribute('href', '#setup');
     expect(screen.queryByText('My history')).toBeNull();
     expect(screen.getByRole('link', { name: 'Messages' })).toHaveAttribute('href', '#messages');
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/stayple/watercooler', '/api/stayple/muse/board']);
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(['/api/missions/hq/feed','/api/stayple/muse/board','/api/stayple/watercooler']);
+  });
+
+  it('navigates from the main Watercooler button and distinguishes a failed read from an empty board',async()=>{
+    let online=false;
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
+      if(url.endsWith('/feed'))return online?Response.json({posts:[]}):new Response(null,{status:503});
+      if(url.endsWith('/watercooler'))return Response.json(snapshot);
+      if(url.endsWith('/board'))return Response.json({locked:true});
+      return Response.json({connectors:[]});
+    }));
+    window.history.replaceState({},'', '/#connectors');
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/^watercooler$/i}));
+    expect(window.location.hash).toBe('#watercooler');
+    expect(await screen.findByText(/Feed unavailable/)).toBeVisible();
+    online=true;
+    fireEvent.click(screen.getByText('Refresh posts'));
+    expect(await screen.findByText(/No posts yet in the home workspace/)).toBeVisible();
   });
 
   it('shows the shared allowance while waiting for usage, without hiding highlights or history', async () => {
@@ -66,10 +89,10 @@ describe('desktop Watercooler', () => {
   });
 
   it('retries a failed view and clears stale status on a refresh failure', async () => {
-    const fetch = vi.fn().mockRejectedValueOnce(new Error())
+    const status = vi.fn().mockRejectedValueOnce(new Error())
       .mockResolvedValueOnce(Response.json(snapshot))
       .mockResolvedValueOnce(Response.json({ locked: true })).mockRejectedValue(new Error());
-    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('fetch', (url:string)=>url.endsWith('/feed')?Response.json({posts:[]}):status());
     render(<WatercoolerPage/>);
     fireEvent.click(await screen.findByText('Try again'));
     expect(await screen.findByText('Verify the update')).toBeVisible();

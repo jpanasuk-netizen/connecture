@@ -1,4 +1,4 @@
-import { emptyHQ, type HQ } from './hq-data.js';
+import { emptyHQ, type Entry, type HQ } from './hq-data.js';
 import type { Source } from './oracle.js';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../messages/db.js';
@@ -27,6 +27,8 @@ type Stats = {
   lastTask?: string;
 };
 type Mission = {
+  dossier?: { at: number; answer: string; sources: Source[] };
+  reason?: string;
   project?: string;
   tasks?: string[];
   finished?: number;
@@ -117,6 +119,24 @@ export class Missions {
       }
     this.save();
   }
+  meter() {
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago' }).format(new Date());
+    if (this.hq.meter?.day !== day)
+      this.hq.meter = {
+        day,
+        calls: 0,
+        localCalls: 0,
+        tokens: 0,
+        localTokens: 0,
+        cost: 0,
+        unpriced: 0,
+        missing: 0,
+      };
+    return this.hq.meter;
+  }
+  get remaining() {
+    return Math.max(0, (this.hq.dailyRemote ?? 25) - this.meter().calls);
+  }
   readonly busy = new Set<string>();
   constructor(
     private db: Database,
@@ -128,6 +148,11 @@ export class Missions {
     this.state = row
       ? JSON.parse(row.data)
       : { missions: [], stats: {}, memory: '', providers: [], limit: 100 };
+    for (const row of this.hq.ledger ?? [])
+      if (row.status === 'running') {
+        row.status = 'interrupted';
+        row.end = Date.now();
+      }
     for (const m of this.state.missions)
       if (m.state === 'running') {
         m.state = 'failed';
@@ -183,9 +208,30 @@ export class Missions {
     requireInput(!this.busy.has(agent), 'Agent busy');
     const stats = this.statsFor(agent);
     const reserve = (stats.reserved ?? 0) + (stats.rate ?? 0);
-    requireInput(!stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
-    requireInput(stats.calls < this.state.limit, 'Agent call budget exhausted');
-    stats.reserved = reserve;
+    const local = agent.startsWith('local:');
+    const meter = this.meter();
+    if (!local) {
+      requireInput(this.remaining > 0, 'Daily remote call limit reached');
+      requireInput(!stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
+      requireInput(stats.calls < this.state.limit, 'Agent call budget exhausted');
+      stats.reserved = reserve;
+      meter.calls++;
+      meter.unpriced++;
+    } else meter.localCalls++;
+    meter.missing++;
+    const entry: Entry = {
+      agent,
+      task: probe
+        ? 'Connection test'
+        : typeof input === 'string'
+          ? (input.split('\n')[1] || input).slice(0, 120)
+          : 'Research and retrieval',
+      at: Date.now(),
+      status: 'running',
+    };
+    const ledger = (this.hq.ledger ??= []);
+    ledger.unshift(entry);
+    this.hq.ledger = ledger.filter((x, i) => i < 100 || x.status === 'running');
     stats.calls++;
     stats.unpriced++;
     this.save();
@@ -197,12 +243,22 @@ export class Missions {
       const result = await this.worker(agent, prompt, probe);
       record?.(result.usage);
       requireInput(result.text.trim(), 'Empty reply');
-      if (typeof result.tokens === 'number' && Number.isSafeInteger(result.tokens) && result.tokens >= 0)
+      if (typeof result.tokens === 'number' && Number.isSafeInteger(result.tokens) && result.tokens >= 0) {
         stats.tokens += result.tokens;
+        entry.tokens = result.tokens;
+        meter.missing--;
+        if (local) meter.localTokens += result.tokens;
+        else meter.tokens += result.tokens;
+      }
       if (typeof result.cost === 'number' && Number.isFinite(result.cost) && result.cost >= 0) {
         stats.cost += result.cost;
+        entry.cost = result.cost;
+        if (!local) {
+          meter.cost += result.cost;
+          meter.unpriced--;
+        }
         stats.unpriced--;
-        if (stats.rate) stats.reserved += Math.ceil(result.cost * 100) - stats.rate;
+        if (!local && stats.rate) stats.reserved = reserve + Math.ceil(result.cost * 100) - stats.rate;
       }
       stats.successes++;
       stats.success = Date.now();
@@ -215,6 +271,8 @@ export class Missions {
       if (e instanceof InputError) throw e;
       throw new InputError(stats.error);
     } finally {
+      entry.status = stats.error ? 'failed' : 'finished';
+      entry.end = Date.now();
       stats.checked = Date.now();
       stats.ms = stats.checked - start;
       this.event(stats.error ?? (probe ? 'Probe passed' : 'Reply received'), agent, stats.ms, !stats.error);
@@ -251,6 +309,10 @@ export class Missions {
       'Three missions already running',
     );
     requireInput(!boardroom || agents.length >= 3, 'Boardroom needs two opinions and a reviewer');
+    requireInput(
+      agents.filter((a) => !a.startsWith('local:')).length <= this.remaining,
+      'Insufficient remote calls left today',
+    );
     const m: Mission = {
       project,
       tasks,

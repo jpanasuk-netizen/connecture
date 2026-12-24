@@ -1,6 +1,6 @@
 import { headquarters } from '../services/headquarters.js';
 import { stayple } from '../services/stayple.js';
-import { registerEngineering } from '../services/engineering-seats.js';
+import { managedSeats, registerEngineering } from '../services/engineering-seats.js';
 import { brainRoles, forAgent, checkRoles } from '../services/brain-roles.js';
 import { operations, inspectHost } from '../services/fleet.js';
 import {
@@ -31,7 +31,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
   const state = engine.state;
   const ops = operations(engine);
   const hq = headquarters(db, engine, openTickets, ops.tick);
-  if (process.env.CONNECTURE_LOYAL === '1')
+  if (process.env.CONNECTURE_LOYAL === '1' && process.env.CONNECTURE_ALLOW_SCHEDULES === '1')
     setInterval(() => {
       try {
         void hq.tick();
@@ -54,7 +54,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
     }
     map.delete('loyal');
     for (const id of hidden) map.delete(id);
-    for (const p of INFERENCE_PROVIDERS) if (state.providers.includes(p.id)) map.set('api:' + p.id, p.name);
+    for (const p of INFERENCE_PROVIDERS)
+      if (state.providers.includes(p.id)) map.set('api:' + p.id, p.id === 'openai' ? 'OpenAI API' : p.name);
     for (const model of local)
       map.set('local:' + model, model.startsWith('Loyal ') ? model : 'Ollama · ' + model);
     return map;
@@ -132,7 +133,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
       const config = resolveConfig(p);
       return {
         id: p.id,
-        name: p.name,
+        name: p.id === 'openai' ? 'OpenAI API' : p.name,
         ready: !!(config.key && config.model),
         enabled: state.providers.includes(p.id),
       };
@@ -161,22 +162,26 @@ export function missionRouter(db: Database, origins: Set<string>) {
       };
     });
     const loop = delivery.status();
+    const seats = managedSeats().map(seatKey);
+    const pending = delivery.pending();
     res.json({
       ops:
         process.env.CONNECTURE_LOYAL === '1'
           ? {
-              engineering: ['commandcode', 'hermes-bot', 'kiro'].map((id) => ({
+              engineering: seats.map((id) => ({
                 id,
                 inbox: !!delivery.get(id),
+                pending: pending.find((row) => seatKey(row.agent) === id)?.pending ?? 0,
+                lastReply: state.stats[id]?.success,
                 registered: online ? registered.has(id) : null,
               })),
+              schedulesAllowed: process.env.CONNECTURE_ALLOW_SCHEDULES === '1',
               nightly: !!state.nightly,
               checks: state.checks ?? [],
               listener: loop.running,
               last: loop.lastAt,
-              inboxes: delivery
-                .pending()
-                .filter((x) => ['chatgpt', 'loyal'].includes(x.agent.toLowerCase()))
+              inboxes: pending
+                .filter((x) => seatKey(x.agent) === 'loyal')
                 .map(({ agent, pending }) => ({ agent, pending })),
             }
           : undefined,
@@ -189,6 +194,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
       web,
       searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
       research: state.research ?? [],
+      remaining: engine.remaining,
       limit: state.limit,
       memory: state.memory,
       missions: state.missions.slice(0, 100),
@@ -239,6 +245,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         engine.save();
       } else if (action === 'check') ops.run();
       else if (action === 'nightly') {
+        requireInput(!req.body.enabled || process.env.CONNECTURE_ALLOW_SCHEDULES === '1', 'Manual mode');
         requireInput(
           typeof req.body.enabled === 'boolean' &&
             (!req.body.enabled || (process.env.CONNECTURE_LOYAL === '1' && useSearxng())),
@@ -347,12 +354,15 @@ export function missionRouter(db: Database, origins: Set<string>) {
         );
       } else if (action === 'test' || action === 'reconnect') {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
-        requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
+        if (!id.startsWith('local:')) {
+          requireInput(engine.remaining > 0, 'Daily remote call limit reached');
+          requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
+        }
         if (action === 'reconnect' && !id.startsWith('api:') && !id.startsWith('local:') && !delivery.get(id))
           delivery.subscribe({ agent: id, broadcasts: false });
         const stats = engine.statsFor(id);
         requireInput(
-          !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
+          id.startsWith('local:') || !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
           'Estimated budget exhausted',
         );
         checked = 0;

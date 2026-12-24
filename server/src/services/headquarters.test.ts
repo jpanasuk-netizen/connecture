@@ -62,6 +62,9 @@ it('keeps HQ behind local mission headers', async () => {
   const { db } = rig();
   const { base } = await api(missionRouter(db, new Set()));
   expect((await fetch(base + '/hq')).status).toBe(403);
+  expect((await fetch(base + '/hq/feed')).status).toBe(403);
+  const feed=await fetch(base+'/hq/feed',{headers:{'x-connecture-control':'1'}});
+  expect(await feed.json()).toEqual({posts:[]});
   expect(
     (await fetch(base + '/hq', { headers: { 'x-connecture-control': '1', origin: 'https://example.org' } }))
       .status,
@@ -202,4 +205,60 @@ it('compares only local models with identical tasks and suppresses duplicate sca
   await post('radar', { query: 'find projects' });
   await post('radar', { query: 'Find projects!' }, 400);
   expect(search).toHaveBeenCalledTimes(1);
+});
+it('keeps local inference unlimited with a zero remote allowance, including after restart', async () => {
+  const { db, e, hq, worker } = rig();
+  const { post } = await api(hq.router);
+  const local = 'local:' + oracle.LOYAL;
+  e.state.limit = 1;
+  e.budget(local, 5, 5);
+  await post('dailyRemote', { limit: 0 });
+  await expect(e.call('api:openai', 'no', false)).rejects.toThrow(/Daily remote/);
+  await expect(e.call('grok', 'no', false)).rejects.toThrow(/Daily remote/);
+  worker.mockResolvedValue({ text: 'ok', tokens: 123, cost: 0 });
+  await e.call(local, 'a', false);
+  await e.call(local, 'b', false);
+  const restored = new Missions(db, worker);
+  expect(restored.remaining).toBe(0);
+  expect(restored.meter()).toMatchObject({ localTokens: 246, localCalls: 2, calls: 0, missing: 0 });
+  await restored.call(local, 'c', false);
+  expect(worker).toHaveBeenCalledTimes(3);
+});
+it('charges remote attempts before execution and resets only on a new Chicago date', async () => {
+  const { e, db, worker } = rig();
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-25T05:59:00Z'));
+    e.hq.dailyRemote = 1;
+    worker.mockRejectedValueOnce(Error('offline'));
+    await expect(e.call('webmuse', 'a', false)).rejects.toThrow();
+    const restored = new Missions(db, worker);
+    expect(restored.remaining).toBe(0);
+    expect(restored.hq.ledger?.[0].status).toBe('failed');
+    expect(restored.meter().missing).toBe(1);
+    vi.setSystemTime(new Date('2026-12-25T06:00:00Z'));
+    expect(restored.remaining).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('requires a deliberate local evidence check and saves the matching verdict', async () => {
+  const { e, hq, worker, dir } = rig();
+  const { post } = await api(hq.router);
+  writeFileSync(join(dir, 'CANON.md'), 'Example workstation evidence about the 4070 lab.');
+  const m = e.start('Review 4070 lab', ['leo', 'taproot'], false);
+  await vi.waitFor(() => expect(m.state).toBe('review'));
+  expect(worker).toHaveBeenCalledTimes(2);
+  e.hq.dailyRemote = 0;
+  await post('auditDecision', { id: m.id });
+  expect(worker.mock.calls[2][0]).toBe('local:' + oracle.LOYAL);
+  expect(worker.mock.calls[2][1]).toContain('Example workstation');
+  expect(m.state).toBe('review');
+  const verdict = { id: m.id, choice: 'approve', reason: 'Verified manually' };
+  await post('verdict', { ...verdict, auditAt: 0 }, 400);
+  await post('verdict', { ...verdict, auditAt: m.dossier!.at });
+  expect(m.state).toBe('approved');
+  expect(m.reason).toBe('Verified manually');
+  await post('auditDecision', { id: m.id }, 400);
+  expect(worker).toHaveBeenCalledTimes(3);
 });

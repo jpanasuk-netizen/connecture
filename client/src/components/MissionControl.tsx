@@ -53,6 +53,8 @@ type Agent = {
   lastTask?: string;
 };
 type Mission = {
+  reason?: string;
+  dossier?: { at: number; answer: string; sources: { title: string; excerpt: string; url?: string }[] };
   created?: number;
   boardroom?: boolean;
   id: string;
@@ -68,7 +70,14 @@ export type View = OracleState & {
     nightly: boolean;
     listener: boolean;
     last?: string;
-    engineering?: { id: string; registered: boolean | null; inbox: boolean }[];
+    schedulesAllowed?: boolean;
+    engineering?: {
+      pending: number;
+      lastReply?: number;
+      id: string;
+      registered: boolean | null;
+      inbox: boolean;
+    }[];
     inboxes: { agent: string; pending: number }[];
     checks: {
       at: number;
@@ -82,6 +91,7 @@ export type View = OracleState & {
   };
   priority?: { at: number; answer: string };
   online: boolean;
+  remaining: number;
   limit: number;
   memory: string;
   agents: Agent[];
@@ -168,9 +178,9 @@ export default function MissionControl() {
   const eligible = view.agents.filter(
     (a) =>
       a.ready &&
-      (!a.cap || (a.reserved ?? 0) + (a.rate ?? 0) <= a.cap) &&
       !a.busy &&
-      (a.calls ?? 0) < view.limit,
+      (a.id.startsWith('local:') ||
+        ((!a.cap || (a.reserved ?? 0) + (a.rate ?? 0) <= a.cap) && (a.calls ?? 0) < view.limit)),
   );
   const name = (id: string) => view.agents.find((a) => a.id === id)?.name ?? id;
   const fresh = (a: Agent) => !a.error && !!a.success && Date.now() - a.success < 300000;
@@ -231,8 +241,19 @@ export default function MissionControl() {
     if (cap !== null) void send('budget', a.id, { rate: Number(rate), cap: Number(cap) });
   }
   async function testAll() {
+    const remote = eligible.filter((a) => !a.id.startsWith('local:')).length;
+    if (remote > (view?.remaining ?? 0))
+      return setError(
+        'Testing every seat would exceed today’s remaining remote calls. Test individual agents below.',
+      );
     if (
-      !confirm('Send a challenge to ' + eligible.length + ' configured agents? Provider charges may apply.')
+      !confirm(
+        'Send a challenge to ' +
+          eligible.length +
+          ' configured agents? This uses ' +
+          remote +
+          ' remote attempts. Provider charges may apply.',
+      )
     )
       return;
     setPending(true);
@@ -270,15 +291,27 @@ export default function MissionControl() {
       {view.ops && (
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">LightBringer · local operations</h3>
-          {view.ops.engineering?.map((e) => (
-            <p key={e.id}>
-              {name(e.id)} · {e.inbox ? 'Inbox ready' : 'Inbox missing'} ·{' '}
-              {e.registered === null ? 'Bus unknown' : e.registered ? 'Registered' : 'Unregistered'}
-            </p>
-          ))}
+          <details>
+            <summary className="cursor-pointer text-teal-200">
+              Bus seats · {view.ops.engineering?.filter((e) => e.registered).length} of{' '}
+              {view.ops.engineering?.length} registered
+            </summary>
+            <div className="grid gap-2 py-3 lg:grid-cols-3">
+              {view.ops.engineering?.map((e) => (
+                <div key={e.id} className="rounded-lg border border-zinc-800 p-3">
+                  <b>{name(e.id)}</b>
+                  <p>
+                    {e.registered === null ? 'Bus unknown' : e.registered ? 'Registered' : 'Unregistered'} ·{' '}
+                    {e.inbox ? e.pending + ' pending' : 'Inbox missing'}
+                  </p>
+                  <p className="text-xs text-zinc-400">Last verified reply · {stamp(e.lastReply)}</p>
+                </div>
+              ))}
+            </div>
+          </details>
           {view.ops.engineering?.some((e) => e.registered === false) && (
             <button className={btn} disabled={pending} onClick={() => send('registerEngineering')}>
-              Register missing engineering seats
+              Register missing bus seats
             </button>
           )}
           <button className={btn} disabled={pending} onClick={() => send('priority')}>
@@ -317,15 +350,17 @@ export default function MissionControl() {
             >
               Check Oracle + web + Loyal
             </button>
-            <label>
-              <input
-                type="checkbox"
-                disabled={pending}
-                checked={view.ops.nightly}
-                onChange={(e) => send('nightly', undefined, { enabled: e.target.checked })}
-              />{' '}
-              Daily at 3 AM Chicago time
-            </label>
+            {view.ops.schedulesAllowed && (
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={pending}
+                  checked={view.ops.nightly}
+                  onChange={(e) => send('nightly', undefined, { enabled: e.target.checked })}
+                />{' '}
+                Daily at 3 AM Chicago time
+              </label>
+            )}
           </div>
           {view.ops.checks.map((c) => (
             <details key={c.at}>
@@ -518,7 +553,7 @@ export default function MissionControl() {
             onChange={(e) => setMemory(e.target.value)}
           />
           <label className="block">
-            Lifetime calls per agent{' '}
+            Lifetime calls per remote or bus agent{' '}
             <input
               className={field + ' w-24'}
               type="number"
@@ -686,9 +721,13 @@ export default function MissionControl() {
                     {!!a.cost && '$' + a.cost.toFixed(4)} {!!a.unpriced && a.unpriced + ' unpriced'}
                   </td>
                   <td>
-                    <button className={btn} disabled={pending || a.busy} onClick={() => budget(a)}>
-                      {a.cap ? 'Est. ' + (a.reserved ?? 0) + ' / ' + a.cap + '¢' : 'Budget'}
-                    </button>{' '}
+                    {a.id.startsWith('local:') ? (
+                      <span>Local · unlimited</span>
+                    ) : (
+                      <button className={btn} disabled={pending || a.busy} onClick={() => budget(a)}>
+                        {a.cap ? 'Est. ' + (a.reserved ?? 0) + ' / ' + a.cap + '¢' : 'Budget'}
+                      </button>
+                    )}{' '}
                     <button className={btn} disabled={pending || a.busy} onClick={() => send('test', a.id)}>
                       Test
                     </button>{' '}
