@@ -118,3 +118,31 @@ it('does not substitute another model when Loyal goes offline', async () => {
   const {LOYAL}=await import('./oracle.js');
   await expect(localChat(LOYAL,'test')).rejects.toThrow(/8095/);
 });
+
+it('requests a final answer from Loyal and ignores separate and inline reasoning', async () => {
+  vi.stubEnv('CONNECTURE_LOYAL', '1');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA', '0');
+  const { LOYAL } = await import('./oracle.js');
+  const f = vi.fn()
+    .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason: 'stop',
+      message: { reasoning_content: 'private', content: '<think>hidden</think>RTX 4070 [4]' } }] }));
+  vi.stubGlobal('fetch', f);
+  expect((await localChat(LOYAL, 'hardware?')).text).toBe('RTX 4070 [4]');
+  expect(JSON.parse(f.mock.calls[1][1].body)).toMatchObject({
+    model: 'loyal', max_tokens: 2048, chat_template_kwargs: { enable_thinking: false },
+  });
+});
+
+it.each([['length', ''], ['stop', '<think>unfinished'], ['length', 'partial answer']])(
+  'rejects incomplete Loyal output with finish reason %s', async (finish_reason, content) => {
+    vi.stubEnv('CONNECTURE_LOYAL', '1');
+    vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA', '0');
+    const { LOYAL, NoLoyalAnswer } = await import('./oracle.js');
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+      .mockResolvedValueOnce(Response.json({ choices: [{ finish_reason,
+        message: { reasoning_content: 'private', content } }] })));
+    await expect(localChat(LOYAL, 'hardware?')).rejects.toBeInstanceOf(NoLoyalAnswer);
+  },
+);

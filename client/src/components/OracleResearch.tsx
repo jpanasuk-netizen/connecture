@@ -8,6 +8,7 @@ export type OracleState = {
     question: string;
     query: string;
     answer: string;
+    evidenceOnly?: boolean;
     at: number;
     sources: { title: string; excerpt: string; url?: string }[];
   }[];
@@ -153,6 +154,7 @@ export function OracleResearch({
           <p className="my-2 text-xs text-zinc-400">
             {r.model} · {new Date(r.at).toLocaleString()} {r.query && ' · Search · ' + r.query}
           </p>
+          {r.evidenceOnly && <strong role="status" className="text-amber-300">Sources only · No model answer</strong>}
           <p className="whitespace-pre-wrap break-words">{r.answer}</p>
           {r.sources.map((s, j) => (
             <details className="mt-2 text-xs" key={j}>
