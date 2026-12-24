@@ -29,7 +29,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
     }
     for (const id of hidden) map.delete(id);
     for (const p of INFERENCE_PROVIDERS) if (state.providers.includes(p.id)) map.set('api:' + p.id, p.name);
-    for (const model of local) map.set('local:' + model, 'Ollama · ' + model);
+    for (const model of local) map.set('local:' + model, model.startsWith('Loyal ') ? model : 'Ollama · ' + model);
     return map;
   };
   let wire = new Map<string, number>(),
@@ -121,7 +121,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
       const known = roster(await models());
       if (action === 'research') {
         const { question, query = '', oracle } = req.body;
-        requireInput(known.has(id) && id.startsWith('local:'), 'Choose an installed Ollama model');
+        requireInput(known.has(id) && id.startsWith('local:'), 'Choose an available local chat model');
         requireInput(
           typeof question === 'string' && question.trim() && question.length <= 1000,
           'Enter a research question',

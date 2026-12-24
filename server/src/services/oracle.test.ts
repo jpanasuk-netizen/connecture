@@ -93,3 +93,28 @@ it('restricts Windows transport to loopback and passes prompts on stdin', async 
   expect(windowsArgs('tags')).not.toContain('@-');
   expect(windowsArgs('ps')).not.toContain('-L');
 });
+
+it('discovers Loyal independently and ignores the LightBringer embedding models', async () => {
+  vi.stubEnv('CONNECTURE_LOYAL','1');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','0');
+  const f = vi.fn(async (url:string) => {
+    if (url.endsWith('/health')) return Response.json({status:'ok'});
+    if (url.endsWith('/tags')) return Response.json({models:[
+      {name:'nomic-embed-text:latest'}, {name:'bge-m3:latest'}, {name:'glm-5.2:cloud'}
+    ]});
+    expect(url).toBe('http://127.0.0.1:8095/v1/chat/completions');
+    return Response.json({choices:[{message:{content:'READY'}}],usage:{total_tokens:12}});
+  });
+  vi.stubGlobal('fetch', f);
+  const [loyal,...others] = await models();
+  expect(loyal).toContain('8095');
+  expect(others).toEqual([]);
+  expect(await localChat(loyal,'test')).toEqual({text:'READY',tokens:12,cost:0});
+  expect(f).toHaveBeenCalledTimes(4);
+});
+it('does not substitute another model when Loyal goes offline', async () => {
+  vi.stubEnv('CONNECTURE_LOYAL','1');
+  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(Error('offline')));
+  const {LOYAL}=await import('./oracle.js');
+  await expect(localChat(LOYAL,'test')).rejects.toThrow(/8095/);
+});

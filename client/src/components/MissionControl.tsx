@@ -353,7 +353,7 @@ export default function MissionControl() {
                     <div>
                       {a.ready
                         ? a.direct
-                          ? a.id.startsWith('local:') ? 'Local Ollama' : 'Direct API'
+                          ? a.id.startsWith('local:') ? 'Local chat' : 'Direct API'
                           : 'Bus configured'
                         : a.id === 'commandcode'
                           ? 'Check bus, key & model'
