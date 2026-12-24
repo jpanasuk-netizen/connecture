@@ -148,6 +148,10 @@ if (process.env.CONNECTURE_LOYAL === '1') {
     if (!delivery.get(agent)) delivery.subscribe({ agent, broadcasts: false });
 }
 const boot = bootstrapSeats();
+if(process.env.CONNECTURE_LOYAL==='1'){
+  void import('./services/engineering-seats.js').then(({registerEngineering})=>registerEngineering())
+    .catch(()=>console.warn('Engineering bus registration incomplete. Local inboxes are still available.'));
+}
 if (boot.subscribed.length > 0) {
   console.log(`[mesh] subscribed ${boot.subscribed.join(', ')}`);
 }

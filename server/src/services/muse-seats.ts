@@ -29,5 +29,9 @@ export function museSeat(name: string) {
 
 /** Leave other agents' punctuation intact. */
 export function busNameKey(name: string): string {
+  const key=compact(name);
+  if(key==='commandcode')return 'commandcode';
+  if(key==='hermes'||key==='hermesbot')return 'hermes-bot';
+  if(key==='kiro'||key==='kirocli')return 'kiro';
   return museSeat(name)?.seat ?? name.trim().toLowerCase();
 }

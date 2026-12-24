@@ -1,7 +1,35 @@
 import { OracleResearch, type OracleState } from './OracleResearch';
 import { useEffect, useState, useRef } from 'react';
 
+type Role = {
+  seat: string;
+  status: string;
+  owns: string;
+  never: string;
+  specialty: string;
+  limits: string;
+  source: string;
+  page: string;
+  brief: string;
+  available: boolean;
+};
+function profile(r: Role) {
+  return (
+    <div className="mt-2 max-w-xl whitespace-pre-wrap break-words text-xs">
+      <p className="text-teal-200">
+        {r.seat} · {r.status}
+      </p>
+      <p>Owns · {r.owns}</p>
+      <p>{r.specialty}</p>
+      <p className="text-amber-200">Never · {r.never}</p>
+      {r.limits}
+      <p className="text-zinc-400">{[r.source, r.page, r.brief].filter(Boolean).join(' · ')}</p>
+    </div>
+  );
+}
 type Agent = {
+  tickets?: { title: string; status: string; gate: string }[];
+  role?: Role;
   rate?: number;
   cap?: number;
   reserved?: number;
@@ -39,6 +67,7 @@ type View = OracleState & {
     nightly: boolean;
     listener: boolean;
     last?: string;
+    engineering?: { id: string; registered: boolean | null; inbox: boolean }[];
     inboxes: { agent: string; pending: number }[];
     checks: {
       at: number;
@@ -50,6 +79,7 @@ type View = OracleState & {
       sources?: { title: string; url?: string; excerpt: string }[];
     }[];
   };
+  priority?: { at: number; answer: string };
   online: boolean;
   limit: number;
   memory: string;
@@ -80,6 +110,7 @@ export default function MissionControl() {
   const [memory, setMemory] = useState<string>(),
     [limit, setLimit] = useState<number>();
   const [filter, setFilter] = useState('');
+  const [preview, setPreview] = useState<string>();
   const [boardroom, setBoardroom] = useState(false);
   const [host, setHost] = useState('');
   async function inspect() {
@@ -121,6 +152,7 @@ export default function MissionControl() {
       await request({ action, id, ...extra });
       if (action === 'start') {
         setGoal('');
+        setPreview(undefined);
         setTeam([]);
         setShare(false);
       }
@@ -141,6 +173,47 @@ export default function MissionControl() {
   );
   const name = (id: string) => view.agents.find((a) => a.id === id)?.name ?? id;
   const fresh = (a: Agent) => !a.error && !!a.success && Date.now() - a.success < 300000;
+  const roles = team.map((id) => view.agents.find((a) => a.id === id)?.role);
+  const snapshot = JSON.stringify({ team, roles });
+  const terms = new Set(
+    goal
+      .toLowerCase()
+      .match(/[a-z0-9]{3,}/g)
+      ?.filter(
+        (t) =>
+          ![
+            'the',
+            'and',
+            'for',
+            'with',
+            'our',
+            'are',
+            'this',
+            'what',
+            'about',
+            'from',
+            'how',
+            'can',
+          ].includes(t),
+      ),
+  );
+  function score(a: Agent) {
+    const words = new Set(
+      [a.name, a.role?.owns, a.role?.specialty]
+        .join(' ')
+        .toLowerCase()
+        .match(/[a-z0-9]{3,}/g),
+    );
+    const active = new Set(
+      a.tickets
+        ?.map((t) => t.title)
+        .join(' ')
+        .toLowerCase()
+        .match(/[a-z0-9]{3,}/g),
+    );
+    return [...terms].reduce((n, t) => n + (words.has(t) ? 1 : 0) + (active.has(t) ? 3 : 0), 0);
+  }
+  const assignments = view.agents.filter((a) => a.role).sort((a, b) => score(b) - score(a));
   function budget(a: Agent) {
     const rate = prompt(
       'Estimated cents per call for ' + a.name + ' (0 disables estimates)',
@@ -195,6 +268,30 @@ export default function MissionControl() {
       {view.ops && (
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">LightBringer · local operations</h3>
+          {view.ops.engineering?.map((e) => (
+            <p key={e.id}>
+              {name(e.id)} · {e.inbox ? 'Inbox ready' : 'Inbox missing'} ·{' '}
+              {e.registered === null ? 'Bus unknown' : e.registered ? 'Registered' : 'Unregistered'}
+            </p>
+          ))}
+          {view.ops.engineering?.some((e) => e.registered === false) && (
+            <button className={btn} disabled={pending} onClick={() => send('registerEngineering')}>
+              Register missing engineering seats
+            </button>
+          )}
+          <button className={btn} disabled={pending} onClick={() => send('priority')}>
+            Ask Loyal for priorities
+          </button>
+          <p>
+            Local review of up to 15 open tickets and 12 open missions, their latest output, Brain ownership
+            and the last check. Leo dispatches. Jeremy approves.
+          </p>
+          {view.priority && (
+            <details open>
+              <summary>{stamp(view.priority.at)} · Loyal priority review</summary>
+              <p className="whitespace-pre-wrap">{view.priority.answer}</p>
+            </details>
+          )}
           <p>
             Inbox polling {view.ops.listener ? 'on' : 'off'} · Last poll {stamp(view.ops.last)} ·
             {view.ops.inboxes.map((i) => ' ' + i.agent + ' (' + i.pending + ' pending)').join(' · ')}
@@ -268,24 +365,59 @@ export default function MissionControl() {
           <button
             className={btn}
             onClick={() => {
-              const picks = eligible
-                .filter(fresh)
-                .sort(
-                  (a, b) =>
-                    Number(b.id.startsWith('local:')) - Number(a.id.startsWith('local:')) ||
-                    (a.ms ?? Infinity) - (b.ms ?? Infinity),
-                )
-                .slice(0, boardroom ? 3 : 2);
-              if (picks.length < (boardroom ? 3 : 2))
+              if (!assignments.length) {
+                const fallback = eligible
+                  .filter(fresh)
+                  .sort(
+                    (a, b) =>
+                      Number(b.id.startsWith('local:')) - Number(a.id.startsWith('local:')) ||
+                      (a.ms ?? Infinity) - (b.ms ?? Infinity),
+                  )
+                  .slice(0, boardroom ? 3 : 2);
+                if (fallback.length < (boardroom ? 3 : 2))
+                  return setError('Test more agents first. No Brain assignments available.');
+                setError('');
+                setTeam(fallback.map((a) => a.id));
+                return;
+              }
+              const pool = eligible.filter((a) => fresh(a) && (a.role?.available ?? !!a.tickets?.length));
+              const reviewer =
+                pool.find((a) => a.id.startsWith('local:Loyal ')) ?? pool.find((a) => a.id === 'leo');
+              const owners = pool
+                .filter((a) => a !== reviewer && !a.id.startsWith('local:Loyal ') && score(a) > 0)
+                .sort((a, b) => score(b) - score(a) || (a.ms ?? Infinity) - (b.ms ?? Infinity))
+                .slice(0, boardroom ? 2 : 1);
+              if (!reviewer || owners.length < (boardroom ? 2 : 1))
                 return setError(
-                  'Test more agents first. Suggestions require replies in the last five minutes.',
+                  'Need a matching owner for each opinion and a verified Loyal or Leo reviewer. Add goal keywords, test agents or choose manually.',
                 );
+              const picks = [...owners, reviewer];
               setError('');
               setTeam(picks.map((a) => a.id));
             }}
           >
-            Suggest team · recent replies, local first, then speed
+            Suggest team · Brain owners and priority reviewer
           </button>
+          <details>
+            <summary className="cursor-pointer">
+              Brain assignments · {assignments.length} matched · {view.agents.length - assignments.length}{' '}
+              without a role
+            </summary>
+            <p>Open ticket keywords count triple. Vault status is separate from live activity.</p>
+            {assignments.map((a) => (
+              <details className="my-2" key={a.id}>
+                <summary>
+                  {a.name} · {a.role?.available ? 'Assigned' : 'On hold'} · {score(a)} match points
+                </summary>
+                {profile(a.role!)}
+                {view.missions
+                  .filter((m) => m.state === 'running' && m.agents[m.outputs.length] === a.id)
+                  .map((m) => (
+                    <p key={m.id}>Working on {m.goal}</p>
+                  ))}
+              </details>
+            ))}
+          </details>
           <p>Choose 2–5 agents in order. The last one reviews the work.</p>
           <div className="flex flex-wrap gap-2">
             {team.map((id, i) => (
@@ -312,6 +444,23 @@ export default function MissionControl() {
                 </option>
               ))}
           </select>
+          {team.length > 0 && (
+            <div>
+              {roles.map((r, i) => (
+                <div key={team[i]}>{r ? profile(r) : name(team[i]) + ' · no Brain role'}</div>
+              ))}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={preview === snapshot}
+                  disabled={!roles.every((r) => r?.available)}
+                  onChange={(e) => setPreview(e.target.checked ? snapshot : undefined)}
+                />{' '}
+                Include each selected bot’s own role, specialty and restrictions. Bus participants may see
+                these details.
+              </label>
+            </div>
+          )}
           <label className="block">
             <input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} /> Include
             saved team notes
@@ -323,7 +472,15 @@ export default function MissionControl() {
           <button
             className={btn}
             disabled={pending || !goal.trim() || team.length < (boardroom ? 3 : 2)}
-            onClick={() => send('start', undefined, { goal, agents: team, share, boardroom })}
+            onClick={() =>
+              send('start', undefined, {
+                goal,
+                agents: team,
+                share,
+                boardroom,
+                roles: preview === snapshot ? roles : undefined,
+              })
+            }
           >
             Start mission
           </button>
@@ -398,6 +555,7 @@ export default function MissionControl() {
               setGoal(m.goal);
               setTeam(m.agents);
               setShare(false);
+              setPreview(undefined);
               setBoardroom(!!m.boardroom);
               document.querySelector<HTMLTextAreaElement>('[aria-label="Mission goal"]')?.focus();
             }}
@@ -494,6 +652,11 @@ export default function MissionControl() {
                 <tr key={a.id} className="border-t border-zinc-800">
                   <td className="py-3 pr-2">
                     <b>{a.name}</b>
+                    {a.tickets?.map((t, i) => (
+                      <p key={i} className="max-w-xs whitespace-normal">
+                        {t.status} · {t.title} {t.gate === 'human' ? '· Jeremy approval' : ''}
+                      </p>
+                    ))}
                     <div>
                       {a.ready
                         ? a.direct

@@ -870,3 +870,11 @@ Use local Mission Control with the existing desktop/loyal.conf settings. CONNECT
 * Daily checks are off initially. When enabled, the API starts one check during the 3 AM Chicago hour if the mission lane is free. Missed nights are skipped. Diagnostics consume the same mission call allowance as research.
 * Inbox polling stores messages for ChatGPT and Loyal on the local host. It cannot start a ChatGPT session. Loyal uses port 8095 for direct Messages replies.
 * Suggest team prefers recently verified local agents then faster agents. Review the selection before starting. Boardroom gives the final reviewer up to 1,600 characters per opinion. Replay loads the goal and team for editing with saved notes unchecked. Review research before adding it to team memory since recipients can include off-device providers.
+
+### Brain assignments and engineering seats
+
+On LightBringer the API checks the bus roster at startup and registers missing active Command Code, Hermes and Kiro seats. Mission Control separates registration and inbox status from a verified reply. Kiro requires a connected client that reads and answers its inbox. Use the registration retry if the bus came up late.
+
+Brain assignments read the configured vault's BRAIN.md, FLEET.md ownership tables, SPECIALISTS.md descriptions and bot status and Never sections. No vault changes are made. Open Stayple ticket keywords carry triple weight in team suggestions. Suggestions require recent verified replies. The optional role checkbox sends each selected role's scope and restrictions through the existing transport, which can include the shared bus. Review these details first. Stored mission briefs are retained for retries. These are advisory constraints, not a permissions system.
+
+Ask Loyal for priorities runs locally on demand. It considers up to 15 open tickets (blocked and human-gated first), 12 latest unfinished missions and the last research check. It does not reassign tickets, dispatch messages or grant approvals.

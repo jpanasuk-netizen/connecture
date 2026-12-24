@@ -123,6 +123,9 @@ export const DEFAULT_MISSION =
 const HOUSE_REPORTS: Record<string, string | null> = {
   leo: null,
   'hermes-bot': 'leo',
+  kiro: 'hermes-bot',
+  commandcode: 'hermes-bot',
+  loyal: 'leo',
   'grok-build': 'hermes-bot',
   'cynthia-res': 'leo',
   muse: 'cynthia-res',
@@ -237,7 +240,8 @@ function seedHouse(): StaypleState {
 function addMissingSeats(employees: Employee[]): boolean {
   const present = new Set(employees.map(emp => seatKey(emp.busName ?? '')));
   const defaults: Record<string, [Harness, string, string]> = {
-    loyal: ['local', 'Local research', 'Engineering'],
+    kiro: ['custom', 'Engineering inbox', 'Engineering'],
+    loyal: ['local', 'Priority review and local research', 'Engineering'],
     commandcode: ['commandcode', 'Provider API', 'Engineering'],
     freebuff: ['local', 'Desk UI / Kalshi', 'Ops'],
     cursor: ['claude-code', 'Editor', 'Engineering'],
