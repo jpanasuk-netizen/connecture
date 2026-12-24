@@ -1,3 +1,4 @@
+import { headquarters } from '../services/headquarters.js';
 import { stayple } from '../services/stayple.js';
 import { registerEngineering } from '../services/engineering-seats.js';
 import { brainRoles, forAgent, checkRoles } from '../services/brain-roles.js';
@@ -29,10 +30,11 @@ export function missionRouter(db: Database, origins: Set<string>) {
   const engine = new Missions(db, missionWorker);
   const state = engine.state;
   const ops = operations(engine);
+  const hq = headquarters(db, engine, openTickets, ops.tick);
   if (process.env.CONNECTURE_LOYAL === '1')
     setInterval(() => {
       try {
-        ops.tick();
+        void hq.tick();
       } catch {
         /* unavailable configuration */
       }
@@ -110,6 +112,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  router.use('/hq', hq.router);
   router.get('/host', async (_req, res) => {
     if (process.env.CONNECTURE_LOYAL !== '1') return res.sendStatus(404);
     res.json(await inspectHost());
@@ -325,7 +328,23 @@ export function missionRouter(db: Database, origins: Set<string>) {
         requireInput(Array.isArray(agents) && agents.every((a) => known.has(a)), 'Unknown agent');
         const briefs =
           req.body.roles === undefined ? undefined : checkRoles(agents, req.body.roles, brainRoles());
-        engine.start(goal, agents, share === true, req.body.boardroom === true, briefs);
+        const { project, tasks } = req.body;
+        if (tasks !== undefined)
+          requireInput(
+            Array.isArray(tasks) &&
+              tasks.length === agents.length &&
+              tasks.every((t) => typeof t === 'string' && t.length <= 300),
+            'Invalid task plan',
+          );
+        engine.start(
+          goal,
+          agents,
+          share === true,
+          req.body.boardroom === true,
+          briefs,
+          project || undefined,
+          tasks,
+        );
       } else if (action === 'test' || action === 'reconnect') {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
         requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');

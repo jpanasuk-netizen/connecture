@@ -38,9 +38,38 @@ async function slots() {
   }
   return null;
 }
+async function windowsProcesses() {
+  if (process.env.CONNECTURE_WINDOWS_OLLAMA !== '1') return null;
+  try {
+    const { stdout } = await promisify(execFile)(
+      '/mnt/c/Windows/System32/tasklist.exe',
+      ['/FO', 'CSV', '/NH'],
+      { timeout: 4000 },
+    );
+    const names = stdout.split(/\r?\n/).map((line) => line.split('"')[1]?.toLowerCase() ?? '');
+    return {
+      wow: names.some((n) => /^wow(?:classic|t)?(?:-64)?\.exe$/.test(n)),
+      servers: names.filter((n) => n === 'llama-server.exe').length,
+    };
+  } catch {
+    return null;
+  }
+}
 export async function inspectHost() {
-  const [devices, occupancy] = await Promise.all([gpu(), slots()]);
-  return { devices, occupancy };
+  const [devices, occupancy, processes] = await Promise.all([gpu(), slots(), windowsProcesses()]);
+  const reason = processes?.wow
+    ? 'World of Warcraft running'
+    : processes && processes.servers > 1
+      ? 'Multiple llama-server processes. Review unused models.'
+      : occupancy && occupancy.busy >= occupancy.total
+        ? 'Loyal slots occupied'
+        : devices.some((line) => {
+              const [used, total, load] = line.split(',').slice(-3).map(Number);
+              return total - used < 512 || load >= 95;
+            })
+          ? 'GPU under pressure. Consider unloading an idle model.'
+          : '';
+  return { devices, occupancy, processes, reason };
 }
 
 export const topic = 'current developments in local AI inference for an RTX 4070 12GB';
@@ -52,7 +81,8 @@ export function operations(engine: Missions) {
     state.checks[0].status = 'Interrupted';
     engine.save();
   }
-  function run() {
+  function run(background = false) {
+    requireInput(!engine.hq.paused, 'Mission Control paused');
     requireInput(!active && !engine.busy.has(agent), 'Loyal is busy');
     requireInput(process.env.CONNECTURE_LOYAL === '1' && useSearxng(), 'Enable Loyal and SearXNG first');
     const check: NonNullable<typeof state.checks>[number] = {
@@ -82,6 +112,8 @@ export function operations(engine: Missions) {
           ].join('\n');
         },
         false,
+        undefined,
+        background,
       )
       .then((answer) => {
         check.answer = answer;
@@ -102,7 +134,7 @@ export function operations(engine: Missions) {
       });
   }
   function tick(now = new Date()) {
-    if (!state.nightly || active || engine.busy.has(agent)) return;
+    if (engine.hq.paused || engine.hq.gaming || !state.nightly || active || engine.busy.has(agent)) return;
     const time = new Intl.DateTimeFormat('sv-SE', {
       timeZone: 'America/Chicago',
       dateStyle: 'short',
@@ -110,7 +142,7 @@ export function operations(engine: Missions) {
     }).format(now);
     const day = time.slice(0, 10);
     if (time.slice(11, 13) !== '03' || state.lastNight === day) return;
-    run();
+    run(true);
     state.lastNight = day;
     engine.save();
   }

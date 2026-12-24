@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readNoteFile, resolveInVault } from './vault.js';
@@ -58,10 +58,20 @@ export function recall(question: string, root = oracleRoot()): Source[] {
   const fleet = /\b(fleet|roster|seats|responsibilities|who owns|agents)\b/i.test(question);
   const gates = /\b(gates?|approval|permission|requires? consent)\b/i.test(question);
   const lab = /\b(lab|4070|lightbringer)\b/i.test(question);
-  for (const name of notes) {
+  // Read only the dedicated lesson files, never scan unrelated vault folders.
+  const lessons = readdirSync(resolveInVault(root, folder), { withFileTypes: true })
+    .filter(file => file.isFile() && /^Connecture-\d{13}-[0-9a-f-]{36}\.md$/i.test(file.name))
+    .map(file => file.name.slice(0, -3)).sort().slice(-100).reverse();
+  for (const name of [...notes,...lessons]) {
     const path = folder + name + '.md';
     if (!existsSync(resolve(root, path))) continue;
     const { content } = readNoteFile(root, resolveInVault(root, path));
+    if (name.startsWith('Connecture-')) {
+      const text = content.split('\n').slice(2).map(line => line.trim()).join(' ').trim();
+      const found = [...words].filter(word => text.toLowerCase().includes(word));
+      if (found.length) rows.push({ score: found.length - 0.25, title: path + ':3', excerpt: text.slice(0, 900) });
+      continue;
+    }
     const lines = content.split('\n');
     for (const [i, line] of lines.entries()) {
       // Rank whole ownership tables and relevant CANON sections above index pointers.

@@ -1,3 +1,4 @@
+import Headquarters from './Headquarters';
 import { OracleResearch, type OracleState } from './OracleResearch';
 import { useEffect, useState, useRef } from 'react';
 
@@ -62,7 +63,7 @@ type Mission = {
   outputs: string[];
   error?: string;
 };
-type View = OracleState & {
+export type View = OracleState & {
   ops?: {
     nightly: boolean;
     listener: boolean;
@@ -265,6 +266,7 @@ export default function MissionControl() {
           Test all agents ({eligible.length})
         </button>
       </header>
+      <Headquarters view={view} refresh={load} />
       {view.ops && (
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">LightBringer · local operations</h3>
