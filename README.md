@@ -817,46 +817,46 @@ interop fails, remove only the new drop-in, reload the manager and return
 to the working interactive Ubuntu launcher. Never run two API servers.
 Report only model tags, checks, latency and redacted errors.
 
-### Windows shortcut with a new SearXNG instance
+### Windows shortcut with SearXNG in Ubuntu WSL
 
-This supersedes the Ollama key requirement above for LightBringer. Install
-Docker Desktop for Windows with Linux containers, complete its first launch
-and confirm `docker --context desktop-linux info` works. The launcher uses that
-local engine only. It leaves the old infrastructure on port 8080 alone.
+The Windows shortcut starts the existing OfflineAI-Hub Loyal profile when
+8095 is idle and invokes desktop/start-search-wsl.sh inside Ubuntu. Docker
+Desktop and a hosted API key are unnecessary. The Ubuntu user must already
+have Docker access through the local socket, curl, flock, openssl and Python 3.
+No daemon permissions or previous containers are changed.
 
-From Ubuntu WSL, after the usual clean fast-forward, npm ci and npm run build,
-restart the existing connecture-api user service and run:
+Update LightBringer from Ubuntu WSL. Stop on errors and preserve local edits.
 
 ```bash
 cd /home/jpanasuk/connecture
+git switch main && git pull --ff-only origin main
+npm ci && npm run build
+systemctl --user restart connecture-api
 powershell.exe -NoProfile -File "$(wslpath -w "$PWD/desktop/install-windows.ps1")"
+bash desktop/start-search-wsl.sh
 ```
 
-Double-click **Connecture** on the Windows desktop. The installer copies
-the launcher to %LOCALAPPDATA%\\Connecture\\Launcher and saves an existing
-shortcut there as previous.lnk on first replacement. Rerun the installer
-after launcher changes. The original Loyal shortcut is untouched.
-The new shortcut starts the loyal profile only if port 8095 is idle, starts
-Docker Desktop if needed, then starts or creates connecture-search-v1.
-It opens Mission Control even if search setup fails. First launch may take
-several minutes while Docker downloads the official searxng/searxng image.
-The container uses restart unless-stopped and binds only 127.0.0.1:18081.
-Settings and a generated secret live in %LOCALAPPDATA%\\Connecture\\Search-v1.
-Do not publish that folder or forward port 18081 through the tunnel.
+Reinstalling the shortcut refreshes the copy in LocalAppData. First launch
+downloads the official SearXNG image if absent. The isolated container
+connecture-search-wsl-v1 publishes 127.0.0.1:18081 in Ubuntu only, with
+restart unless-stopped. Its settings and generated secret are kept under
+~/.local/share/connecture/search-wsl-v1. Never publish that directory.
+The old Tabby deployment and port 8080 are unused.
 
-Run this Windows PowerShell smoke test with a public query:
+Verify search independently before testing generation. In Ubuntu run:
 
-```powershell
-$r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18081/search -Body @{q='SearXNG documentation';format='json'}
-$r.results | Select-Object -First 3 title,url
+```bash
+curl --noproxy '*' -fsS --max-time 25 --data-urlencode 'q=SearXNG documentation' -d format=json http://127.0.0.1:18081/search | python3 -c 'import json,sys; rows=json.load(sys.stdin)["results"]; print(len(rows), "results"); sys.exit(not rows)'
 ```
 
-In Mission Control check Search the web, enter a separate public phrase
-and verify an HTTPS source in the report. Search availability checks
-the local instance name, not upstream engine availability. Search providers
-receive the public query and can see the outgoing IP. No hosted fallback is
-used if SearXNG fails. The default for CONNECTURE_LOYAL=1 without an Ollama
-key is SearXNG. CONNECTURE_SEARXNG=1 explicitly selects it even with a key.
-Set CONNECTURE_SEARXNG=0 to disable this provider. To stop the new container
-run `docker --context desktop-linux stop connecture-search-v1`. The next
-Connecture shortcut launch will start it again.
+Then double-click Connecture. The shortcut should reuse the new container.
+Mission Control checks instance identity. Only the live query confirms upstream
+results. Search providers see the public phrase and outgoing IP. The API
+contacts search on Ubuntu loopback and uses Windows curl for Loyal. Legacy
+Windows Docker Desktop users can set CONNECTURE_SEARCH_WINDOWS=1 for the old
+transport. CONNECTURE_LOYAL=1 without a hosted key selects SearXNG automatically.
+
+Loyal health alone does not prove chat is working. If chat hangs, check
+GPU utilization, server logs and active slots before sending any further
+inference requests. Do not stop unrelated model processes. The research
+screen preserves retrieved sources separately when generation times out.

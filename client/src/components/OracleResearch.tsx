@@ -22,7 +22,7 @@ export function OracleResearch({
   pending,
   run,
 }: {
-  view: OracleState;
+  view: OracleState & { agents: {id:string; busy:boolean; success?:number; error?:string}[] };
   pending: boolean;
   run: (id: string, args: object) => Promise<void>;
 }) {
@@ -33,6 +33,10 @@ export function OracleResearch({
     [web, setWeb] = useState(false),
     [working, setWorking] = useState(false);
   const selected = model || view.local[0];
+  const agent = view.agents.find(a => a.id === 'local:' + selected);
+  const status = agent?.busy ? 'Waiting for a reply' : agent?.error ? 'Last request failed: ' + agent.error
+    : agent?.success ? 'Last successful reply: ' + new Date(agent.success).toLocaleString()
+    : 'Endpoint detected. No verified chat reply yet.';
   return (
     <section className="wire-panel space-y-4 p-5">
       <header className="flex flex-wrap justify-between gap-2">
@@ -42,6 +46,7 @@ export function OracleResearch({
           {view.searchProvider} · {view.web ? 'available' : 'unavailable'}
         </div>
       </header>
+      {agent && <p role="status" className={agent.error ? "text-amber-300" : "text-zinc-400"}>{status}</p>}
       {!view.local.length && (
         <p>
           Start Loyal in OfflineAI-Hub (8095) or a local Ollama chat model (11434). Connecture refreshes
@@ -64,7 +69,7 @@ export function OracleResearch({
       )}
       {!view.web && (
         <p className="text-xs text-zinc-400">
-          {view.searchProvider === 'SearXNG' ? 'Open the Connecture shortcut to start Windows Search on port 18081.' : 'For optional web search, set OLLAMA_API_KEY on the server and restart.'}
+          {view.searchProvider === 'SearXNG' ? 'Open the Connecture shortcut to start Ubuntu SearXNG on port 18081.' : 'For optional web search, set OLLAMA_API_KEY on the server and restart.'}
         </p>
       )}
       {view.local.length > 0 && (
@@ -137,7 +142,7 @@ export function OracleResearch({
           <button
             disabled={
               pending ||
-              !view.local.includes(selected) ||
+              agent?.busy || !view.local.includes(selected) ||
               !question.trim() ||
               (web && (!query.trim() || !view.web))
             }

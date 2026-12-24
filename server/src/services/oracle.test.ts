@@ -173,9 +173,9 @@ it('records the raw Loyal total separately from measured prompt and completion c
     promptTokens:488,completionTokens:265,reportedTotal:787,finishReason:'stop'}});
 });
 
-it('sends only encoded search terms to Windows SearXNG without a hosted credential', async () => {
+it('sends only encoded search terms to WSL SearXNG without a hosted credential', async () => {
   vi.stubEnv('CONNECTURE_SEARXNG','1');
-  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','0');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','1');
   vi.stubEnv('OLLAMA_API_KEY','must-not-leak');
   const f = vi.fn().mockResolvedValueOnce(Response.json({instance_name:'Connecture Search'}))
     .mockResolvedValueOnce(Response.json({results:[{title:'Hit',content:'Evidence',url:'https://example.org/'}]}));
