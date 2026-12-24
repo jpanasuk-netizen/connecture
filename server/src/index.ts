@@ -143,6 +143,10 @@ busLink.start();
 // After the link, so the conversation store hears every frame the link accepts
 // from here on, and before the seats are bootstrapped so nothing is missed.
 startMessages();
+if (process.env.CONNECTURE_LOYAL === '1') {
+  for (const agent of ['ChatGPT', 'loyal'])
+    if (!delivery.get(agent)) delivery.subscribe({ agent, broadcasts: false });
+}
 const boot = bootstrapSeats();
 if (boot.subscribed.length > 0) {
   console.log(`[mesh] subscribed ${boot.subscribed.join(', ')}`);

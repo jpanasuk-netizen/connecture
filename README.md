@@ -860,3 +860,13 @@ Loyal health alone does not prove chat is working. If chat hangs, check
 GPU utilization, server logs and active slots before sending any further
 inference requests. Do not stop unrelated model processes. The research
 screen preserves retrieved sources separately when generation times out.
+
+### LightBringer operations
+
+Use local Mission Control with the existing desktop/loyal.conf settings. CONNECTURE_ORACLE_ROOT points to the Obsidian vault directory. Connecture checks 00-Shared/BRAIN/BRAIN.md there and reads a fixed set of related notes, including CANON and FLEET. No separate checkout is required.
+
+* Inspect GPU and Loyal slots reads NVIDIA telemetry and llama-server occupancy on demand. The server may disable slot reporting. Neither action restarts a process.
+* Check Oracle + web + Loyal submits a fixed public RTX 4070 query to SearXNG. Only the local model gets the combined passages. The last seven checks include local excerpts and answers in the local database. Citation counts indicate references, not factual verification.
+* Daily checks are off initially. When enabled, the API starts one check during the 3 AM Chicago hour if the mission lane is free. Missed nights are skipped. Diagnostics consume the same mission call allowance as research.
+* Inbox polling stores messages for ChatGPT and Loyal on the local host. It cannot start a ChatGPT session. Loyal uses port 8095 for direct Messages replies.
+* Suggest team prefers recently verified local agents then faster agents. Review the selection before starting. Boardroom gives the final reviewer up to 1,600 characters per opinion. Replay loads the goal and team for editing with saved notes unchecked. Review research before adding it to team memory since recipients can include off-device providers.

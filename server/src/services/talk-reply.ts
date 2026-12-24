@@ -99,6 +99,11 @@ async function backupSay(seat: string, text: string, deps: TalkDeps): Promise<st
 /** The words that go back into the chat. Never empty. */
 export async function composeReply(seat: string, text: string, deps: TalkDeps): Promise<string> {
   try {
+    if (['loyal','loyal6gb'].includes(compact(seat))) {
+      const { localChat, LOYAL } = await import('./oracle.js');
+      if (process.env.CONNECTURE_LOYAL !== '1') return 'Loyal is disabled on this host.';
+      return scrub((await localChat(LOYAL, text)).text);
+    }
     if (compact(seat) === 'commandcode') {
       const model = deps.commandCodeModel?.() ?? '';
       return commandCodeSay(text, {

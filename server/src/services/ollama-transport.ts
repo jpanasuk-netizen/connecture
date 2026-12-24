@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 
 const endpoint = 'http://127.0.0.1:11434/api/';
-type Operation = 'search' | 'searchConfig' | 'health' | 'completion' | 'tags' | 'ps' | 'show' | 'chat';
+type Operation = 'slots' | 'search' | 'searchConfig' | 'health' | 'completion' | 'tags' | 'ps' | 'show' | 'chat';
 
 function url(op: Operation) {
   if (op === 'search') return 'http://127.0.0.1:18081/search';
   if (op === 'searchConfig') return 'http://127.0.0.1:18081/config';
+  if (op === 'slots') return 'http://127.0.0.1:8095/slots';
   if (op === 'health') return 'http://127.0.0.1:8095/health';
   if (op === 'completion') return 'http://127.0.0.1:8095/v1/chat/completions';
   return endpoint + op;
