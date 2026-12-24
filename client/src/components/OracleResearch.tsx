@@ -3,6 +3,7 @@ export type OracleState = {
   local: string[];
   oracle: boolean;
   web: boolean;
+  searchProvider: string;
   research: {
     model: string;
     question: string;
@@ -38,7 +39,7 @@ export function OracleResearch({
         <h3 className="font-semibold text-white">Oracle · Local research</h3>
         <div className="text-xs text-teal-200">
           {view.local.length} local models · Oracle {view.oracle ? 'connected' : 'offline'} · Search{' '}
-          {view.web ? 'configured' : 'unconfigured'}
+          {view.searchProvider} · {view.web ? 'available' : 'unavailable'}
         </div>
       </header>
       {!view.local.length && (
@@ -63,7 +64,7 @@ export function OracleResearch({
       )}
       {!view.web && (
         <p className="text-xs text-zinc-400">
-          For optional web search, set OLLAMA_API_KEY on the server and restart.
+          {view.searchProvider === 'SearXNG' ? 'Open the Connecture shortcut to start Windows Search on port 18081.' : 'For optional web search, set OLLAMA_API_KEY on the server and restart.'}
         </p>
       )}
       {view.local.length > 0 && (
@@ -122,7 +123,7 @@ export function OracleResearch({
           </div>
           {web && (
             <label className="block">
-              Only this phrase goes to Ollama Search. Keep private details out.
+              Only this phrase goes to {view.searchProvider} and its search providers. Keep private details out.
               <input
                 className={field}
                 required

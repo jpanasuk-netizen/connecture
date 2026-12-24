@@ -231,15 +231,36 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
   requireInput(typeof text === 'string' && text.trim(), 'No text from local model');
   return { text, tokens: (body.eval_count ?? 0) + (body.prompt_eval_count ?? 0), cost: 0 };
 }
+export function useSearxng() {
+  return process.env.CONNECTURE_SEARXNG === '1' ||
+    (process.env.CONNECTURE_SEARXNG !== '0' && process.env.CONNECTURE_LOYAL === '1' && !process.env.OLLAMA_API_KEY);
+}
+
+export async function searchReady(): Promise<boolean> {
+  if (!useSearxng()) return !!process.env.OLLAMA_API_KEY;
+  try {
+    const r = await ollama('searchConfig', {redirect:'error', signal:AbortSignal.timeout(2500)});
+    if (!r.ok) return false;
+    const data = await r.json() as {instance_name?:string};
+    return data.instance_name === 'Connecture Search';
+  } catch { return false; }
+}
+
 export async function webSources(query: string): Promise<Source[]> {
   const key = process.env.OLLAMA_API_KEY;
-  requireInput(key, 'Set OLLAMA_API_KEY on the Connecture server for web search.');
+  const local = useSearxng();
+  requireInput(local || key, 'Set OLLAMA_API_KEY or enable SearXNG for web search.');
   requireInput(
     typeof query === 'string' && query.trim() && query.length <= 300,
     'Enter a public search phrase of 1–300 characters',
   );
   try {
-    const r = await fetch('https://ollama.com/api/web_search', {
+    if (local) requireInput(await searchReady(), 'Start Connecture Search on Windows port 18081.');
+    const r = local ? await ollama('search', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+      headers: {'Content-Type':'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({ q:query, format:'json' }).toString(),
+    }) : await fetch('https://ollama.com/api/web_search', {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(15000),
@@ -249,7 +270,8 @@ export async function webSources(query: string): Promise<Source[]> {
     requireInput(r.ok, 'Search returned HTTP ' + r.status);
     const body = (await r.json()) as { results: { title: string; url: string; content: string }[] };
     const sources: Source[] = [];
-    for (const item of body.results.slice(0, 4)) {
+    for (const item of body.results.slice(0, 30)) {
+      if (sources.length === 4) break;
       if (
         typeof item.url !== 'string' ||
         !URL.canParse(item.url) ||

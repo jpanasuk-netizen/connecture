@@ -1,4 +1,4 @@
-import { NoLoyalAnswer, hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
+import { searchReady, useSearxng, NoLoyalAnswer, hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
 import { Router } from 'express';
 import type { Database } from '../messages/db.js';
 import { type Usage, Missions, InputError, requireInput } from '../services/missions.js';
@@ -64,7 +64,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
     next();
   });
   router.get('/', async (_req, res) => {
-    const [local] = await Promise.all([models(), refresh()]);
+    const [local, web] = await Promise.all([models(), searchReady(), refresh()]);
     const board = new Map<string, string>();
     const rows = db
       .prepare(
@@ -108,7 +108,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
       online,
       local,
       oracle: hasOracle(),
-      web: !!process.env.OLLAMA_API_KEY,
+      web, searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
       research: state.research ?? [],
       limit: state.limit,
       memory: state.memory,

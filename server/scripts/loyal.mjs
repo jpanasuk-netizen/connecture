@@ -2,7 +2,7 @@
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LOYAL, localChat, models, hasOracle } from '../dist/services/oracle.js';
+import { searchReady, useSearxng, LOYAL, localChat, models, hasOracle } from '../dist/services/oracle.js';
 import { ollama } from '../dist/services/ollama-transport.js';
 
 const args = process.argv.slice(2);
@@ -43,7 +43,7 @@ if (running.length === 1 && !process.env.CONNECTURE_PREFERRED_MODEL)
 console.log('Available local chat models:', JSON.stringify(available));
 console.log('Resident models:', JSON.stringify(running));
 console.log('Oracle Brain:', hasOracle() ? 'found' : 'missing');
-console.log('Search key configured:', Boolean(process.env.OLLAMA_API_KEY));
+console.log(useSearxng() ? 'SearXNG detected:' : 'Ollama Search configured:', await searchReady());
 if (!available.length) console.warn('No local models detected. Check Loyal port 8095 and Ollama port 11434.');
 if (args.includes('--verify')) {
   const model = LOYAL;

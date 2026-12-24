@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d %USERPROFILE%
-set "URL=http://localhost:8765/#bots"
+set "URL=http://localhost:8765/#missions"
 set "HEALTH=http://localhost:8765/api/health"
 set "HOMEHTML=http://localhost:8765/"
 
@@ -15,6 +15,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
+echo Checking Loyal and Connecture Search...
+powershell.exe -NoProfile -File "%~dp0start-search.ps1"
+if errorlevel 1 echo Search unavailable. Continuing with local features.
+
 echo Checking the desk build...
 wsl.exe -d Ubuntu -e bash -lc "cd /home/jpanasuk/connecture && test -f client/dist/index.html || npm run build -w client"
 if errorlevel 1 (
@@ -25,7 +29,10 @@ curl -fsS -o nul "%HEALTH%"
 if %errorlevel%==0 goto checkui
 
 echo Starting the server in WSL...
-start "Connecture server" /MIN wsl.exe -d Ubuntu -e bash -lc "cd /home/jpanasuk/connecture && npm start"
+wsl.exe -d Ubuntu -e systemctl --user start connecture-api.service
+if not errorlevel 1 goto servicewait
+start "Connecture server" /MIN wsl.exe -d Ubuntu -e bash -lc "cd /home/jpanasuk/connecture && npm run loyal"
+:servicewait
 set /a n=0
 
 :wait

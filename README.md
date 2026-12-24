@@ -816,3 +816,47 @@ Windows Loyal profile separately after Windows restarts. If service
 interop fails, remove only the new drop-in, reload the manager and return
 to the working interactive Ubuntu launcher. Never run two API servers.
 Report only model tags, checks, latency and redacted errors.
+
+### Windows shortcut with a new SearXNG instance
+
+This supersedes the Ollama key requirement above for LightBringer. Install
+Docker Desktop for Windows with Linux containers, complete its first launch
+and confirm `docker --context desktop-linux info` works. The launcher uses that
+local engine only. It leaves the old infrastructure on port 8080 alone.
+
+From Ubuntu WSL, after the usual clean fast-forward, npm ci and npm run build,
+restart the existing connecture-api user service and run:
+
+```bash
+cd /home/jpanasuk/connecture
+powershell.exe -NoProfile -File "$(wslpath -w "$PWD/desktop/install-windows.ps1")"
+```
+
+Double-click **Connecture** on the Windows desktop. The installer copies
+the launcher to %LOCALAPPDATA%\\Connecture\\Launcher and saves an existing
+shortcut there as previous.lnk on first replacement. Rerun the installer
+after launcher changes. The original Loyal shortcut is untouched.
+The new shortcut starts the loyal profile only if port 8095 is idle, starts
+Docker Desktop if needed, then starts or creates connecture-search-v1.
+It opens Mission Control even if search setup fails. First launch may take
+several minutes while Docker downloads the official searxng/searxng image.
+The container uses restart unless-stopped and binds only 127.0.0.1:18081.
+Settings and a generated secret live in %LOCALAPPDATA%\\Connecture\\Search-v1.
+Do not publish that folder or forward port 18081 through the tunnel.
+
+Run this Windows PowerShell smoke test with a public query:
+
+```powershell
+$r = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:18081/search -Body @{q='SearXNG documentation';format='json'}
+$r.results | Select-Object -First 3 title,url
+```
+
+In Mission Control check Search the web, enter a separate public phrase
+and verify an HTTPS source in the report. Search availability checks
+the local instance name, not upstream engine availability. Search providers
+receive the public query and can see the outgoing IP. No hosted fallback is
+used if SearXNG fails. The default for CONNECTURE_LOYAL=1 without an Ollama
+key is SearXNG. CONNECTURE_SEARXNG=1 explicitly selects it even with a key.
+Set CONNECTURE_SEARXNG=0 to disable this provider. To stop the new container
+run `docker --context desktop-linux stop connecture-search-v1`. The next
+Connecture shortcut launch will start it again.
