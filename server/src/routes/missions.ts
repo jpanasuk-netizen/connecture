@@ -1,3 +1,4 @@
+import { hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
 import { Router } from 'express';
 import type { Database } from '../messages/db.js';
 import { Missions, InputError, requireInput } from '../services/missions.js';
@@ -13,7 +14,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
   const router = Router();
   const engine = new Missions(db, missionWorker);
   const state = engine.state;
-  const roster = () => {
+  const roster = (local: string[]) => {
     const hidden = new Set(hiddenAgents().map(seatKey));
     const map = new Map(SEATS.map((s) => [s.seat, s.label]));
     for (const name of seatNames()) {
@@ -28,6 +29,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
     }
     for (const id of hidden) map.delete(id);
     for (const p of INFERENCE_PROVIDERS) if (state.providers.includes(p.id)) map.set('api:' + p.id, p.name);
+    for (const model of local) map.set('local:' + model, 'Ollama · ' + model);
     return map;
   };
   let wire = new Map<string, number>(),
@@ -62,7 +64,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
     next();
   });
   router.get('/', async (_req, res) => {
-    await refresh();
+    const [local] = await Promise.all([models(), refresh()]);
     const board = new Map<string, string>();
     const rows = db
       .prepare(
@@ -81,12 +83,14 @@ export function missionRouter(db: Database, origins: Set<string>) {
         enabled: state.providers.includes(p.id),
       };
     });
-    const agents = Array.from(roster(), ([id, name]) => {
-      const direct = id.startsWith('api:');
-      const ready = direct
-        ? providers.some((p) => 'api:' + p.id === id && p.ready)
-        : !!busConfig().key &&
-          (id !== 'commandcode' || !!(process.env.COMMANDCODE_API_KEY && process.env.COMMANDCODE_MODEL));
+    const agents = Array.from(roster(local), ([id, name]) => {
+      const direct = id.startsWith('api:') || id.startsWith('local:');
+      const ready = id.startsWith('local:')
+        ? true
+        : direct
+          ? providers.some((p) => 'api:' + p.id === id && p.ready)
+          : !!busConfig().key &&
+            (id !== 'commandcode' || !!(process.env.COMMANDCODE_API_KEY && process.env.COMMANDCODE_MODEL));
       return {
         id,
         name,
@@ -102,15 +106,53 @@ export function missionRouter(db: Database, origins: Set<string>) {
       agents,
       providers,
       online,
+      local,
+      oracle: hasOracle(),
+      web: !!process.env.OLLAMA_API_KEY,
+      research: state.research ?? [],
       limit: state.limit,
       memory: state.memory,
       missions: state.missions.slice(0, 100),
     });
   });
-  router.post('/', (req, res) => {
+  router.post('/', async (req, res) => {
     try {
       const { action, id, goal, agents, share, memory, limit } = req.body ?? {};
-      const known = roster();
+      const known = roster(await models());
+      if (action === 'research') {
+        const { question, query = '', oracle } = req.body;
+        requireInput(known.has(id) && id.startsWith('local:'), 'Choose an installed Ollama model');
+        requireInput(
+          typeof question === 'string' && question.trim() && question.length <= 1000,
+          'Enter a research question',
+        );
+        requireInput(typeof query === 'string' && query.length <= 300, 'Invalid search phrase');
+        const sources: Source[] = [];
+        const answer = await engine.call(
+          id,
+          async () => {
+            if (oracle === true) sources.push(...recall(question));
+            if (query.trim()) sources.push(...(await webSources(query.trim())));
+            requireInput(
+              !(oracle === true || query.trim()) || sources.length,
+              'No matching Oracle passages. Try a more specific term.',
+            );
+            return [
+              'Research question:',
+              question,
+              'Use the following evidence. Cite [1], [2] etc. where supported. Prefer CORRECTIONS for conflicting house facts. Flag missing evidence.',
+              ...sources.map((s, i) => '[' + (i + 1) + '] ' + JSON.stringify(s)),
+            ].join('\n');
+          },
+          false,
+        );
+        state.research = [
+          { question, query, model: id.slice(6), answer, sources, at: Date.now() },
+          ...(state.research ?? []),
+        ].slice(0, 20);
+        engine.save();
+        return res.json({ ok: true });
+      }
       if (action === 'budget') {
         requireInput(known.has(id), 'Unknown agent');
         engine.budget(id, req.body.rate, req.body.cap);
@@ -139,7 +181,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
       } else if (action === 'test' || action === 'reconnect') {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
         requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
-        if (action === 'reconnect' && !id.startsWith('api:') && !delivery.get(id))
+        if (action === 'reconnect' && !id.startsWith('api:') && !id.startsWith('local:') && !delivery.get(id))
           delivery.subscribe({ agent: id, broadcasts: false });
         const stats = engine.statsFor(id);
         requireInput(

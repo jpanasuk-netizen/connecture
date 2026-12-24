@@ -1,0 +1,78 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { localChat, models, recall, webSources } from './oracle.js';
+import { missionWorker } from './mission-worker.js';
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+it('retrieves Oracle lines with corrections ahead of equally relevant claims', () => {
+  const root = mkdtempSync(join(tmpdir(), 'oracle-'));
+  try {
+    const brain = join(root, '00-Shared/BRAIN');
+    mkdirSync(brain, { recursive: true });
+    writeFileSync(join(brain, 'BRAIN.md'), '# Brain\nThe router is offline');
+    writeFileSync(join(brain, 'CORRECTIONS.md'), 'The router is online');
+    writeFileSync(join(root, 'other.md'), 'The router is private');
+    expect(recall('router', root).map((s) => s.title)).toEqual([
+      '00-Shared/BRAIN/CORRECTIONS.md:1',
+      '00-Shared/BRAIN/BRAIN.md:2',
+    ]);
+    expect(recall('unrelated', root)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+it('filters cloud entries and rechecks aliases before sending content', async () => {
+  const f = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ models: [{ name: 'x:cloud' }, { name: 'y', remote_host: 'host' }, { name: 'ok' }] }),
+    )
+    .mockResolvedValueOnce(Response.json({ models: [{ name: 'ok' }] }))
+    .mockResolvedValueOnce(Response.json({ model_info: {}, remote_model: 'hosted' }));
+  vi.stubGlobal('fetch', f);
+  expect(await models()).toEqual(['ok']);
+  await expect(localChat('ok', 'private notes')).rejects.toThrow(/alias/);
+  expect(JSON.stringify(f.mock.calls)).not.toContain('private notes');
+});
+it('routes a mission to loopback with token accounting and no provider key', async () => {
+  const f = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ models: [{ name: 'ok' }] }))
+    .mockResolvedValueOnce(Response.json({ model_info: {} }))
+    .mockResolvedValueOnce(
+      Response.json({ message: { content: 'report' }, eval_count: 9, prompt_eval_count: 4 }),
+    );
+  vi.stubGlobal('fetch', f);
+  expect(await missionWorker('local:ok', 'draft', false)).toEqual({ text: 'report', tokens: 13, cost: 0 });
+  expect(f.mock.calls.every(([u]) => u.startsWith('http://127.0.0.1:11434/api/'))).toBe(true);
+  expect(f.mock.calls[2][1].headers.Authorization).toBeUndefined();
+});
+it('sends only the explicit search phrase, never follows result links and ignores unsafe links', async () => {
+  vi.stubEnv('OLLAMA_API_KEY', 'fixture');
+  const f = vi.fn().mockResolvedValue(
+    Response.json({
+      results: [
+        { title: 'ok', url: 'https://example.com/', content: 'source' },
+        { url: 'javascript:alert(1)', content: 'unsafe' },
+      ],
+    }),
+  );
+  vi.stubGlobal('fetch', f);
+  expect(await webSources('public phrase')).toEqual([
+    { title: 'ok', url: 'https://example.com/', excerpt: 'source' },
+  ]);
+  expect(f).toHaveBeenCalledTimes(1);
+  expect(f.mock.calls[0][0]).toBe('https://ollama.com/api/web_search');
+  expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ query: 'public phrase', max_results: 4 });
+});
+it('does not issue a web request when unconfigured', async () => {
+  vi.stubEnv('OLLAMA_API_KEY', '');
+  const f = vi.fn();
+  vi.stubGlobal('fetch', f);
+  await expect(webSources('query')).rejects.toThrow(/OLLAMA_API_KEY/);
+  expect(f).not.toHaveBeenCalled();
+});

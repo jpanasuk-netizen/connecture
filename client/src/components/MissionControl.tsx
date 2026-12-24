@@ -1,3 +1,4 @@
+import {OracleResearch,type OracleState} from './OracleResearch';
 import { useEffect, useState, useRef } from 'react';
 
 type Agent = {
@@ -31,7 +32,7 @@ type Mission = {
   outputs: string[];
   error?: string;
 };
-type View = {
+type View = OracleState & {
   online: boolean;
   limit: number;
   memory: string;
@@ -155,6 +156,7 @@ export default function MissionControl() {
           Test all agents ({eligible.length})
         </button>
       </header>
+      <OracleResearch view={view} pending={pending} run={(id,args)=>send('research',id,args)} />
       {error && (
         <p role="alert" className="text-amber-300">
           {error}
@@ -351,7 +353,7 @@ export default function MissionControl() {
                     <div>
                       {a.ready
                         ? a.direct
-                          ? 'Direct API'
+                          ? a.id.startsWith('local:') ? 'Local Ollama' : 'Direct API'
                           : 'Bus configured'
                         : a.id === 'commandcode'
                           ? 'Check bus, key & model'

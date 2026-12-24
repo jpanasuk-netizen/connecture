@@ -1,3 +1,4 @@
+import type {Source} from './oracle.js';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../messages/db.js';
 
@@ -29,6 +30,7 @@ type Mission = {
   error?: string;
 };
 type State = {
+  research?:{question:string;query:string;model:string;sources:Source[];answer:string;at:number}[];
   missions: Mission[];
   stats: Record<string, Stats>;
   memory: string;
@@ -77,7 +79,7 @@ export class Missions {
     this.save();
   }
   // Charge attempts before dispatch. A restart must never refund an uncertain call.
-  async call(agent: string, prompt: string, probe: boolean) {
+  async call(agent: string, input: string | (()=>Promise<string>), probe: boolean) {
     requireInput(!this.busy.has(agent), 'Agent busy');
     const stats = this.statsFor(agent);
     const reserve = (stats.reserved ?? 0) + (stats.rate ?? 0);
@@ -90,6 +92,7 @@ export class Missions {
     this.busy.add(agent);
     const start = Date.now();
     try {
+      const prompt=typeof input==='string'?input:await input();
       const result = await this.worker(agent, prompt, probe);
       requireInput(result.text.trim(), 'Empty reply');
       if (typeof result.tokens === 'number' && Number.isSafeInteger(result.tokens) && result.tokens >= 0)
