@@ -1,10 +1,15 @@
+import { StudioPanel, Launcher, Social, studioTabs } from './StudioPanel';
+import type { Studio } from '../../../server/src/services/studio-data';
+import { reviewTargets } from './approval';
 import { Spending, DecisionRoom } from './DecisionRoom';
 import { useEffect, useState, useRef } from 'react';
 import type { HQ } from '../../../server/src/services/hq-data';
 import type { View } from './MissionControl';
 type Source = { title: string; excerpt: string; url?: string };
 type Plan = { goal: string; tasks: string[]; agents: string[]; duplicates: string[] };
-type Data = HQ & {
+export type Data = HQ & {
+  studio: Studio;
+  org: { seat: string; boss: string; department: string; role: string }[];
   schedule: Record<string, string>;
   queued: number;
   host?: { devices: string[]; reason: string; processes?: { servers: number; wow: boolean } };
@@ -25,6 +30,7 @@ type Data = HQ & {
 };
 const tabs = [
   'Overview',
+  ...studioTabs,
   'Decision Room',
   'Dispatch',
   'Floor',
@@ -66,6 +72,8 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
     [plan, preview] = useState<Plan>(),
     [hits, results] = useState<Source[]>(),
     [owner, assign] = useState('leo');
+  const [theme, themeSet] = useState(() => localStorage.getItem('cq-theme') ?? 'Navy');
+  const [hidden, setHidden] = useState<string[]>(() => JSON.parse(localStorage.getItem('cq-hidden') ?? '[]'));
   const seq = useRef(0);
   async function load() {
     const n = ++seq.current;
@@ -84,19 +92,50 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
     return () => clearInterval(timer);
   }, []);
   async function run(action: string, params: object = {}, file?: File) {
+    const plan = params as {
+      tasks?: string[];
+      agents?: string[];
+      goal?: string;
+      team?: string[];
+      text?: string;
+      attachment?: string;
+      parent?: string;
+      op?: string;
+    };
+    if (
+      action === 'start' &&
+      !reviewTargets(
+        plan.agents ?? [],
+        [plan.goal, ...(plan.tasks ?? [])].join('\n'),
+        'The goal, instructions and prior drafts will be shared.',
+      )
+    )
+      return;
+    if (
+      action === 'studio' &&
+      plan.op === 'say' &&
+      !reviewTargets(
+        plan.team ?? [],
+        [plan.text, plan.attachment].filter(Boolean).join('\n'),
+        plan.parent
+          ? 'Includes up to 800 characters of the selected reply.'
+          : 'Only this message and the shown attachment are shared.',
+      )
+    )
+      return;
     const priority = action === 'pause';
     if (!priority) wait(true);
     fail('');
     try {
       const url = file
         ? path + '/document?' + new URLSearchParams({ title: file.name, project })
-        : action === 'start'
+        : action === 'start' || action === 'studio'
           ? '/api/missions'
           : path;
       const response = await fetch(url, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
-        body: file ?? JSON.stringify({ action, ...params }),
+        body: file ?? JSON.stringify({ action, ...params, approved: true }),
       });
       if (response.status === 413) throw Error('Maximum file size is 8 MB.');
       const v = await response.json();
@@ -105,6 +144,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       if (action === 'start') preview(undefined);
       if (action === 'find') results(v.result);
       await Promise.all([load(), refresh()]);
+      return v.result ?? true;
     } catch (err) {
       fail(String(err));
     } finally {
@@ -148,7 +188,14 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
     </select>
   );
   return (
-    <section className="wire-panel overflow-hidden rounded-2xl border border-teal-400/20 bg-gradient-to-br from-teal-950/30 via-zinc-950 to-zinc-950 p-5">
+    <section
+      style={{
+        background: (
+          { Navy: '#081523', Cyan: '#042328', Gold: '#211b12', Black: '#090909' } as Record<string, string>
+        )[theme],
+      }}
+      className="wire-panel overflow-hidden rounded-2xl border border-teal-400/20 bg-gradient-to-br from-teal-950/30 via-zinc-950 to-zinc-950 p-5"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-widest text-teal-300">LightBringer / Desktop</p>
@@ -176,22 +223,35 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           : 'Pause cancels missions and blocks new Mission Control calls. Other services stay online.'}{' '}
         {h.gaming ? 'Schedules and benchmarks paused.' : ''}
       </p>
+      <Launcher
+        {...{ theme, hidden, tabs, show, run, h, view }}
+        setTheme={(v) => {
+          themeSet(v);
+          localStorage.setItem('cq-theme', v);
+        }}
+        setHidden={(v) => {
+          setHidden(v);
+          localStorage.setItem('cq-hidden', JSON.stringify(v));
+        }}
+      />
       <Spending h={h} run={run} name={name} />
       <nav className="my-4 flex flex-wrap gap-1 border-b border-zinc-800 pb-3">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            onClick={() => show(t)}
-            aria-pressed={t === tab}
-            className={
-              tab === t
-                ? 'rounded-lg bg-teal-300 px-3 py-2 font-semibold text-zinc-950'
-                : 'rounded-lg px-3 py-2 hover:bg-white/10'
-            }
-          >
-            {t}
-          </button>
-        ))}
+        {tabs
+          .filter((t) => !hidden.includes(t))
+          .map((t) => (
+            <button
+              key={t}
+              onClick={() => show(t)}
+              aria-pressed={t === tab}
+              className={
+                tab === t
+                  ? 'rounded-lg bg-teal-300 px-3 py-2 font-semibold text-zinc-950'
+                  : 'rounded-lg px-3 py-2 hover:bg-white/10'
+              }
+            >
+              {t}
+            </button>
+          ))}
       </nav>
       {error && (
         <p role="alert" className="mb-3 text-amber-300">
@@ -201,6 +261,9 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       {busy && <p role="status">Working…</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
         {tab === 'Decision Room' && <DecisionRoom view={view} run={run} paused={h.paused} />}
+        {studioTabs.includes(tab) && (
+          <StudioPanel key={tab} {...{ tab, h, view, run, project, choose, name, show }} />
+        )}
         {tab === 'Overview' && (
           <>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -724,53 +787,60 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         )}
         {tab === 'Watercooler' && (
           <>
-            <a href="#watercooler" className="text-teal-200 underline">Open full Watercooler feed</a>
-            <p>
-              Route a recent post into a human-gated internal ticket. Disagreements and escalations go to Leo.
-              No automated replies or posts.
-            </p>
-            <select
-              className={field}
-              aria-label="Help or discovery owner"
-              value={owner}
-              onChange={(e) => assign(e.target.value)}
-            >
-              {view.agents
-                .filter((a) => !a.direct)
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-            </select>
-            {h.posts.map((p) => {
-              const ticket = h.discussions.find((d) => d.post === p.id);
-              return (
-                <div key={p.id} className={tile}>
-                  <b>
-                    {p.handle} · {p.created_at}
-                  </b>
-                  <p className="whitespace-pre-wrap">{p.text}</p>
-                  {ticket ? (
-                    <p>
-                      {ticket.kind} · {ticket.ticket}
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {['Help', 'Discovery', 'Conflict', 'Escalate'].map((kind) => (
-                        <button
-                          key={kind}
-                          className={btn}
-                          onClick={() => run('discuss', { id: p.id, kind, owner })}
-                        >
-                          {kind} → {['Conflict', 'Escalate'].includes(kind) ? 'Leo' : name(owner)}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+            <a href="#watercooler" className="text-teal-200 underline">
+              Open full Watercooler feed
+            </a>
+            <Social {...{ h, run, view }} />
+            <details>
+              <summary>Route a post into a ticket</summary>
+              <p>
+                Route a recent post into a human-gated internal ticket. Disagreements and escalations go to
+                Leo. No automated replies or posts.
+              </p>
+              <select
+                className={field}
+                aria-label="Help or discovery owner"
+                value={owner}
+                onChange={(e) => assign(e.target.value)}
+              >
+                {view.agents
+                  .filter((a) => !a.direct)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </select>
+
+              {h.posts.map((p) => {
+                const ticket = h.discussions.find((d) => d.post === p.id);
+                return (
+                  <div key={p.id} className={tile}>
+                    <b>
+                      {p.handle} · {p.created_at}
+                    </b>
+                    <p className="whitespace-pre-wrap">{p.text}</p>
+                    {ticket ? (
+                      <p>
+                        {ticket.kind} · {ticket.ticket}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {['Help', 'Discovery', 'Conflict', 'Escalate'].map((kind) => (
+                          <button
+                            key={kind}
+                            className={btn}
+                            onClick={() => run('discuss', { id: p.id, kind, owner })}
+                          >
+                            {kind} → {['Conflict', 'Escalate'].includes(kind) ? 'Leo' : name(owner)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </details>
             {!h.posts.length && <p>No local posts yet.</p>}
           </>
         )}

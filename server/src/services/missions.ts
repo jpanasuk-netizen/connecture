@@ -1,3 +1,4 @@
+import { emptyStudio, type Studio } from './studio-data.js';
 import { emptyHQ, type Entry, type HQ } from './hq-data.js';
 import type { Source } from './oracle.js';
 import { randomUUID } from 'node:crypto';
@@ -45,6 +46,7 @@ type Mission = {
   error?: string;
 };
 type State = {
+  studio?: Studio;
   hq?: HQ;
   priority?: { at: number; answer: string };
   nightly?: boolean;
@@ -82,6 +84,9 @@ export function requireInput(ok: unknown, message: string): asserts ok {
 
 export class Missions {
   readonly state: State;
+  get studio() {
+    return (this.state.studio ??= emptyStudio());
+  }
   get hq() {
     return (this.state.hq ??= emptyHQ());
   }
@@ -135,6 +140,7 @@ export class Missions {
     return this.hq.meter;
   }
   get remaining() {
+    if (this.studio.offline) return 0;
     return Math.max(0, (this.hq.dailyRemote ?? 25) - this.meter().calls);
   }
   readonly busy = new Set<string>();
@@ -148,6 +154,12 @@ export class Missions {
     this.state = row
       ? JSON.parse(row.data)
       : { missions: [], stats: {}, memory: '', providers: [], limit: 100 };
+    for (const room of this.studio.rooms)
+      for (const msg of room.posts)
+        if (msg.status === 'sending') {
+          msg.status = 'failed';
+          msg.text = 'Interrupted by restart. Check delivery before resending.';
+        }
     for (const row of this.hq.ledger ?? [])
       if (row.status === 'running') {
         row.status = 'interrupted';
@@ -184,16 +196,21 @@ export class Missions {
     record?: (usage?: Usage) => void,
     background = false,
     valid = () => true,
+    projectId?: string,
   ) {
     const local = agent.startsWith('local:');
     const generation = this.generation;
     const allowed = () =>
-      generation === this.generation && !this.hq.paused && (!background || !this.hq.gaming) && valid();
+      generation === this.generation &&
+      (local || !this.studio.offline) &&
+      !this.hq.paused &&
+      (!background || !this.hq.gaming) &&
+      valid();
     requireInput(allowed(), 'Work paused or cancelled');
     if (local) await this.acquire(background);
     try {
       requireInput(allowed(), 'Work paused or cancelled');
-      return await this.execute(agent, input, probe, record, allowed);
+      return await this.execute(agent, input, probe, record, allowed, projectId);
     } finally {
       if (local) this.release();
     }
@@ -204,6 +221,7 @@ export class Missions {
     probe: boolean,
     record: ((usage?: Usage) => void) | undefined,
     allowed: () => boolean,
+    projectId?: string,
   ) {
     requireInput(!this.busy.has(agent), 'Agent busy');
     const stats = this.statsFor(agent);
@@ -214,6 +232,16 @@ export class Missions {
       requireInput(this.remaining > 0, 'Daily remote call limit reached');
       requireInput(!stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
       requireInput(stats.calls < this.state.limit, 'Agent call budget exhausted');
+      if (projectId) {
+        const project = this.hq.projects.find((p) => p.id === projectId);
+        requireInput(project, 'Unknown project');
+        const used = project.remoteUsed ?? 0;
+        requireInput(
+          project.remoteLimit === undefined || used < project.remoteLimit,
+          'Project remote call budget exhausted',
+        );
+        project.remoteUsed = used + 1;
+      }
       stats.reserved = reserve;
       meter.calls++;
       meter.unpriced++;
@@ -301,7 +329,10 @@ export class Missions {
       'Enter a goal of 1–1000 characters',
     );
     requireInput(
-      agents.length >= 2 && agents.length <= 5 && new Set(agents).size === agents.length,
+      agents.length >= 2 &&
+        agents.length <= 5 &&
+        (new Set(agents).size === agents.length ||
+          (!!tasks && !boardroom && agents.every((a, i) => a !== agents[i - 1]))),
       'Choose 2–5 distinct agents',
     );
     requireInput(
@@ -414,6 +445,7 @@ export class Missions {
           undefined,
           false,
           () => m.state === 'running',
+          m.project,
         );
         if (m.state !== 'running') return;
         m.outputs.push(text);

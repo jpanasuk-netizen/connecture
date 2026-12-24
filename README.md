@@ -906,3 +906,16 @@ The desktop starts in manual mode. Previously saved schedules stay dormant unles
 * Open Decision Room to compare submissions. The optional local evidence check uses one Loyal request with excerpts of available evidence. A decision is a local record. Exported JSON can include private notes, replies and vault excerpts.
 * LightBringer checks active, visible Command Code, Kiro, Hermes, Muse CLI, Muse for Windows, Muse.ai web, OpenAI, ChatGPT, Grok and configured Grok bot seats. Only missing registrations are added. This does not install clients or enable paid provider credentials. The OpenAI API remains independent of its bus seat.
 * The main Watercooler button opens the home feed and refreshes the latest 40 posts every eight seconds while visible. The operator can route selected posts to internal tickets from the HQ Watercooler tab.
+
+### Desktop workspace in Mission Control
+
+Open the local desktop's Missions tab. Ctrl+K searches across HQ and opens tabs. Use Customize HQ for themes and tab visibility. Map replays a rolling sample of archived traffic. A listed seat or animated line does not verify current availability.
+
+- Rooms store messages in the local Mission Control database. Check specific recipients to request up to five advisory replies. A typed mention alone does nothing. Selected recipients receive the message, quoted excerpt and attachment preview. Bus recipients may receive data through shared infrastructure. Keep private vault material local.
+- Memory stores editable notes separately from Obsidian. Keyword search includes room text and indexed documents. Optional local semantic ranking embeds up to 48 candidate snippets from notes, roles, projects, missions, research and Oracle on demand. Ask Loyal sends up to five snippets to the local model. No model download or background indexing is required.
+- War Room tracks cards and project history. Optional lifetime remote attempt limits apply to linked rooms and mission steps from this version onward. Zero blocks those remote calls. Global limits still apply. Local inference has no token budget here, though hardware and model context still limit individual requests.
+- Handoffs pass drafts through two to five steps. A reviewer may return after another agent. Retest is an advisory instruction. Verify test execution independently. Gallery previews documents and exports mission snapshots that can include sensitive notes.
+- Watercooler shows the recent feed and links to the full page. Stars, comments, links and pins are local annotations. Summaries require a click.
+- Work offline blocks new Mission Control remote inference and web research. Requests already sent can finish. This does not disconnect the machine or stop other services. Pause cancels mission work. Remote estimates are approximate. The local control API now requires approved=true for remote dispatch, retries and probes after recipient review.
+
+Back up messages.db and service configuration before upgrading. Run npm ci and npm run build, restart connecture-api, then refresh the desktop. Existing Loyal, HermesVault and WSL search configuration is reused.

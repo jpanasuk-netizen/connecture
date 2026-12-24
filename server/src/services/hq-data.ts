@@ -1,4 +1,12 @@
-export type Project = { id: string; title: string; due: string; notes: string; created: number };
+export type Project = {
+  remoteLimit?: number;
+  remoteUsed?: number;
+  id: string;
+  title: string;
+  due: string;
+  notes: string;
+  created: number;
+};
 export type Entry = {
   agent: string;
   task: string;

@@ -85,6 +85,10 @@ export function missionRouter(db: Database, origins: Set<string>) {
     checked = 0,
     online = false;
   async function refresh() {
+    if (engine.studio.offline) {
+      online = false;
+      return;
+    }
     if (Date.now() - checked < 10000) return;
     checked = Date.now();
     try {
@@ -204,6 +208,23 @@ export function missionRouter(db: Database, origins: Set<string>) {
     try {
       const { action, id, goal, agents, share, memory, limit } = req.body ?? {};
       const known = roster(await models());
+      if (action === 'studio') return res.json({ ok: true, result: await hq.studio(req.body, known) });
+      const targets =
+        action === 'start' && Array.isArray(agents)
+          ? agents
+          : action === 'retry'
+            ? (state.missions.find((m) => m.id === id)?.agents ?? [])
+            : ['test', 'reconnect'].includes(action)
+              ? [id]
+              : [];
+      if (targets.some((a: unknown) => typeof a === 'string' && !a.startsWith('local:')))
+        requireInput(req.body.approved === true && !engine.studio.offline, 'Review remote recipients first');
+      if (engine.studio.offline)
+        requireInput(
+          !['registerEngineering', 'check'].includes(action) &&
+            !(action === 'research' && req.body.query?.trim()),
+          'Offline mode',
+        );
       if (action === 'registerEngineering') {
         requireInput(process.env.CONNECTURE_LOYAL === '1', 'LightBringer only');
         await registerEngineering();
@@ -270,7 +291,10 @@ export function missionRouter(db: Database, origins: Set<string>) {
             id,
             async () => {
               if (oracle === true) sources.push(...recall(question));
-              if (query.trim()) sources.push(...(await webSources(query.trim())));
+              if (query.trim()) {
+                requireInput(!engine.studio.offline, 'Offline mode');
+                sources.push(...(await webSources(query.trim())));
+              }
               requireInput(
                 !(oracle === true || query.trim()) || sources.length,
                 'No matching Oracle passages. Try a more specific term.',
