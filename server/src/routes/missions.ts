@@ -1,7 +1,7 @@
 import { NoLoyalAnswer, hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
 import { Router } from 'express';
 import type { Database } from '../messages/db.js';
-import { Missions, InputError, requireInput } from '../services/missions.js';
+import { type Usage, Missions, InputError, requireInput } from '../services/missions.js';
 import { missionWorker } from '../services/mission-worker.js';
 import { SEATS, seatKey } from '../services/seats.js';
 import { busAgents, busConfig, busRead } from '../services/aibus.js';
@@ -128,6 +128,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
         );
         requireInput(typeof query === 'string' && query.length <= 300, 'Invalid search phrase');
         const sources: Source[] = [];
+        const started = Date.now();
+        let usage: Usage | undefined;
         let evidenceOnly = false;
         const answer = await engine.call(
           id,
@@ -141,18 +143,19 @@ export function missionRouter(db: Database, origins: Set<string>) {
             return [
               'Research question:',
               question,
-              'Use the following evidence. Cite [1], [2] etc. where supported. Prefer CORRECTIONS for conflicting house facts. Flag missing evidence.',
+              'Use the following evidence. Cite [1], [2] etc. where supported. Prefer CORRECTIONS for conflicting house facts. Name each seat and its responsibilities when asked about ownership. List specific gated actions for approval questions. Preserve STALE labels and last-verified dates. Attribute claims to the numbered source itself, never an index pointer. Flag missing evidence.',
               ...sources.map((s, i) => '[' + (i + 1) + '] ' + JSON.stringify(s)),
             ].join('\n');
           },
           false,
+          (value) => { usage = value; },
         ).catch((error: unknown) => {
           if (!(error instanceof NoLoyalAnswer) || !sources.length) throw error;
           evidenceOnly = true;
           return error.message;
         });
         state.research = [
-          { question, query, model: id.slice(6), answer, evidenceOnly, sources, at: Date.now() },
+          { question, query, model: id.slice(6), answer, evidenceOnly, sources, usage, elapsedMs: Date.now() - started, at: Date.now() },
           ...(state.research ?? []),
         ].slice(0, 20);
         engine.save();

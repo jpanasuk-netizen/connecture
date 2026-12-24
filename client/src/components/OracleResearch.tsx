@@ -9,6 +9,8 @@ export type OracleState = {
     query: string;
     answer: string;
     evidenceOnly?: boolean;
+    elapsedMs?: number;
+    usage?: {promptTokens?:number; completionTokens?:number; reportedTotal?:number; finishReason?:string};
     at: number;
     sources: { title: string; excerpt: string; url?: string }[];
   }[];
@@ -154,6 +156,17 @@ export function OracleResearch({
           <p className="my-2 text-xs text-zinc-400">
             {r.model} · {new Date(r.at).toLocaleString()} {r.query && ' · Search · ' + r.query}
           </p>
+          {r.elapsedMs != null && <p className="mb-2 text-xs text-zinc-400">
+            {(r.elapsedMs / 1000).toFixed(2)} s
+            {r.usage && <> · Prompt {r.usage.promptTokens ?? '—'} · Completion {r.usage.completionTokens ?? '—'}
+              {' · '}Reported total {r.usage.reportedTotal ?? '—'} · Finish {r.usage.finishReason ?? 'unknown'}
+              {r.usage.promptTokens != null && r.usage.completionTokens != null && r.usage.reportedTotal != null &&
+                r.usage.promptTokens + r.usage.completionTokens !== r.usage.reportedTotal &&
+                <strong className="text-amber-300"> · Token counts disagree</strong>}
+            </>}
+          </p>}
+          {r.sources.some(s => !s.url && /\bSTALE\b/i.test(s.excerpt)) &&
+            <p className="text-amber-300">A source marks information as stale. Check the verification date before relying on it.</p>}
           {r.evidenceOnly && <strong role="status" className="text-amber-300">Sources only · No model answer</strong>}
           <p className="whitespace-pre-wrap break-words">{r.answer}</p>
           {r.sources.map((s, j) => (
@@ -161,7 +174,7 @@ export function OracleResearch({
               <summary className="cursor-pointer break-words">
                 [{j + 1}] {s.title}
               </summary>
-              <p className="my-2 break-words">{s.excerpt}</p>
+              <p className="my-2 whitespace-pre-wrap break-words">{s.excerpt}</p>
               {s.url && (
                 <a
                   className="break-all text-teal-200 underline"

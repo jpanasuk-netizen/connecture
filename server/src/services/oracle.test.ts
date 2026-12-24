@@ -146,3 +146,29 @@ it.each([['length', ''], ['stop', '<think>unfinished'], ['length', 'partial answ
     await expect(localChat(LOYAL, 'hardware?')).rejects.toBeInstanceOf(NoLoyalAnswer);
   },
 );
+
+it('keeps fleet ownership tables, approval lists and dated lab caveats together', () => {
+  const root = mkdtempSync(join(tmpdir(), 'brain-'));
+  try {
+    const dir = join(root, '00-Shared/BRAIN');
+    mkdirSync(dir, {recursive:true});
+    writeFileSync(join(dir,'BRAIN.md'),'FLEET.md covers responsibilities');
+    writeFileSync(join(dir,'FLEET.md'),'| Seat | Inbox | Owns | Never |\n|---|---|---|---|\n| Leo | leo | Dispatch | Billing |\n\n## End');
+    writeFileSync(join(dir,'CANON.md'),'## 3. Gates\n1. Send and spend\n2. Publish\n## 5. Lab\nRTX 4070\nSTALE 2026-08-25');
+    expect(recall('Who owns which responsibilities in our AI agent fleet?',root)[0].excerpt).toContain('Dispatch');
+    const gates = recall('What are the standing human approval gates?',root)[0];
+    expect(gates.excerpt).toContain('Publish');
+    expect(gates.excerpt).not.toContain('4070');
+    expect(recall('RTX 4070 local lab',root)[0].excerpt).toContain('STALE 2026-08-25');
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
+it('records the raw Loyal total separately from measured prompt and completion counts', async () => {
+  vi.stubEnv('CONNECTURE_LOYAL','1');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','0');
+  const {LOYAL} = await import('./oracle.js');
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json({status:'ok'}))
+    .mockResolvedValueOnce(Response.json({choices:[{finish_reason:'stop',message:{content:'answer'}}],
+      usage:{prompt_tokens:488,completion_tokens:265,total_tokens:787}})));
+  expect(await localChat(LOYAL,'test')).toMatchObject({tokens:753,usage:{
+    promptTokens:488,completionTokens:265,reportedTotal:787,finishReason:'stop'}});
+});

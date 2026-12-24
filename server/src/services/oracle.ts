@@ -55,16 +55,31 @@ export function recall(question: string, root = oracleRoot()): Source[] {
       ),
   );
   const rows = [];
+  const fleet = /\b(fleet|roster|seats|responsibilities|who owns|agents)\b/i.test(question);
+  const gates = /\b(gates?|approval|permission|requires? consent)\b/i.test(question);
+  const lab = /\b(lab|4070|lightbringer)\b/i.test(question);
   for (const name of notes) {
     const path = folder + name + '.md';
     if (!existsSync(resolve(root, path))) continue;
     const { content } = readNoteFile(root, resolveInVault(root, path));
     const lines = content.split('\n');
     for (const [i, line] of lines.entries()) {
+      // Rank whole ownership tables and relevant CANON sections above index pointers.
+      const table = fleet && name === 'FLEET' && /^\s*\|\s*Seat\s*\|.*\|\s*Owns\s*\|/i.test(line);
+      const section = name === 'CANON' && /^#{1,4}\s/.test(line) &&
+        ((gates && /\bgates?\b/i.test(line)) || (lab && /\blab\b/i.test(line)));
+      if (table || section) {
+        let end = i + 1;
+        while (end < lines.length && (table ? /^\s*\|/.test(lines[end]) : !/^#{1,4}\s/.test(lines[end]))) end++;
+        while (end > i + 1 && !lines[end - 1].trim()) end--;
+        const excerpt = lines.slice(i, end).join('\n');
+        rows.push({score: 100, title: path + ':' + (i + 1) + '-' + end, excerpt: excerpt.slice(0, 4000)});
+        continue;
+      }
       if (line.trim().length < 10) continue;
       const matches = [...words].filter((w) => line.toLowerCase().includes(w));
       if (!matches.length) continue;
-      const score = matches.length + (name === 'CORRECTIONS' ? 0.75 : 0);
+      const score = matches.length - (name === 'BRAIN' && line.includes('.md') ? 3 : 0) + (name === 'CORRECTIONS' ? 0.75 : 0);
       rows.push({ score, title: path + ':' + (i + 1), excerpt: line.trim().slice(0, 600) });
     }
   }
@@ -140,7 +155,7 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
       requireInput(r.ok, 'Loyal returned HTTP ' + r.status);
       const body = await r.json() as {
         choices?: { finish_reason?: string; message?: { content?: string } }[];
-        usage?: { total_tokens?: number };
+        usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number };
       };
       const choice = body.choices?.[0];
       // Only save complete, public answer content. Never use reasoning fields.
@@ -154,7 +169,17 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
       if (!text || /<\/?think>/i.test(text)) {
         throw new NoLoyalAnswer('Loyal returned no final answer. Check the llama-server thinking settings.');
       }
-      return { text, tokens: body.usage?.total_tokens, cost: 0 };
+      const promptTokens = body.usage?.prompt_tokens;
+      const completionTokens = body.usage?.completion_tokens;
+      const sum = typeof promptTokens === 'number' && typeof completionTokens === 'number'
+        ? promptTokens + completionTokens : undefined;
+      return {
+        text, tokens: sum ?? body.usage?.total_tokens, cost: 0,
+        ...((sum !== undefined || choice?.finish_reason) && { usage: {
+          promptTokens, completionTokens, reportedTotal: body.usage?.total_tokens,
+          finishReason: choice?.finish_reason,
+        }}),
+      };
     } catch (e) {
       if (e instanceof InputError) throw e;
       throw new InputError('Loyal chat failed on port 8095. Check llama-server logs and context size.');
