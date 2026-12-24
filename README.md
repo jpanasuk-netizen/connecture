@@ -732,3 +732,38 @@ company page links there too. This is a local owner console. Keep it off the pub
    checks and failed attempts count. Unknown charges stay unpriced. Estimates
    cannot enforce an actual invoice ceiling. Set billing limits with the
    provider for that. Other Connecture traffic is outside these counters.
+
+### Oracle and local research
+
+Clone [Oracle](https://github.com/jpanasuk-netizen/oracle) beside Connecture
+from the Connecture root if you don't already have a checkout.
+
+```sh
+git clone --depth 1 https://github.com/jpanasuk-netizen/oracle.git ../oracle
+```
+
+For a different location set `CONNECTURE_ORACLE_ROOT` to the checkout root
+containing `00-Shared/BRAIN`. Connecture reads the checkout as it exists on disk.
+It does not pull changes, write notes or run scripts from Oracle.
+
+1. Run Ollama with a local chat model on the same machine as the server.
+   Use `ollama list` to check installed models. Connecture uses
+   `http://127.0.0.1:11434`. Cloud entries and remote aliases are excluded.
+   For local-only inference, disable cloud features in the Ollama daemon.
+2. Open Mission Control → Oracle · Local research. Try asking
+   “What does CANON record about the RTX 4070 local lab?” Review the numbered
+   evidence below the report. The reader ranks matching lines from BRAIN,
+   CORRECTIONS, CANON, FLEET, SPECIALISTS, MOTION_WITH_RECEIPTS, RUNBOOK
+   and STANDING. It gives corrections a boost. Missing matches are possible.
+3. Optional web access requires an [Ollama API key](https://ollama.com/settings/keys)
+   in the server environment as `OLLAMA_API_KEY`. Restart Connecture.
+   Enable search per request and enter a separate public phrase. Connecture
+   sends that phrase and a four-result limit to Ollama Search. It passes
+   excerpts to the model locally. It never visits result URLs automatically.
+   Search may incur charges outside the inference budget.
+4. Reports, questions, search phrases and source excerpts persist locally
+   in the Messages database for the last 20 runs. Model citations can be wrong.
+   Check source text before acting. Only the local console receives reports.
+   Regular missions also list Ollama models as direct workers. Their outputs
+   may pass to the next agent or the shared bus. Regular missions do not
+   automatically access Oracle or web search.

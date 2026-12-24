@@ -1,3 +1,4 @@
+import {localChat} from './oracle.js';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { busRead, type BusMessage, type BusPost } from './aibus.js';
@@ -71,7 +72,8 @@ export const missionWorker: Worker = async (agent, prompt, probe) => {
   const nonce = thread.slice(0, 8);
   if (probe) prompt = 'Respond with only this code: ' + nonce;
   let result: Result;
-  if (agent.startsWith('api:')) result = await provider(agent, prompt);
+  if(agent.startsWith('local:')) result=await localChat(agent.slice(6),prompt);
+  else if (agent.startsWith('api:')) result = await provider(agent, prompt);
   else {
     const command = agent === 'commandcode';
     const key = process.env.COMMANDCODE_API_KEY,

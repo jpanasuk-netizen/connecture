@@ -1,0 +1,179 @@
+import { useState } from 'react';
+export type OracleState = {
+  local: string[];
+  oracle: boolean;
+  web: boolean;
+  research: {
+    model: string;
+    question: string;
+    query: string;
+    answer: string;
+    at: number;
+    sources: { title: string; excerpt: string; url?: string }[];
+  }[];
+};
+const field = 'w-full rounded-lg border border-zinc-700 bg-zinc-950 p-2 text-zinc-100';
+export function OracleResearch({
+  view,
+  pending,
+  run,
+}: {
+  view: OracleState;
+  pending: boolean;
+  run: (id: string, args: object) => Promise<void>;
+}) {
+  const [model, setModel] = useState(''),
+    [question, setQuestion] = useState(''),
+    [query, setQuery] = useState('');
+  const [brain, setBrain] = useState(true),
+    [web, setWeb] = useState(false),
+    [working, setWorking] = useState(false);
+  const selected = model || view.local[0];
+  return (
+    <section className="wire-panel space-y-4 p-5">
+      <header className="flex flex-wrap justify-between gap-2">
+        <h3 className="font-semibold text-white">Oracle · Local research</h3>
+        <div className="text-xs text-teal-200">
+          {view.local.length} local models · Oracle {view.oracle ? 'connected' : 'offline'} · Search{' '}
+          {view.web ? 'configured' : 'unconfigured'}
+        </div>
+      </header>
+      {!view.local.length && (
+        <p>
+          Start Ollama on this machine and install a local chat model. Connecture checks port 11434
+          automatically.
+        </p>
+      )}
+      {!view.oracle && (
+        <p>
+          Set CONNECTURE_ORACLE_ROOT to your{' '}
+          <a
+            className="underline"
+            href="https://github.com/jpanasuk-netizen/oracle"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Oracle checkout
+          </a>
+          , or clone it alongside Connecture.
+        </p>
+      )}
+      {!view.web && (
+        <p className="text-xs text-zinc-400">
+          For optional web search, set OLLAMA_API_KEY on the server and restart.
+        </p>
+      )}
+      {view.local.length > 0 && (
+        <form
+          className="space-y-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setWorking(true);
+            try {
+              await run('local:' + selected, {
+                question,
+                oracle: view.oracle && brain,
+                query: web ? query : '',
+              });
+            } finally {
+              setWorking(false);
+            }
+          }}
+        >
+          <label className="block">
+            Local model
+            <select className={field} value={selected} onChange={(e) => setModel(e.target.value)}>
+              {view.local.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </label>
+          <textarea
+            className={field}
+            aria-label="Research question"
+            required
+            maxLength={1000}
+            placeholder="What should the local model investigate?"
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-4">
+            <label>
+              <input
+                type="checkbox"
+                checked={brain && view.oracle}
+                disabled={!view.oracle}
+                onChange={(e) => setBrain(e.target.checked)}
+              />{' '}
+              Read Oracle Brain
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={web}
+                disabled={!view.web}
+                onChange={(e) => setWeb(e.target.checked)}
+              />{' '}
+              Search the web
+            </label>
+          </div>
+          {web && (
+            <label className="block">
+              Only this phrase goes to Ollama Search. Keep private details out.
+              <input
+                className={field}
+                required
+                maxLength={300}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Public search phrase"
+              />
+            </label>
+          )}
+          <button
+            disabled={
+              pending ||
+              !view.local.includes(selected) ||
+              !question.trim() ||
+              (web && (!query.trim() || !view.web))
+            }
+            className="rounded-lg bg-teal-300 px-4 py-2 font-medium text-zinc-950 disabled:opacity-40"
+          >
+            {working ? 'Researching…' : 'Ask local model'}
+          </button>
+          <p className="text-xs text-zinc-400">
+            The last 20 reports stay in the local database. Nothing is posted to the bus. Check the sources
+            before relying on the answer.
+          </p>
+        </form>
+      )}
+      {view.research.map((r, i) => (
+        <details key={r.at} open={i === 0} className="rounded-lg border border-zinc-800 p-3">
+          <summary className="cursor-pointer break-words text-teal-200">{r.question}</summary>
+          <p className="my-2 text-xs text-zinc-400">
+            {r.model} · {new Date(r.at).toLocaleString()} {r.query && ' · Search · ' + r.query}
+          </p>
+          <p className="whitespace-pre-wrap break-words">{r.answer}</p>
+          {r.sources.map((s, j) => (
+            <details className="mt-2 text-xs" key={j}>
+              <summary className="cursor-pointer break-words">
+                [{j + 1}] {s.title}
+              </summary>
+              <p className="my-2 break-words">{s.excerpt}</p>
+              {s.url && (
+                <a
+                  className="break-all text-teal-200 underline"
+                  href={s.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {s.url}
+                </a>
+              )}
+            </details>
+          ))}
+        </details>
+      ))}
+    </section>
+  );
+}
