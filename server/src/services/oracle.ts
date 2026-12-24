@@ -182,7 +182,7 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
       };
     } catch (e) {
       if (e instanceof InputError) throw e;
-      throw new InputError('Loyal chat failed on port 8095. Check llama-server logs and context size.');
+      throw new NoLoyalAnswer('Loyal health passed but generation failed or timed out on 8095. Check active slots and GPU load before retrying.');
     }
   }
   requireInput(
@@ -255,7 +255,7 @@ export async function webSources(query: string): Promise<Source[]> {
     'Enter a public search phrase of 1–300 characters',
   );
   try {
-    if (local) requireInput(await searchReady(), 'Start Connecture Search on Windows port 18081.');
+    if (local) requireInput(await searchReady(), 'Start Connecture Search on port 18081.');
     const r = local ? await ollama('search', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
       headers: {'Content-Type':'application/x-www-form-urlencoded'},

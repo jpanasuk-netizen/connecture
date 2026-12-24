@@ -24,6 +24,9 @@ export function windowsArgs(op: Operation) {
 }
 
 export function ollama(op: Operation, init: RequestInit): Promise<Response> {
+  // Search runs alongside the API in Ubuntu. Loyal still lives on Windows.
+  if ((op === 'searchConfig' || op === 'search') && process.env.CONNECTURE_SEARCH_WINDOWS !== '1')
+    return fetch(url(op), init);
   if (process.env.CONNECTURE_WINDOWS_OLLAMA !== '1') return fetch(url(op), init);
   return new Promise((resolve, reject) => {
     const child = execFile('/mnt/c/Windows/System32/curl.exe', windowsArgs(op),
