@@ -1,0 +1,31 @@
+export type Project = { id: string; title: string; due: string; notes: string; created: number };
+export type HQ = {
+  paused: boolean;
+  gaming: boolean;
+  hours: number[];
+  runs: Record<string, string>;
+  events: { at: number; detail: string; agent?: string; ms?: number; ok?: boolean }[];
+  reports: { at: number; title: string; answer: string }[];
+  reviews: { id: string; proposal: string; review: string; status: string; at: number }[];
+  projects: Project[];
+  revenue: { id: string; cents: number; receipt: string; at: number }[];
+  trials: { at: number; task: string; agent: string; answer: string; ms: number; pass: boolean | null }[];
+  radar: { at: number; query: string; sources: { title: string; url?: string; excerpt: string }[] }[];
+  discussions: { post: string; ticket: string; kind: string; at: number }[];
+  ratings: { id: string; accuracy: number; evidence: number; proof: string }[];
+};
+export const emptyHQ = (): HQ => ({
+  paused: false,
+  gaming: false,
+  hours: [],
+  runs: {},
+  events: [],
+  reports: [],
+  reviews: [],
+  projects: [],
+  revenue: [],
+  trials: [],
+  radar: [],
+  discussions: [],
+  ratings: [],
+});
