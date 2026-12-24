@@ -76,3 +76,20 @@ it('does not issue a web request when unconfigured', async () => {
   await expect(webSources('query')).rejects.toThrow(/OLLAMA_API_KEY/);
   expect(f).not.toHaveBeenCalled();
 });
+
+it('prefers a known loaded model without inventing a loyal model tag', async () => {
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA', '0');
+  vi.stubEnv('CONNECTURE_PREFERRED_MODEL', 'second:latest');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    models: [{name:'first:latest'}, {name:'second:latest'}],
+  })));
+  expect(await models()).toEqual(['second:latest','first:latest']);
+});
+
+it('restricts Windows transport to loopback and passes prompts on stdin', async () => {
+  const { windowsArgs } = await import('./ollama-transport.js');
+  expect(windowsArgs('chat')).toContain('@-');
+  expect(windowsArgs('chat').at(-1)).toBe('http://127.0.0.1:11434/api/chat');
+  expect(windowsArgs('tags')).not.toContain('@-');
+  expect(windowsArgs('ps')).not.toContain('-L');
+});

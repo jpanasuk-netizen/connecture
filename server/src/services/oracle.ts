@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { readNoteFile, resolveInVault } from './vault.js';
 import { InputError, requireInput, type Result } from './missions.js';
 
-const endpoint = 'http://127.0.0.1:11434/api/';
+import { ollama } from './ollama-transport.js';
 const folder = '00-Shared/BRAIN/';
 const notes = [
   'BRAIN',
@@ -75,12 +75,12 @@ export function recall(question: string, root = oracleRoot()): Source[] {
 }
 export async function models(): Promise<string[]> {
   try {
-    const r = await fetch(endpoint + 'tags', { redirect: 'error', signal: AbortSignal.timeout(1800) });
+    const r = await ollama('tags', { redirect: 'error', signal: AbortSignal.timeout(1800) });
     if (!r.ok) return [];
     const data = (await r.json()) as {
       models: { name: string; remote_host?: string; remote_model?: string }[];
     };
-    return data.models
+    const names = data.models
       .filter(
         (m) =>
           !m.remote_host &&
@@ -90,6 +90,10 @@ export async function models(): Promise<string[]> {
           !/(?:-|:)cloud(?:$|:)/i.test(m.name),
       )
       .map((m) => m.name);
+    const preferred = process.env.CONNECTURE_PREFERRED_MODEL;
+    return preferred && names.includes(preferred)
+      ? [preferred, ...names.filter(name => name !== preferred)]
+      : names;
   } catch {
     return [];
   }
@@ -99,7 +103,7 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
     (await models()).includes(model),
     'Local model unavailable. Check Ollama and installed models.',
   );
-  const info = await fetch(endpoint + 'show', {
+  const info = await ollama('show', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(5000),
@@ -112,7 +116,7 @@ export async function localChat(model: string, prompt: string): Promise<Result> 
     meta.model_info && !meta.remote_host && !meta.remote_model,
     'Select a locally installed model, not a remote alias.',
   );
-  const r = await fetch(endpoint + 'chat', {
+  const r = await ollama('chat', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(120000),
