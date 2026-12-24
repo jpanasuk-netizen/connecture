@@ -237,6 +237,7 @@ function seedHouse(): StaypleState {
 function addMissingSeats(employees: Employee[]): boolean {
   const present = new Set(employees.map(emp => seatKey(emp.busName ?? '')));
   const defaults: Record<string, [Harness, string, string]> = {
+    loyal: ['local', 'Local research', 'Engineering'],
     commandcode: ['commandcode', 'Provider API', 'Engineering'],
     freebuff: ['local', 'Desk UI / Kalshi', 'Ops'],
     cursor: ['claude-code', 'Editor', 'Engineering'],

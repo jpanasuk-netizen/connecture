@@ -10,6 +10,7 @@ export interface SeatSpec {
 }
 
 export const SEATS: SeatSpec[] = [
+  { seat: 'loyal', label: 'Loyal 6GB', aliases: ['loyal', 'loyal 6gb'] },
   { seat: 'commandcode', label: 'Command Code', aliases: ['command code', 'commandcode'] },
   { seat: 'islo', label: 'Islo', aliases: ['islo'] },
   ...MUSE_SEATS,

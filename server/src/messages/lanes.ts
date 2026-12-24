@@ -23,6 +23,7 @@ export type LaneKind =
   /** Typed into the member's own chat in the Grok Bot app. */
   | 'grok'
   /** Command Code's Provider API. */
+  | 'loyal'
   | 'commandcode'
   /** Known to be unreachable. The chat says so. */
   | 'down'
@@ -46,6 +47,7 @@ const SENTENCES: Record<LaneKind, string> = {
   service: 'Part of Connecture. Answers from live state — no model involved.',
   spark: 'Answers from the Gemini Spark window that is already signed in. If that window is closed, the chat says so.',
   grok: 'Your line is typed into their own chat in the Grok Bot app. The reply here comes through the backup model when its key is set, otherwise it is a receipt.',
+  loyal: 'Local Loyal via OfflineAI-Hub on port 8095 when enabled.',
   commandcode: 'Answers through Command Code\'s Provider API when COMMANDCODE_API_KEY and COMMANDCODE_MODEL are set.',
   down: 'This lane is down. The chat says so and does not invent a reply.',
   backup: 'Answers through the backup model when that key is set, otherwise leaves a receipt.',
@@ -67,6 +69,7 @@ export function laneOf(member: Pick<MemberRow, 'kind' | 'handle' | 'busName'>, h
   let kind: LaneKind = 'backup';
   if (name === 'gemini' || name === 'geminispark') kind = 'spark';
   else if (name === 'mimo' || name === 'mimodesktop' || name === 'xiaomimimo') kind = 'down';
+  else if (name === 'loyal' || name === 'loyal6gb') kind = 'loyal';
   else if (name === 'commandcode') kind = 'commandcode';
   else if (grokBotName(member.busName ?? member.handle)) kind = 'grok';
   return { kind, sentence: SENTENCES[kind] };

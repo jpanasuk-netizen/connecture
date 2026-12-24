@@ -1,4 +1,15 @@
-import { searchReady, useSearxng, NoLoyalAnswer, hasOracle, models, recall, webSources, type Source } from '../services/oracle.js';
+import { operations, inspectHost } from '../services/fleet.js';
+import {
+  LOYAL,
+  searchReady,
+  useSearxng,
+  NoLoyalAnswer,
+  hasOracle,
+  models,
+  recall,
+  webSources,
+  type Source,
+} from '../services/oracle.js';
 import { Router } from 'express';
 import type { Database } from '../messages/db.js';
 import { type Usage, Missions, InputError, requireInput } from '../services/missions.js';
@@ -14,6 +25,15 @@ export function missionRouter(db: Database, origins: Set<string>) {
   const router = Router();
   const engine = new Missions(db, missionWorker);
   const state = engine.state;
+  const ops = operations(engine);
+  if (process.env.CONNECTURE_LOYAL === '1')
+    setInterval(() => {
+      try {
+        ops.tick();
+      } catch {
+        /* unavailable configuration */
+      }
+    }, 60000).unref();
   const roster = (local: string[]) => {
     const hidden = new Set(hiddenAgents().map(seatKey));
     const map = new Map(SEATS.map((s) => [s.seat, s.label]));
@@ -27,9 +47,11 @@ export function missionRouter(db: Database, origins: Set<string>) {
       )
         map.set(id, name);
     }
+    map.delete('loyal');
     for (const id of hidden) map.delete(id);
     for (const p of INFERENCE_PROVIDERS) if (state.providers.includes(p.id)) map.set('api:' + p.id, p.name);
-    for (const model of local) map.set('local:' + model, model.startsWith('Loyal ') ? model : 'Ollama · ' + model);
+    for (const model of local)
+      map.set('local:' + model, model.startsWith('Loyal ') ? model : 'Ollama · ' + model);
     return map;
   };
   let wire = new Map<string, number>(),
@@ -62,6 +84,10 @@ export function missionRouter(db: Database, origins: Set<string>) {
       return res.sendStatus(403);
     res.set('Cache-Control', 'no-store');
     next();
+  });
+  router.get('/host', async (_req, res) => {
+    if (process.env.CONNECTURE_LOYAL !== '1') return res.sendStatus(404);
+    res.json(await inspectHost());
   });
   router.get('/', async (_req, res) => {
     const [local, web] = await Promise.all([models(), searchReady(), refresh()]);
@@ -96,19 +122,34 @@ export function missionRouter(db: Database, origins: Set<string>) {
         name,
         direct,
         ready,
-        seen: wire.get(id),
-        post: board.get(id),
+        seen: wire.get(id === 'local:' + LOYAL ? 'loyal' : id),
+        post: board.get(id === 'local:' + LOYAL ? 'loyal' : id),
         busy: engine.busy.has(id),
         ...state.stats[id],
       };
     });
+    const loop = delivery.status();
     res.json({
+      ops:
+        process.env.CONNECTURE_LOYAL === '1'
+          ? {
+              nightly: !!state.nightly,
+              checks: state.checks ?? [],
+              listener: loop.running,
+              last: loop.lastAt,
+              inboxes: delivery
+                .pending()
+                .filter((x) => ['chatgpt', 'loyal'].includes(x.agent.toLowerCase()))
+                .map(({ agent, pending }) => ({ agent, pending })),
+            }
+          : undefined,
       agents,
       providers,
       online,
       local,
       oracle: hasOracle(),
-      web, searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
+      web,
+      searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
       research: state.research ?? [],
       limit: state.limit,
       memory: state.memory,
@@ -119,7 +160,16 @@ export function missionRouter(db: Database, origins: Set<string>) {
     try {
       const { action, id, goal, agents, share, memory, limit } = req.body ?? {};
       const known = roster(await models());
-      if (action === 'research') {
+      if (action === 'check') ops.run();
+      else if (action === 'nightly') {
+        requireInput(
+          typeof req.body.enabled === 'boolean' &&
+            (!req.body.enabled || (process.env.CONNECTURE_LOYAL === '1' && useSearxng())),
+          'Requires Loyal and SearXNG',
+        );
+        state.nightly = req.body.enabled;
+        engine.save();
+      } else if (action === 'research') {
         const { question, query = '', oracle } = req.body;
         requireInput(known.has(id) && id.startsWith('local:'), 'Choose an available local chat model');
         requireInput(
@@ -131,31 +181,45 @@ export function missionRouter(db: Database, origins: Set<string>) {
         const started = Date.now();
         let usage: Usage | undefined;
         let evidenceOnly = false;
-        const answer = await engine.call(
-          id,
-          async () => {
-            if (oracle === true) sources.push(...recall(question));
-            if (query.trim()) sources.push(...(await webSources(query.trim())));
-            requireInput(
-              !(oracle === true || query.trim()) || sources.length,
-              'No matching Oracle passages. Try a more specific term.',
-            );
-            return [
-              'Research question:',
-              question,
-              'Use the following evidence. Cite [1], [2] etc. where supported. Prefer CORRECTIONS for conflicting house facts. Name each seat and its responsibilities when asked about ownership. List specific gated actions for approval questions. Preserve STALE labels and last-verified dates. Attribute claims to the numbered source itself, never an index pointer. Flag missing evidence.',
-              ...sources.map((s, i) => '[' + (i + 1) + '] ' + JSON.stringify(s)),
-            ].join('\n');
-          },
-          false,
-          (value) => { usage = value; },
-        ).catch((error: unknown) => {
-          if (!(error instanceof NoLoyalAnswer) || !sources.length) throw error;
-          evidenceOnly = true;
-          return error.message;
-        });
+        const answer = await engine
+          .call(
+            id,
+            async () => {
+              if (oracle === true) sources.push(...recall(question));
+              if (query.trim()) sources.push(...(await webSources(query.trim())));
+              requireInput(
+                !(oracle === true || query.trim()) || sources.length,
+                'No matching Oracle passages. Try a more specific term.',
+              );
+              return [
+                'Research question:',
+                question,
+                'Use the following evidence. Cite [1], [2] etc. where supported. Prefer CORRECTIONS for conflicting house facts. Name each seat and its responsibilities when asked about ownership. List specific gated actions for approval questions. Preserve STALE labels and last-verified dates. Attribute claims to the numbered source itself, never an index pointer. Flag missing evidence.',
+                ...sources.map((s, i) => '[' + (i + 1) + '] ' + JSON.stringify(s)),
+              ].join('\n');
+            },
+            false,
+            (value) => {
+              usage = value;
+            },
+          )
+          .catch((error: unknown) => {
+            if (!(error instanceof NoLoyalAnswer) || !sources.length) throw error;
+            evidenceOnly = true;
+            return error.message;
+          });
         state.research = [
-          { question, query, model: id.slice(6), answer, evidenceOnly, sources, usage, elapsedMs: Date.now() - started, at: Date.now() },
+          {
+            question,
+            query,
+            model: id.slice(6),
+            answer,
+            evidenceOnly,
+            sources,
+            usage,
+            elapsedMs: Date.now() - started,
+            at: Date.now(),
+          },
           ...(state.research ?? []),
         ].slice(0, 20);
         engine.save();
@@ -185,7 +249,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         engine.save();
       } else if (action === 'start') {
         requireInput(Array.isArray(agents) && agents.every((a) => known.has(a)), 'Unknown agent');
-        engine.start(goal, agents, share === true);
+        engine.start(goal, agents, share === true, req.body.boardroom === true);
       } else if (action === 'test' || action === 'reconnect') {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
         requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');

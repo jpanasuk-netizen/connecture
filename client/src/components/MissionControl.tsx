@@ -1,4 +1,4 @@
-import {OracleResearch,type OracleState} from './OracleResearch';
+import { OracleResearch, type OracleState } from './OracleResearch';
 import { useEffect, useState, useRef } from 'react';
 
 type Agent = {
@@ -24,6 +24,8 @@ type Agent = {
   lastTask?: string;
 };
 type Mission = {
+  created?: number;
+  boardroom?: boolean;
   id: string;
   goal: string;
   state: string;
@@ -33,6 +35,21 @@ type Mission = {
   error?: string;
 };
 type View = OracleState & {
+  ops?: {
+    nightly: boolean;
+    listener: boolean;
+    last?: string;
+    inboxes: { agent: string; pending: number }[];
+    checks: {
+      at: number;
+      status: string;
+      elapsed?: number;
+      answer?: string;
+      oracle: number;
+      web: number;
+      sources?: { title: string; url?: string; excerpt: string }[];
+    }[];
+  };
   online: boolean;
   limit: number;
   memory: string;
@@ -63,6 +80,25 @@ export default function MissionControl() {
   const [memory, setMemory] = useState<string>(),
     [limit, setLimit] = useState<number>();
   const [filter, setFilter] = useState('');
+  const [boardroom, setBoardroom] = useState(false);
+  const [host, setHost] = useState('');
+  async function inspect() {
+    setHost('Checking…');
+    try {
+      const r = await fetch('/api/missions/host', { headers });
+      if (!r.ok) throw Error();
+      const { devices, occupancy } = await r.json();
+      setHost(
+        stamp(Date.now()) +
+          ' · ' +
+          (devices.join(' / ') || 'GPU unavailable') +
+          ' · ' +
+          (occupancy ? occupancy.busy + '/' + occupancy.total + ' slots busy' : 'Slots unavailable'),
+      );
+    } catch {
+      setHost('Host diagnostics unavailable');
+    }
+  }
   const seq = useRef(0);
   async function load() {
     const n = ++seq.current;
@@ -156,7 +192,58 @@ export default function MissionControl() {
           Test all agents ({eligible.length})
         </button>
       </header>
-      <OracleResearch view={view} pending={pending} run={(id,args)=>send('research',id,args)} />
+      {view.ops && (
+        <section className="wire-panel space-y-3 p-4">
+          <h3 className="font-semibold text-white">LightBringer · local operations</h3>
+          <p>
+            Inbox polling {view.ops.listener ? 'on' : 'off'} · Last poll {stamp(view.ops.last)} ·
+            {view.ops.inboxes.map((i) => ' ' + i.agent + ' (' + i.pending + ' pending)').join(' · ')}
+          </p>
+          <p>
+            Inbox delivery does not wake ChatGPT. Oracle reads 00-Shared/BRAIN/BRAIN.md and related notes.
+          </p>
+          <button className={btn} onClick={inspect}>
+            Inspect GPU and Loyal slots
+          </button>
+          {host && <p>GPU, used MiB, total MiB, utilization % · {host}</p>}
+          <p>
+            Run the RTX 4070 inference query through SearXNG and ask Loyal to compare results with Oracle.
+            Each check uses one call. The last seven runs stay here.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              className={btn}
+              disabled={pending || view.ops.checks[0]?.status === 'Running'}
+              onClick={() => send('check')}
+            >
+              Check Oracle + web + Loyal
+            </button>
+            <label>
+              <input
+                type="checkbox"
+                disabled={pending}
+                checked={view.ops.nightly}
+                onChange={(e) => send('nightly', undefined, { enabled: e.target.checked })}
+              />{' '}
+              Daily at 3 AM Chicago time
+            </label>
+          </div>
+          {view.ops.checks.map((c) => (
+            <details key={c.at}>
+              <summary className="cursor-pointer">
+                {stamp(c.at)} · {c.status} · {c.oracle} local / {c.web} web · {c.elapsed ?? '…'} ms
+              </summary>
+              <p className="whitespace-pre-wrap">{c.answer}</p>
+              {c.sources?.map((v, i) => (
+                <p className="break-words" key={i}>
+                  [{i + 1}] {v.title} {v.url} · {v.excerpt}
+                </p>
+              ))}
+            </details>
+          ))}
+        </section>
+      )}
+      <OracleResearch view={view} pending={pending} run={(id, args) => send('research', id, args)} />
       {error && (
         <p role="alert" className="text-amber-300">
           {error}
@@ -174,6 +261,31 @@ export default function MissionControl() {
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
+          <label className="block">
+            <input type="checkbox" checked={boardroom} onChange={(e) => setBoardroom(e.target.checked)} />{' '}
+            Boardroom · 2–4 independent opinions and a final reviewer
+          </label>
+          <button
+            className={btn}
+            onClick={() => {
+              const picks = eligible
+                .filter(fresh)
+                .sort(
+                  (a, b) =>
+                    Number(b.id.startsWith('local:')) - Number(a.id.startsWith('local:')) ||
+                    (a.ms ?? Infinity) - (b.ms ?? Infinity),
+                )
+                .slice(0, boardroom ? 3 : 2);
+              if (picks.length < (boardroom ? 3 : 2))
+                return setError(
+                  'Test more agents first. Suggestions require replies in the last five minutes.',
+                );
+              setError('');
+              setTeam(picks.map((a) => a.id));
+            }}
+          >
+            Suggest team · recent replies, local first, then speed
+          </button>
           <p>Choose 2–5 agents in order. The last one reviews the work.</p>
           <div className="flex flex-wrap gap-2">
             {team.map((id, i) => (
@@ -210,14 +322,33 @@ export default function MissionControl() {
           </p>
           <button
             className={btn}
-            disabled={pending || !goal.trim() || team.length < 2}
-            onClick={() => send('start', undefined, { goal, agents: team, share })}
+            disabled={pending || !goal.trim() || team.length < (boardroom ? 3 : 2)}
+            onClick={() => send('start', undefined, { goal, agents: team, share, boardroom })}
           >
             Start mission
           </button>
         </section>
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">Team memory & budget</h3>
+          {!!view.research?.length && (
+            <details>
+              <summary className="cursor-pointer">Add research to unsaved notes</summary>
+              <p>Review private details before saving or sharing. Notes are limited to 800 characters.</p>
+              {view.research
+                .filter((r) => !r.evidenceOnly)
+                .map((r) => (
+                  <button
+                    key={r.at}
+                    className={btn}
+                    onClick={() =>
+                      setMemory(((memory ?? view.memory) + '\n' + r.answer).trim().slice(0, 800))
+                    }
+                  >
+                    + {r.question}
+                  </button>
+                ))}
+            </details>
+          )}
           <textarea
             rows={4}
             className={field + ' w-full'}
@@ -258,8 +389,21 @@ export default function MissionControl() {
             <b className="mr-3 text-teal-200">
               {m.state} · {m.outputs.length}/{m.agents.length}
             </b>
-            {m.goal}
+            {m.boardroom ? 'Boardroom · ' : ''}
+            {m.goal} {m.created && stamp(m.created)}
           </summary>
+          <button
+            className={btn}
+            onClick={() => {
+              setGoal(m.goal);
+              setTeam(m.agents);
+              setShare(false);
+              setBoardroom(!!m.boardroom);
+              document.querySelector<HTMLTextAreaElement>('[aria-label="Mission goal"]')?.focus();
+            }}
+          >
+            Load for replay without notes
+          </button>
           {m.agents.map((a, i) => (
             <div key={a} className="my-3">
               <b>{name(a)}</b>
@@ -353,7 +497,9 @@ export default function MissionControl() {
                     <div>
                       {a.ready
                         ? a.direct
-                          ? a.id.startsWith('local:') ? 'Local chat' : 'Direct API'
+                          ? a.id.startsWith('local:')
+                            ? 'Local chat'
+                            : 'Direct API'
                           : 'Bus configured'
                         : a.id === 'commandcode'
                           ? 'Check bus, key & model'
