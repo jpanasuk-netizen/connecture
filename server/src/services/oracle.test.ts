@@ -172,3 +172,27 @@ it('records the raw Loyal total separately from measured prompt and completion c
   expect(await localChat(LOYAL,'test')).toMatchObject({tokens:753,usage:{
     promptTokens:488,completionTokens:265,reportedTotal:787,finishReason:'stop'}});
 });
+
+it('sends only encoded search terms to Windows SearXNG without a hosted credential', async () => {
+  vi.stubEnv('CONNECTURE_SEARXNG','1');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','0');
+  vi.stubEnv('OLLAMA_API_KEY','must-not-leak');
+  const f = vi.fn().mockResolvedValueOnce(Response.json({instance_name:'Connecture Search'}))
+    .mockResolvedValueOnce(Response.json({results:[{title:'Hit',content:'Evidence',url:'https://example.org/'}]}));
+  vi.stubGlobal('fetch',f);
+  expect(await webSources('A & B')).toEqual([{title:'Hit',excerpt:'Evidence',url:'https://example.org/'}]);
+  expect(f.mock.calls[1][0]).toBe('http://127.0.0.1:18081/search');
+  expect(f.mock.calls[1][1].body).toBe('q=A+%26+B&format=json');
+  expect(JSON.stringify(f.mock.calls)).not.toContain('must-not-leak');
+  const {windowsArgs}=await import('./ollama-transport.js');
+  expect(windowsArgs('search')).toContain('@-');
+  expect(windowsArgs('search').at(-1)).toBe('http://127.0.0.1:18081/search');
+});
+it('does not send a query or fall back to cloud if the wrong service owns the port',async()=>{
+  vi.stubEnv('CONNECTURE_SEARXNG','1');
+  vi.stubEnv('CONNECTURE_WINDOWS_OLLAMA','0');
+  const f=vi.fn().mockResolvedValue(Response.json({instance_name:'other'}));
+  vi.stubGlobal('fetch',f);
+  await expect(webSources('private')).rejects.toThrow(/18081/);
+  expect(f).toHaveBeenCalledTimes(1);
+});

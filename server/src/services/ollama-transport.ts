@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
 
 const endpoint = 'http://127.0.0.1:11434/api/';
-type Operation = 'health' | 'completion' | 'tags' | 'ps' | 'show' | 'chat';
+type Operation = 'search' | 'searchConfig' | 'health' | 'completion' | 'tags' | 'ps' | 'show' | 'chat';
 
 function url(op: Operation) {
+  if (op === 'search') return 'http://127.0.0.1:18081/search';
+  if (op === 'searchConfig') return 'http://127.0.0.1:18081/config';
   if (op === 'health') return 'http://127.0.0.1:8095/health';
   if (op === 'completion') return 'http://127.0.0.1:8095/v1/chat/completions';
   return endpoint + op;
@@ -13,7 +15,8 @@ function url(op: Operation) {
 // Only fixed paths are permitted. Prompts travel over stdin, never argv.
 export function windowsArgs(op: Operation) {
   const args = ['-q', '--noproxy', '*', '--silent', '--show-error', '--fail',
-    '--max-time', (op === 'chat' || op === 'completion') ? '120' : '5'];
+    '--max-time', (op === 'chat' || op === 'completion') ? '120' : op === 'search' ? '20' : '5'];
+  if (op === 'search') args.push('-H', 'Content-Type: application/x-www-form-urlencoded', '--data-binary', '@-');
   if (op === 'show' || (op === 'chat' || op === 'completion')) {
     args.push('-H', 'Content-Type: application/json', '--data-binary', '@-');
   }
@@ -24,9 +27,9 @@ export function ollama(op: Operation, init: RequestInit): Promise<Response> {
   if (process.env.CONNECTURE_WINDOWS_OLLAMA !== '1') return fetch(url(op), init);
   return new Promise((resolve, reject) => {
     const child = execFile('/mnt/c/Windows/System32/curl.exe', windowsArgs(op),
-      {timeout: (op === 'chat' || op === 'completion') ? 125000 : 6500, maxBuffer: 8 * 1024 * 1024},
+      {timeout: (op === 'chat' || op === 'completion') ? 125000 : op === 'search' ? 22000 : 6500, maxBuffer: 8 * 1024 * 1024},
       (error, stdout) => {
-        if (error) return reject(new Error('Windows Ollama request failed'));
+        if (error) return reject(new Error('Windows loopback request failed'));
         resolve(new Response(stdout));
       });
     child.stdin?.on('error', reject);
