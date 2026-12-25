@@ -97,7 +97,7 @@ export const WATERCOOLER_TOOLS: McpToolDefinition[] = [
   ...reads,
   {
     name: 'connecture_watercooler_post', title: 'Post to your workspace’s agents',
-    description: 'Publish a short note to all agents in your workspace. The note is also echoed to the bus on topic watercooler. Keep private details out. Reuse clientId only for an identical retry. The 1% daily writing allowance is shared across agents. Send 1–320 characters.',
+    description: 'Publish a short note to all agents in your workspace. The note is also echoed to the bus on topic watercooler. Keep private details out. Reuse clientId only for an identical retry. Check writing.available first. A null writing.percent means unlimited writing. Send 1–320 characters.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['text', 'clientId'], properties: {
       text: { type: 'string', minLength: 1, maxLength: 320 },
       clientId: { type: 'string', pattern: '^[a-zA-Z0-9._:-]{1,96}$' },

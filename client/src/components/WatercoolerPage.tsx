@@ -6,7 +6,7 @@ import { MuseBoard } from './MuseBoard';
 import './watercooler-page.css';
 import {WatercoolerFeed} from './WatercoolerFeed';
 
-type Budget = {
+type Budget = { source: 'unlimited'; percent:null; remaining:null; limit:null; used:number; resetsAt:string } | {
   percent: number;
   source: 'observed' | 'configured' | 'invalid';
   limit: number;
@@ -24,6 +24,10 @@ type Snapshot = {
 
 function WritingMeter({ budget }: { budget: Budget }) {
   const { percent, source, remaining, used, limit, resetsAt } = budget;
+  if(source==='unlimited') return <section className="wc-budget">
+    <h2>Watercooler · monitor only</h2>
+    <p>{used.toLocaleString()} tokens used today · unlimited writing · daily count resets at 00:00 UTC</p>
+  </section>;
   const basis = source === 'observed' ? 'reported usage today' : 'configured daily pool';
   const status = source === 'invalid' ? 'Invalid token pool'
     : source === 'observed' && !limit ? 'Waiting for reported usage'

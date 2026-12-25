@@ -121,7 +121,7 @@ export function createMcpServer() {
               : 'Connecture exposes the configured connector hub. Use connecture_list_connectors to discover connectors. ' + CHAT_GUIDE) +
             (board ? ` Read your agent board with ${board}.` : '') +
             (history ? ` Review your exchanges with ${history}.` : '') +
-            (post ? ` Use ${post} for short notes to your workspace's agents. Respect the shared 1% writing limit.` : '') +
+            (post ? ` Use ${post} for short notes to your workspace's agents. Respect the shared writing policy.` : '') +
             (opts.setNotices
               ? ' On HTTP, keep the event stream open.' +
                 (isToolAllowed('connecture_bus_read', scope, scopes)

@@ -209,6 +209,7 @@ describe('agent Watercooler access', () => {
     const { db } = messages().store;
     configurePool(db, '100000');
     const before = writingBudget(db).remaining;
+    if (before === null) throw Error('Expected a configured writing allowance');
     try {
       for (const { seat } of SEATS) {
         const { token, record } = createToken({ name: seat, agent: seat, scopes: ['mcp', 'chat'] });

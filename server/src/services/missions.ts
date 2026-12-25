@@ -1,3 +1,4 @@
+import {monitoring} from '../messages/watercooler-budget.js';
 import { emptyStudio, type Studio } from './studio-data.js';
 import { emptyHQ, type Entry, type HQ } from './hq-data.js';
 import type { Source } from './oracle.js';
@@ -83,6 +84,13 @@ export function requireInput(ok: unknown, message: string): asserts ok {
 }
 
 export class Missions {
+  get monitorOnly() {
+    return monitoring(this.db);
+  }
+  setMonitorOnly(enabled: boolean) {
+    this.db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('usage.monitorOnly',?)").run(enabled?'1':'0');
+    this.event(enabled?'Usage limits suspended':'Saved usage limits restored');
+  }
   readonly state: State;
   get studio() {
     return (this.state.studio ??= emptyStudio());
@@ -141,6 +149,7 @@ export class Missions {
   }
   get remaining() {
     if (this.studio.offline) return 0;
+    if (this.monitorOnly) return Infinity;
     return Math.max(0, (this.hq.dailyRemote ?? 25) - this.meter().calls);
   }
   readonly busy = new Set<string>();
@@ -148,6 +157,8 @@ export class Missions {
     private db: Database,
     private worker: Worker,
   ) {
+    if (process.env.CONNECTURE_MONITOR_ONLY === '1')
+      db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('usage.monitorOnly','1')").run();
     db.exec('CREATE TABLE IF NOT EXISTS mission_control(id INTEGER PRIMARY KEY, data TEXT NOT NULL)');
     const row = db.prepare('SELECT data FROM mission_control WHERE id=1').get() as
       { data: string } | undefined;
@@ -230,14 +241,14 @@ export class Missions {
     const meter = this.meter();
     if (!local) {
       requireInput(this.remaining > 0, 'Daily remote call limit reached');
-      requireInput(!stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
-      requireInput(stats.calls < this.state.limit, 'Agent call budget exhausted');
+      requireInput(this.monitorOnly || !stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
+      requireInput(this.monitorOnly || stats.calls < this.state.limit, 'Agent call budget exhausted');
       if (projectId) {
         const project = this.hq.projects.find((p) => p.id === projectId);
         requireInput(project, 'Unknown project');
         const used = project.remoteUsed ?? 0;
         requireInput(
-          project.remoteLimit === undefined || used < project.remoteLimit,
+          this.monitorOnly || project.remoteLimit === undefined || used < project.remoteLimit,
           'Project remote call budget exhausted',
         );
         project.remoteUsed = used + 1;

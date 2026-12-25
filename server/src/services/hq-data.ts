@@ -27,6 +27,7 @@ export type Meter = {
   unpriced: number;
 };
 export type HQ = {
+  monitorOnly?: boolean;
   dailyRemote?: number;
   meter?: Meter;
   ledger?: Entry[];

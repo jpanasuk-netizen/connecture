@@ -919,3 +919,11 @@ Open the local desktop's Missions tab. Ctrl+K searches across HQ and opens tabs.
 - Work offline blocks new Mission Control remote inference and web research. Requests already sent can finish. This does not disconnect the machine or stop other services. Pause cancels mission work. Remote estimates are approximate. The local control API now requires approved=true for remote dispatch, retries and probes after recipient review.
 
 Back up messages.db and service configuration before upgrading. Run npm ci and npm run build, restart connecture-api, then refresh the desktop. Existing Loyal, HermesVault and WSL search configuration is reused.
+
+### Monitor only for LightBringer
+
+Enable **Monitor only** in the local Mission Control spending panel, or install desktop/99-monitor.conf beside 80-loyal.conf and restart the API after a user systemd daemon reload. The drop-in initializes the shared database once. Explicit choices in the panel persist across restarts and override the initial setting.
+
+This suspends Connecture's daily remote, per-agent, estimated cost, linked project and Watercooler writing caps across this database. It does not grant provider credits. Paid calls can accrue without an application spending ceiling. Keep the usage panel open to track reported token totals, unpriced calls, missing usage and active work. Watercooler counts are separate. Use Restore saved limits to resume enforcement with accrued usage intact. Saving a daily limit, including Local calls only, also restores enforcement.
+
+Offline mode and pause still take precedence in Mission Control. Existing approval prompts, individual request sizes, model context, provider quotas and anti-spam protections remain. No new tasks or schedules start when switching policies.
