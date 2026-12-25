@@ -366,3 +366,70 @@ it('runs a private Loyal brief only when requested and honors the GPU guard', as
   expect(worker.mock.calls[0][0]).toBe('local:' + oracle.LOYAL);
   expect(e.meter().calls).toBe(0);
 });
+
+it('hands off only selected text, maintains project boundaries and keeps saved actions passive', async () => {
+  const { hq, worker, e, db } = rig();
+  const known = new Map([
+    ['leo', 'Leo'],
+    ['local:a', 'A'],
+  ]);
+  const go = (op: string, values: object = {}) =>
+    hq.studio({ desk: true, op, project: 'p', ...values }, known);
+  for (const id of ['p', 'q']) e.hq.projects.push({ id, title: id, notes: 'PRIVATE', due: '', created: 1 });
+  const input = { title: 'Draft', text: 'chosen words', team: ['leo'] };
+  await go('saveSession', input);
+  const id = e.hq.desk!.sessions[0].id;
+  await go('unit', input);
+  await go('entry', { title: 'a', cents: -150 });
+  await expect(go('entry', { title: 'a', cents: 100 })).rejects.toThrow(/already/);
+  await go('template', { title: 'Pair', tasks: ['write', 'review'], team: [...known.keys()] });
+  await go('profile', input);
+  await expect(go('continue', input)).rejects.toThrow(/Review/);
+  expect(worker).not.toHaveBeenCalled();
+  await go('continue', { ...input, id, approved: true, project: 'q' });
+  expect(worker.mock.calls[0][1]).toContain('chosen words');
+  expect(worker.mock.calls[0][1]).not.toContain('PRIVATE');
+  const saved = new Missions(db, worker).hq.desk!;
+  expect(saved.sessions[1].parent).toBeUndefined();
+  expect(saved.sessions[0].parent).toBe(saved.sessions[1].id);
+  expect(saved.entries[0].cents).toBe(-150);
+  expect(saved.templates).toHaveLength(1);
+});
+it('limits Arena to one explicit pair and one Elo update per round', async () => {
+  const { hq, worker, e } = rig();
+  const known = new Map([
+    ['leo', 'Leo'],
+    ['local:a', 'A'],
+  ]);
+  const play = (params: object) =>
+    hq.studio(
+      { op: 'arena', desk: true, team: [...known.keys()], text: 'Demo', title: 'Code', ...params },
+      known,
+    );
+  await expect(play({})).rejects.toThrow(/Confirm/);
+  e.studio.offline = true;
+  await expect(play({ approved: true })).rejects.toThrow(/Confirm/);
+  e.studio.offline = false;
+  expect(worker).not.toHaveBeenCalled();
+  await play({ approved: true });
+  const d = e.hq.desk!;
+  const vote = { op: 'vote', id: d.rounds[0].id, score: 1 };
+  expect(worker).toHaveBeenCalledTimes(2);
+  expect(worker.mock.calls[0][1]).toEqual(worker.mock.calls[1][1]);
+  expect(d.ratings).toHaveLength(0);
+  await play(vote);
+  await expect(play(vote)).rejects.toThrow(/unrated/);
+  expect(d.ratings.map((x) => x.elo)).toEqual([1516, 1484]);
+});
+it('reads explicit Brain links and flags with line numbers, excluding unrelated notes', async () => {
+  const { dir, hq, worker } = rig();
+  writeFileSync(join(dir, 'BRAIN.md'), 'See [[CANON]] and FLEET.md');
+  writeFileSync(join(dir, 'CANON.md'), 'Entry\nSTALE lab');
+  writeFileSync(join(dir, 'Personal.md'), 'private');
+  const graph = await hq.studio({ desk: true, op: 'graph' }, new Map());
+  expect(graph).toMatchObject([
+    { name: 'BRAIN', links: ['CANON', 'FLEET'] },
+    { name: 'CANON', lines: [{ line: 1 }, { line: 2, flag: true }] },
+  ]);
+  expect(worker).not.toHaveBeenCalled();
+});

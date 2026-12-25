@@ -1,3 +1,4 @@
+import { continuity } from './continuity.js';
 import { randomUUID } from 'node:crypto';
 import type { Database } from '../messages/db.js';
 import { Missions, requireInput, InputError, normalize } from './missions.js';
@@ -59,6 +60,7 @@ export function studio(
   posts: () => { id: string; text: string; handle: string }[],
 ) {
   const s = e.studio;
+  const desktop = continuity(e);
   const local = 'local:' + LOYAL;
   const locked = new Set<string>();
   function history(project: string, text: string) {
@@ -79,6 +81,7 @@ export function studio(
   }
   return async function dispatch(b: Record<string, unknown>, known: Map<string, string>): Promise<unknown> {
     const { op, id } = b;
+    if (b.desk === true) return desktop(b, known);
     const room = s.rooms.find((r) => r.id === id);
     const project = e.hq.projects.find((p) => p.id === b.project);
     let result: unknown;
