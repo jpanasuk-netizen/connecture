@@ -20,9 +20,9 @@ export function Spending({ h, run, name }: { h: HQ; run: Run; name: (id: string)
         <div>
           <p className="text-xs uppercase tracking-widest text-amber-200">Cloud + bus · Chicago day</p>
           <b className="text-lg">
-            {m.calls} / {limit} calls
+            {m.calls} / {h.monitorOnly ? 'unlimited' : limit} calls
           </b>
-          <div className="my-1 h-1.5 overflow-hidden rounded bg-zinc-800">
+          <div hidden={h.monitorOnly} className="my-1 h-1.5 overflow-hidden rounded bg-zinc-800">
             <div
               className={m.calls >= limit * 0.8 ? 'h-full bg-amber-400' : 'h-full bg-teal-400'}
               style={{ width: Math.min(100, limit ? (m.calls * 100) / limit : 100) + '%' }}
@@ -39,6 +39,14 @@ export function Spending({ h, run, name }: { h: HQ; run: Run; name: (id: string)
             {m.missing} awaiting or missing token counts · {m.unpriced} remote calls without price
           </p>
         </div>
+      </div>
+      <div className="my-3 rounded-lg bg-zinc-900 p-3">
+        <b>{h.monitorOnly ? 'Monitor only · unlimited usage' : 'Saved limits active'}</b>
+        <p>Monitor only suspends daily, agent, estimated cost, project and Watercooler limits. Remote calls can incur charges. Approvals and offline mode still apply.</p>
+        <button type="button" className={btn} onClick={()=>{
+          if(h.monitorOnly || window.confirm('Suspend all Connecture usage limits on this server, including paid API and Watercooler allowances?'))
+            run('monitorOnly',{enabled:!h.monitorOnly});
+        }}>{h.monitorOnly?'Restore saved limits':'Enable monitor only'}</button>
       </div>
       {active.map((r) => (
         <p key={r.agent} className="mt-2 text-teal-200">
@@ -67,9 +75,9 @@ export function Spending({ h, run, name }: { h: HQ; run: Run; name: (id: string)
               required
             />
           </label>
-          <button className={btn}>Save limit</button>
+          <button className={btn}>{h.monitorOnly?'Restore limits and save':'Save limit'}</button>
           <button type="button" className={btn} onClick={() => run('dailyRemote', { limit: 0 })}>
-            Local calls only
+            {h.monitorOnly?'Restore limits and use local calls only':'Local calls only'}
           </button>
         </form>
         <p className="text-xs text-zinc-400">

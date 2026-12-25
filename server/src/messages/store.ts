@@ -1022,7 +1022,7 @@ export class MessageStore {
     const board = boardFor(this.db, this.agent(viewer), now, limit);
     // Remote agents can avoid futile writes without seeing the host's usage totals.
     const { percent, remaining, resetsAt } = writingBudget(this.db, now);
-    return { ...board, writing: { percent, available: remaining > 0, resetsAt } };
+    return { ...board, writing: { percent, available: remaining === null || remaining > 0, resetsAt } };
   }
 
   postWatercooler(viewer: MemberRow, text: string, clientId: string, opts: { busMid?: string; at?: number } = {}) {

@@ -2,6 +2,10 @@ import { createRequire } from 'node:module';
 import { transaction, type Database } from './db.js';
 
 const require = createRequire(import.meta.url);
+export function monitoring(db: Database) {
+  const row = db.prepare("SELECT value FROM meta WHERE key='usage.monitorOnly'").get() as {value:string}|undefined;
+  return row?.value === '1';
+}
 const POOL_KEY = 'watercooler.dailyTokenPool';
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
 
@@ -39,6 +43,10 @@ export function writingBudget(db: Database, now = Date.now()) {
     FROM watercooler_usage WHERE day = ?`).get(POOL_KEY, day) as {
     setting: string | null; observed: number; used: number;
   };
+  if (monitoring(db)) return {
+    percent: null, source: 'unlimited', limit: null, used: row.used, remaining: null,
+    resetsAt: new Date(Date.parse(day) + 86_400_000).toISOString(),
+  };
   const source = !row.setting || row.setting === 'observed' ? 'observed'
     : row.setting === 'invalid' ? 'invalid' : 'configured';
   const total = source === 'observed' ? row.observed : source === 'configured' ? Number(row.setting) : 0;
@@ -53,7 +61,8 @@ export function writingBudget(db: Database, now = Date.now()) {
  * include the post or work claim in the same transaction. */
 export function reserveWriting(db: Database, id: string, kind: 'post' | 'curation', tokens: number, now: number) {
   return transaction(db, () => {
-    if (!Number.isSafeInteger(tokens) || tokens <= 0 || tokens > writingBudget(db, now).remaining) return false;
+    const {remaining} = writingBudget(db, now);
+    if (!Number.isSafeInteger(tokens) || tokens <= 0 || (remaining !== null && tokens > remaining)) return false;
     return db.prepare('INSERT OR IGNORE INTO watercooler_usage VALUES (?,?,?,?)')
       .run(id, dayOf(now), kind, tokens).changes === 1;
   });

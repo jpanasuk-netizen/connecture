@@ -198,7 +198,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
       web,
       searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
       research: state.research ?? [],
-      remaining: engine.remaining,
+      remaining: Number.isFinite(engine.remaining) ? engine.remaining : null,
+      monitorOnly: engine.monitorOnly,
       limit: state.limit,
       memory: state.memory,
       missions: state.missions.slice(0, 100),
@@ -380,13 +381,13 @@ export function missionRouter(db: Database, origins: Set<string>) {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
         if (!id.startsWith('local:')) {
           requireInput(engine.remaining > 0, 'Daily remote call limit reached');
-          requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
+          requireInput(engine.monitorOnly || (state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
         }
         if (action === 'reconnect' && !id.startsWith('api:') && !id.startsWith('local:') && !delivery.get(id))
           delivery.subscribe({ agent: id, broadcasts: false });
         const stats = engine.statsFor(id);
         requireInput(
-          id.startsWith('local:') || !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
+          id.startsWith('local:') || engine.monitorOnly || !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
           'Estimated budget exhausted',
         );
         checked = 0;
