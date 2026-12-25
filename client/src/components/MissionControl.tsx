@@ -54,6 +54,11 @@ type Agent = {
   lastTask?: string;
 };
 type Mission = {
+  stepsLog?: {
+    started: number;
+    finished: number;
+    usage?: { promptTokens?: number; completionTokens?: number; finishReason?: string };
+  }[];
   reason?: string;
   dossier?: { at: number; answer: string; sources: { title: string; excerpt: string; url?: string }[] };
   created?: number;

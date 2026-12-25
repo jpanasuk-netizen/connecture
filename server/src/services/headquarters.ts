@@ -1,3 +1,4 @@
+import { bench, workbench } from './workbench.js';
 import { studio } from './studio.js';
 import { archive } from './bus-archive.js';
 import { randomUUID } from 'node:crypto';
@@ -96,6 +97,8 @@ export function headquarters(
       undefined,
       background,
     );
+  const operate = workbench(db, e, loyal);
+  bench(e);
   let host: Awaited<ReturnType<typeof inspectHost>> | undefined;
   let ticking = false;
   async function tick(date = new Date()) {
@@ -147,7 +150,14 @@ export function headquarters(
       ticking = false;
     }
   }
-  router.get('/feed', (_req, res) => res.json({ posts: posts() }));
+  router.get('/feed', (_req, res) => {
+    const rows = posts();
+    res.json({
+      posts: rows,
+      org: org(),
+      social: e.studio.social.filter((s) => rows.some((p) => p.id === s.id)),
+    });
+  });
   router.get('/', (_req, res) =>
     res.json({
       ...h,
@@ -220,7 +230,8 @@ export function headquarters(
         { action, id } = b;
       let result: unknown;
       const m = state.missions.find((x) => x.id === id);
-      if (action === 'auditDecision') {
+      if (action === 'workbench') result = await operate(b);
+      else if (action === 'auditDecision') {
         requireInput(m?.state === 'review', 'This mission is no longer awaiting review');
         const sources = hasOracle() ? recall(m.goal).slice(0, 4) : [];
         if (m.project) {

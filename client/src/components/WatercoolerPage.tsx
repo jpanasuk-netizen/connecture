@@ -125,6 +125,7 @@ export default function WatercoolerPage() {
         });
         if (!res.ok) throw new Error();
         const data: Snapshot = await res.json();
+        if (!Array.isArray(data?.log) || !Array.isArray(data.clients)) throw Error();
         if (!request.signal.aborted) setSnapshot(data);
       } catch {
         if (!request.signal.aborted) setSnapshot('offline');
