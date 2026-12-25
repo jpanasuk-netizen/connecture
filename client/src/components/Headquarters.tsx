@@ -1,3 +1,4 @@
+import { Continuity } from './Continuity';
 import { Operations, Alerts, operationTabs } from './Operations';
 import { StudioPanel, Launcher, Social, studioTabs } from './StudioPanel';
 import type { Studio } from '../../../server/src/services/studio-data';
@@ -31,6 +32,7 @@ export type Data = HQ & {
 };
 const tabs = [
   'Overview',
+  'Desk',
   ...operationTabs,
   ...studioTabs,
   'Decision Room',
@@ -122,6 +124,16 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         plan.parent
           ? 'Includes up to 800 characters of the selected reply.'
           : 'Only this message and the shown attachment are shared.',
+      )
+    )
+      return;
+    if (
+      action === 'studio' &&
+      (plan.op === 'continue' || plan.op === 'arena') &&
+      !reviewTargets(
+        plan.team ?? [],
+        plan.text ?? '',
+        'Only the reviewed text plus advisory instructions will be shared.',
       )
     )
       return;
@@ -263,6 +275,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       )}
       {busy && <p role="status">Working…</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
+        {tab === 'Desk' && <Continuity {...{ h, view, run, name, project, choose, show }} />}
         {operationTabs.includes(tab) && (
           <Operations {...{ h, view, show, run, name, tab, project, choose }} />
         )}
