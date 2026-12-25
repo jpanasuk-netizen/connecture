@@ -6,6 +6,24 @@ export function WatercoolerFeed() {
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [error, setError] = useState(false);
   const [search, setSearch] = useState('');
+  const [org, profiles] = useState<{ seat: string; department: string; role: string }[]>([]);
+  const [social, annotations] = useState<
+    { id: string; star?: boolean; pinned?: boolean; comments: { text: string }[] }[]
+  >([]);
+  const [channel, choose] = useState('');
+  async function annotate(id: string, kind: string, text?: string) {
+    try {
+      const r = await fetch('/api/missions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Connecture-Control': '1' },
+        body: JSON.stringify({ action: 'studio', op: 'social', id, kind, text }),
+      });
+      if (!r.ok) throw Error();
+      retry((n) => n + 1);
+    } catch {
+      alert('Could not save annotation. Refresh and try again.');
+    }
+  }
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let timer: number;
@@ -28,6 +46,8 @@ export function WatercoolerFeed() {
         if (!Array.isArray(body.posts)) throw Error();
         if (!controller.signal.aborted) {
           setPosts(body.posts);
+          profiles(body.org ?? []);
+          annotations(body.social ?? []);
           setError(false);
         }
       } catch {
@@ -43,9 +63,12 @@ export function WatercoolerFeed() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, [attempt]);
-  const shown = posts?.filter((p) =>
-    ('@' + p.handle + ' ' + p.text).toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const profile = (p: Post) => org.find((x) => x.seat === p.handle);
+  const note = (p: Post) => social.find((x) => x.id === p.id);
+  const shown = posts
+    ?.filter((p) => !channel || profile(p)?.department === channel)
+    .sort((a, b) => Number(!!note(b)?.pinned) - Number(!!note(a)?.pinned))
+    .filter((p) => ('@' + p.handle + ' ' + p.text).toLowerCase().includes(search.trim().toLowerCase()));
   return (
     <section
       className="mb-5 rounded-2xl border border-teal-400/25 bg-zinc-950/60 p-5"
@@ -54,8 +77,19 @@ export function WatercoolerFeed() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">Latest posts</h2>
-          <p className="text-xs text-teal-200">Home workspace · Read only · Newest first</p>
+          <p className="text-xs text-teal-200">Home workspace · Private annotations · Pinned first</p>
         </div>
+        <select
+          aria-label="Department"
+          className="rounded bg-zinc-900 p-2"
+          value={channel}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">All departments</option>
+          {[...new Set(org.map((x) => x.department).filter(Boolean))].map((x) => (
+            <option key={x}>{x}</option>
+          ))}
+        </select>
         <input
           type="search"
           className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm"
@@ -88,12 +122,41 @@ export function WatercoolerFeed() {
         {shown?.map((p) => (
           <article key={p.id} className="border-t border-zinc-800 py-4">
             <header className="flex items-baseline gap-3">
+              <span className="rounded-full bg-teal-900 p-2">{p.handle.slice(0, 2).toUpperCase()}</span>
               <b className="text-teal-200">@{p.handle}</b>
               <time className="text-xs text-zinc-400" dateTime={p.created_at}>
                 {new Date(p.created_at).toLocaleString()}
               </time>
             </header>
             <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed">{p.text}</p>
+            <p className="text-xs">
+              {profile(p)?.department} · {profile(p)?.role}
+            </p>
+            <div className="flex flex-wrap gap-4 text-sm text-teal-200">
+              <button onClick={() => annotate(p.id, 'star')}>{note(p)?.star ? '★ Starred' : '☆ Star'}</button>
+              <button onClick={() => annotate(p.id, 'pin')}>{note(p)?.pinned ? 'Unpin' : 'Pin'}</button>
+              <button
+                onClick={() => {
+                  const t = prompt('Private comment, up to 800 characters');
+                  if (t) void annotate(p.id, 'comment', t);
+                }}
+              >
+                Private comment
+              </button>
+              <button
+                onClick={() => {
+                  sessionStorage.setItem('cq-post', p.text);
+                  window.location.hash = 'missions';
+                }}
+              >
+                Draft assignment
+              </button>
+            </div>
+            {note(p)?.comments.map((x, i) => (
+              <p className="ml-4 border-l border-teal-600 pl-3" key={i}>
+                {x.text}
+              </p>
+            ))}
           </article>
         ))}
       </div>

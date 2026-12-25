@@ -1,3 +1,4 @@
+import { Operations, Alerts, operationTabs } from './Operations';
 import { StudioPanel, Launcher, Social, studioTabs } from './StudioPanel';
 import type { Studio } from '../../../server/src/services/studio-data';
 import { reviewTargets } from './approval';
@@ -30,6 +31,7 @@ export type Data = HQ & {
 };
 const tabs = [
   'Overview',
+  ...operationTabs,
   ...studioTabs,
   'Decision Room',
   'Dispatch',
@@ -63,7 +65,7 @@ function sources(rows: Source[]) {
 }
 export default function Headquarters({ view, refresh }: { view: View; refresh: () => Promise<void> }) {
   const [data, set] = useState<Data>(),
-    [tab, show] = useState('Overview'),
+    [tab, show] = useState(sessionStorage.getItem('cq-post') ? 'Council' : 'Overview'),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
   const [selected, select] = useState(''),
@@ -235,6 +237,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         }}
       />
       <Spending h={h} run={run} name={name} />
+      <Alerts h={h} />
       <nav className="my-4 flex flex-wrap gap-1 border-b border-zinc-800 pb-3">
         {tabs
           .filter((t) => !hidden.includes(t))
@@ -260,6 +263,9 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       )}
       {busy && <p role="status">Working…</p>}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
+        {operationTabs.includes(tab) && (
+          <Operations {...{ h, view, show, run, name, tab, project, choose }} />
+        )}
         {tab === 'Decision Room' && <DecisionRoom view={view} run={run} paused={h.paused} />}
         {studioTabs.includes(tab) && (
           <StudioPanel key={tab} {...{ tab, h, view, run, project, choose, name, show }} />

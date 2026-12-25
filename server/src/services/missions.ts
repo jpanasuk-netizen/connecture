@@ -28,6 +28,7 @@ type Stats = {
   lastTask?: string;
 };
 type Mission = {
+  stepsLog?: { started: number; finished: number; usage?: Usage }[];
   dossier?: { at: number; answer: string; sources: Source[] };
   reason?: string;
   project?: string;
@@ -208,8 +209,15 @@ export class Missions {
       valid();
     requireInput(allowed(), 'Work paused or cancelled');
     if (local) await this.acquire(background);
+
     try {
       requireInput(allowed(), 'Work paused or cancelled');
+      if (local && this.hq.bench?.guard) {
+        const { inspectHost } = await import('./fleet.js');
+        const host = await inspectHost();
+        requireInput(!host.reason, host.reason);
+        requireInput(allowed(), 'Work paused or cancelled');
+      }
       return await this.execute(agent, input, probe, record, allowed, projectId);
     } finally {
       if (local) this.release();
@@ -391,7 +399,7 @@ export class Missions {
         const i = m.outputs.length;
         const role =
           i === m.agents.length - 1
-            ? 'Independently review the draft. Return a recommendation, risks and final answer.'
+            ? 'Independently review the draft. Flag conflicts, stale sources and unsupported claims. Return a recommendation, risks and final answer.'
             : m.boardroom
               ? 'Give your independent recommendation, assumptions and strongest objection.'
               : i === 0
@@ -438,18 +446,24 @@ export class Missions {
         }
         m.attempts++;
         this.save();
+        const started = Date.now();
+        let usage: Usage | undefined;
         const text = await this.call(
           m.agents[i],
           prompt,
           false,
-          undefined,
+          (data) => {
+            usage = data;
+          },
           false,
           () => m.state === 'running',
           m.project,
         );
         if (m.state !== 'running') return;
+        (m.stepsLog ??= [])[i] = { started, finished: Date.now(), usage };
         m.outputs.push(text);
         m.attempts = 0;
+        this.save();
       }
       if (m.state === 'running') {
         m.state = 'review';

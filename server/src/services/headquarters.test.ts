@@ -64,7 +64,7 @@ it('keeps HQ behind local mission headers', async () => {
   expect((await fetch(base + '/hq')).status).toBe(403);
   expect((await fetch(base + '/hq/feed')).status).toBe(403);
   const feed = await fetch(base + '/hq/feed', { headers: { 'x-connecture-control': '1' } });
-  expect(await feed.json()).toEqual({ posts: [] });
+  expect(await feed.json()).toEqual({ posts: [], org: expect.any(Array), social: [] });
   expect(
     (await fetch(base + '/hq', { headers: { 'x-connecture-control': '1', origin: 'https://example.org' } }))
       .status,
@@ -311,4 +311,58 @@ it('enforces a shared project allowance across remote steps with unlimited local
   await attempt('local:test');
   expect(worker).toHaveBeenCalledTimes(2);
   expect(e.hq.projects[0].remoteUsed).toBe(1);
+});
+it('retains artifacts, refuses altered execution and restores project content without rolling back spending', async () => {
+  const { db, e, worker, hq } = rig();
+  const { post } = await api(hq.router);
+  const act = (op: string, params: object, status = 200) => post('workbench', { op, ...params }, status);
+  e.hq.projects.push({ id: 'p', title: 'Example', notes: 'Original', due: '', created: 1, remoteUsed: 1 });
+  e.state.missions.unshift({
+    id: 'm',
+    goal: 'Deliver',
+    agents: ['leo', 'kiro'],
+    outputs: ['{"ok":true}', 'invalid'],
+    notes: '',
+    state: 'review',
+    attempts: 0,
+  });
+  const step = { id: 'm', step: 0, project: 'p' };
+  await act('test', { ...step, confirm: 'wrong' }, 400);
+  await act('json', step);
+  await act('json', { ...step, step: 1 });
+  await act('report', step);
+  await act('pin', step);
+  await act('note', { ...step, title: 'Idea' });
+  await act('snapshot', { id: 'p' });
+  const id = e.hq.bench!.snapshots[0].id;
+  e.hq.projects[0].notes = 'New';
+  e.hq.projects[0].remoteUsed = 7;
+  e.hq.bench!.board = [];
+  await act('restore', { id }, 400);
+  await act('restore', { id, confirm: id });
+  expect(e.hq.projects[0]).toMatchObject({ notes: 'Original', remoteUsed: 7 });
+  expect(e.hq.bench!.snapshots[0].notes).toBe('New');
+  const restored = new Missions(db, worker);
+  expect(restored.hq.bench?.receipts.map((x) => x.ok)).toEqual([true, false, true]);
+  expect(restored.hq.bench?.board[0].from).toBe('leo');
+  expect(db.prepare('SELECT body FROM hq_docs').get()).toMatchObject({ body: '{"ok":true}' });
+  expect(worker).not.toHaveBeenCalled();
+});
+it('runs a private Loyal brief only when requested and honors the GPU guard', async () => {
+  const { e, worker, hq } = rig();
+  const { post } = await api(hq.router);
+  vi.spyOn(fleet, 'inspectHost').mockResolvedValue({
+    devices: [],
+    reason: 'Busy',
+    occupancy: null,
+    processes: null,
+  });
+  await post('workbench', { op: 'guard', enabled: true });
+  await post('workbench', { op: 'brief', goal: 'Plan' }, 400);
+  expect(worker).not.toHaveBeenCalled();
+  await post('workbench', { op: 'guard', enabled: false });
+  await post('workbench', { op: 'brief', goal: 'Plan' });
+  expect(worker).toHaveBeenCalledTimes(1);
+  expect(worker.mock.calls[0][0]).toBe('local:' + oracle.LOYAL);
+  expect(e.meter().calls).toBe(0);
 });

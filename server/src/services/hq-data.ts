@@ -27,6 +27,7 @@ export type Meter = {
   unpriced: number;
 };
 export type HQ = {
+  bench?: import('./workbench.js').Bench;
   dailyRemote?: number;
   meter?: Meter;
   ledger?: Entry[];
