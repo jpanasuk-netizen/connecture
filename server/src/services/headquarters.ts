@@ -1,3 +1,4 @@
+import { applyProfile } from './command.js';
 import { bench, workbench } from './workbench.js';
 import { studio } from './studio.js';
 import { archive } from './bus-archive.js';
@@ -287,7 +288,8 @@ export function headquarters(
         h.dailyRemote = b.limit;
       } else if (action === 'pause') e.pause();
       else if (action === 'resume') h.paused = false;
-      else if (action === 'gaming') h.gaming = b.enabled === true;
+      else if (action === 'profile') applyProfile(e, b.profile);
+      else if (action === 'gaming') applyProfile(e, b.enabled === true ? 'Gaming' : 'Balanced');
       else if (action === 'schedule') {
         requireInput(!b.enabled || process.env.CONNECTURE_ALLOW_SCHEDULES === '1', 'Manual mode');
         requireInput(Number.isInteger(b.hour) && Object.hasOwn(schedule, b.hour), 'Unknown hour');

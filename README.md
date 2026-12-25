@@ -939,3 +939,28 @@ The optional JavaScript runner takes the first fenced block or entire response. 
 - **Studio** reads tracked source and README from the local Connecture Git HEAD. Edits stay in memory. Export changes and reverse patches before leaving Desk. Static HTML previews block scripts. Use Workbench for execution checks. No push or deployment is performed.
 - **Dock** shows the existing connector inventory and offers explicit tests where implemented. Service capabilities require existing setup. **Company** saves a project roster, mandate and signed manual USD entries. Project views organize data on one trusted desktop and are not separate security tenants.
 - **Timeline** filters sessions, recent missions, board events and room posts for the selected project. The optional Loyal summary covers at most 20 matches and 10,000 characters. Saved Desk data shares the local messages database. Protect backups and exported material as private data.
+
+### Mission Command and the Rust tray
+
+Open Missions → Command. Live shows observed replies, work and the local queue. GPU sampling is optional and stops on leaving Command. A missing sample is not zero utilization. Full screen includes an emergency pause. Requests already dispatched can finish. Approval links open Decision Room and Learning. Replay draws from the retained activity, call records and workbench receipts. It cannot see unreported work inside external apps.
+
+- Discussion saves a goal and criteria for two to five seats. Each click requests a single turn. Three turns per seat are allowed. Review the actual prompt before remote delivery. The last three excerpts go into the next critique. Loyal consolidates up to ten excerpts. Votes are advisory. No action is authorized by a vote.
+- Academy stores exercises, human grades and corrections. Saving an instruction creates a reusable specialist profile. Model weights do not change. Evidence compares drafts, tracks manual claim status and dates, and records planning dependencies. These links do not trigger work. Watercooler in HQ offers private ballots with individually requested votes.
+- Gaming holds new local inference and pauses scheduled work. Balanced enables the GPU guard. Research turns off that guard. Overnight keeps the guard and blocks new remote model calls in Mission Control. Use offline mode to block web research too. These profiles do not change GPU clocks, unload models, start new assignments or alter the provider billing policy.
+
+The desktop companion in desktop/companion is Rust. The dashboard remains React and TypeScript, with Node, Express and SQLite. Install the updated shortcut using desktop/install-windows.ps1. If Windows cargo.exe and linker tools are installed the installer builds the locked release. Alternatively exit an existing tray instance, extract the standalone Windows x64 binary, and pass its absolute path to the installer using -TrayBinary. It is copied beside the shortcut launcher. Run the shortcut and right-click the tray icon. The single-instance companion samples loopback status and NVIDIA telemetry every 30 seconds. Bus, search, model and Oracle status reflect the latest dashboard sample. Its startup action uses the same OfflineAI-Hub and WSL search script. Exit closes the tray only. Rebuild from the companion directory with cargo test --locked and cargo build --release --locked.
+
+### Encrypted SQLite recovery
+
+After npm run build, run these commands in Bash on the machine with your database. Set DB to the actual SQLite path first. Use a unique passphrase of at least 16 characters and keep it in your password manager. Turn off shell tracing. The backup contains only SQLite contents. Back up service configuration, credentials and HermesVault separately.
+
+```bash
+set +x
+read -r -s -p "Backup passphrase: " secret
+printf '%s' "$secret" | node server/dist/services/recovery.js backup "$DB" connecture.cqdb
+printf '%s' "$secret" | node server/dist/services/recovery.js verify connecture.cqdb
+printf '%s' "$secret" | node server/dist/services/recovery.js restore connecture.cqdb restored.db
+unset secret
+```
+
+Backup uses SQLite VACUUM INTO, scrypt and AES-256-GCM. Verification authenticates and checks SQLite integrity. Restore creates a new file and refuses to overwrite. Plaintext temporary snapshots live in a private temporary directory during processing. Use encrypted local storage and allow free RAM and disk for the database. Validate the restored copy before any manual service cutover.

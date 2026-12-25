@@ -141,7 +141,7 @@ export class Missions {
     return this.hq.meter;
   }
   get remaining() {
-    if (this.studio.offline) return 0;
+    if (this.studio.offline || this.hq.profile === 'Overnight') return 0;
     return Math.max(0, (this.hq.dailyRemote ?? 25) - this.meter().calls);
   }
   readonly busy = new Set<string>();
@@ -208,10 +208,14 @@ export class Missions {
       (!background || !this.hq.gaming) &&
       valid();
     requireInput(allowed(), 'Work paused or cancelled');
-    if (local) await this.acquire(background);
+    if (local) {
+      requireInput(this.hq.profile !== 'Gaming', 'Gaming profile holds local inference');
+      await this.acquire(background);
+    }
 
     try {
       requireInput(allowed(), 'Work paused or cancelled');
+      if (local) requireInput(this.hq.profile !== 'Gaming', 'Gaming profile holds local inference');
       if (local && this.hq.bench?.guard) {
         const { inspectHost } = await import('./fleet.js');
         const host = await inspectHost();

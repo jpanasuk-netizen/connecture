@@ -1,3 +1,4 @@
+param([string]$TrayBinary = '')
 $ErrorActionPreference = 'Stop'
 $repoCmd = Join-Path $PSScriptRoot 'Connecture.cmd'
 if (-not (Test-Path -LiteralPath $repoCmd)) {
@@ -22,3 +23,21 @@ $lnk.WindowStyle = 1
 $lnk.Description = 'Connecture - Loyal, SearXNG and Mission Control'
 $lnk.Save()
 Write-Output "Shortcut: $lnkPath"
+
+# A supplied build is optional. Keep the launcher usable on hosts without Rust.
+if (!$TrayBinary -and (Get-Command cargo.exe -ErrorAction SilentlyContinue)) {
+  $manifest = Join-Path $PSScriptRoot 'companion\Cargo.toml'
+  $target = Join-Path $env:LOCALAPPDATA 'Connecture\rust-target'
+  & cargo.exe build --locked --release --manifest-path $manifest --target-dir $target
+  if ($LASTEXITCODE -eq 0) { $TrayBinary = Join-Path $target 'release\connecture-tray.exe' }
+}
+if ($TrayBinary) {
+  $dest = Join-Path $local 'connecture-tray.exe'
+  if (Get-Process -Name connecture-tray -ErrorAction SilentlyContinue) {
+    throw 'Exit the Connecture tray using its menu and run the installer again.'
+  }
+  Copy-Item -LiteralPath $TrayBinary -Destination $dest -Force
+  Write-Output "Installed companion at $dest"
+} else {
+  Write-Warning 'No new companion installed. Supply -TrayBinary or build with Rust and the Windows linker.'
+}

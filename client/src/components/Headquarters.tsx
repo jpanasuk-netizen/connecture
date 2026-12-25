@@ -1,3 +1,4 @@
+import { Command } from './Command';
 import { Continuity } from './Continuity';
 import { Operations, Alerts, operationTabs } from './Operations';
 import { StudioPanel, Launcher, Social, studioTabs } from './StudioPanel';
@@ -31,6 +32,7 @@ export type Data = HQ & {
   }[];
 };
 const tabs = [
+  'Command',
   'Overview',
   'Desk',
   ...operationTabs,
@@ -67,7 +69,7 @@ function sources(rows: Source[]) {
 }
 export default function Headquarters({ view, refresh }: { view: View; refresh: () => Promise<void> }) {
   const [data, set] = useState<Data>(),
-    [tab, show] = useState(sessionStorage.getItem('cq-post') ? 'Council' : 'Overview'),
+    [tab, show] = useState(sessionStorage.getItem('cq-post') ? 'Council' : 'Command'),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
   const [selected, select] = useState(''),
@@ -274,6 +276,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         </p>
       )}
       {busy && <p role="status">Working…</p>}
+      {tab === 'Command' && <Command {...{ view, h, name, run, show, busy, error }} />}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
         {tab === 'Desk' && <Continuity {...{ h, view, run, name, project, choose, show }} />}
         {operationTabs.includes(tab) && (
