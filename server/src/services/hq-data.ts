@@ -27,6 +27,8 @@ export type Meter = {
   unpriced: number;
 };
 export type HQ = {
+  command?: import('./command.js').CommandState;
+  profile?: string;
   desk?: import('./continuity.js').Desk;
   bench?: import('./workbench.js').Bench;
   dailyRemote?: number;

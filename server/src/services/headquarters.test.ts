@@ -433,3 +433,51 @@ it('reads explicit Brain links and flags with line numbers, excluding unrelated 
   ]);
   expect(worker).not.toHaveBeenCalled();
 });
+
+it('enforces exact remote prompts, three turns per seat and local consolidation', async () => {
+  const { hq, e, worker } = rig();
+  const known = new Map([
+    ['leo', 'Leo'],
+    ['kiro', 'Kiro'],
+    ['local:' + oracle.LOYAL, 'Loyal'],
+  ]);
+  const act = (op: string, b: object) => hq.studio({ op, command: true, ...b }, known);
+  await act('debate', { goal: 'Review', criteria: 'Cite evidence', team: ['leo', 'kiro'] });
+  const d = e.hq.command!.debates[0];
+  const { debatePrompt } = await import('./command-prompts.js');
+  const args = { id: d.id, agent: 'leo', approved: true, confirm: debatePrompt(d) };
+  await expect(act('turn', { ...args, approved: false })).rejects.toThrow(/Review/);
+  expect(worker).not.toHaveBeenCalled();
+  await act('turn', args);
+  await expect(act('turn', args)).rejects.toThrow(/Review/);
+  for (let i = 0; i < 2; i++) await act('turn', { ...args, confirm: debatePrompt(d) });
+  await expect(act('turn', { ...args, confirm: debatePrompt(d) })).rejects.toThrow(/three turns/);
+  await act('turn', { ...args, agent: 'kiro', confirm: debatePrompt(d) });
+  await act('conclude', { id: d.id });
+  expect(d.final).toContain(oracle.LOYAL);
+  expect(e.meter().calls).toBe(4);
+});
+it('holds local work for Gaming and blocks remote attempts Overnight without new work', async () => {
+  const { hq, e, worker } = rig();
+  const { post } = await api(hq.router);
+  await post('profile', { profile: 'Gaming' });
+  await expect(e.call('local:test', 'a', false)).rejects.toThrow(/Gaming/);
+  await post('profile', { profile: 'Overnight' });
+  await expect(e.call('leo', 'a', false)).rejects.toThrow(/Daily remote/);
+  await post('profile', { profile: 'Research' });
+  expect(worker).not.toHaveBeenCalled();
+  await e.call('local:test', 'b', false);
+  expect(worker).toHaveBeenCalledTimes(1);
+});
+it('stores human grades once and never starts another exercise on scoring', async () => {
+  const { hq, e, worker } = rig();
+  const act = (op: string, b: object) =>
+    hq.studio({ command: true, op, ...b }, new Map([['local:test', 'Test']]));
+  await act('drill', { agent: 'local:test', task: 'Draft', rubric: 'Source' });
+  const row = e.hq.command!.drills[0];
+  const grade = { id: row.id, grade: 85, correction: 'Attach dates' };
+  await act('grade', grade);
+  await expect(act('grade', grade)).rejects.toThrow(/ungraded/);
+  expect(row.grade).toBe(85);
+  expect(worker).toHaveBeenCalledTimes(1);
+});

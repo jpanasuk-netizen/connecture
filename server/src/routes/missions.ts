@@ -118,12 +118,40 @@ export function missionRouter(db: Database, origins: Set<string>) {
     next();
   });
   router.use('/hq', hq.router);
+  let sample = '';
+  router.get('/tray', (_req, res) => {
+    const count =
+      state.missions.filter((x) => x.state === 'review').length +
+      engine.hq.reviews.filter((x) => x.status === 'pending').length;
+    res
+      .type('text/plain')
+      .send(
+        count +
+          ' pending · ' +
+          engine.busy.size +
+          ' working · ' +
+          (engine.hq.paused ? 'Paused' : (engine.hq.profile ?? 'Default')) +
+          '\n' +
+          (sample || 'Open Mission Control to sample services') +
+          '\n' +
+          [...engine.busy].join(', '),
+      );
+  });
   router.get('/host', async (_req, res) => {
     if (process.env.CONNECTURE_LOYAL !== '1') return res.sendStatus(404);
     res.json(await inspectHost());
   });
   router.get('/', async (_req, res) => {
     const [local, web] = await Promise.all([models(), searchReady(), refresh()]);
+    sample =
+      'Last dashboard sample · Bus ' +
+      (online ? 'up' : 'down') +
+      ' · Oracle ' +
+      (hasOracle() ? 'up' : 'down') +
+      ' · Search ' +
+      (web ? 'up' : 'down') +
+      ' · Loyal ' +
+      (local.includes(LOYAL) ? 'listed' : 'absent');
     const board = new Map<string, string>();
     const rows = db
       .prepare(

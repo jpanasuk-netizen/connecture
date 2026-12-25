@@ -1,0 +1,150 @@
+.cmd-center {
+  --a: #6ee7df;
+  color: #e1eff9;
+  background: radial-gradient(ellipse at 75% 0, #103446, transparent 54%), #07121f;
+  border: 1px solid #25475a;
+  border-radius: 18px;
+  padding: clamp(14px, 2vw, 32px);
+  display: grid;
+  gap: 16px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.cmd-center:fullscreen {
+  overflow: auto;
+  border-radius: 0;
+  align-content: start;
+}
+.cmd-center header,
+.cmd-center nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cmd-center header div {
+  margin-right: auto;
+}
+.cmd-center small {
+  color: var(--a);
+  letter-spacing: 0.14em;
+  font: 600 11px monospace;
+}
+.cmd-center h2 {
+  font-size: clamp(24px, 3vw, 40px);
+  letter-spacing: -0.04em;
+  font-weight: 600;
+}
+.cmd-center h3,
+.cmd-center strong {
+  font-weight: 600;
+  color: #f8d99d;
+  font-size: 18px;
+}
+.cmd-center p {
+  color: #adbed1;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.cmd-center article,
+.cmd-center .cmd-stats button {
+  padding: 16px;
+  border: 1px solid #294355;
+  background: #0d1d2ee6;
+  border-radius: 14px;
+  min-width: 0;
+}
+.cmd-center article > * {
+  margin-bottom: 9px;
+}
+.cmd-center button {
+  background: #163044;
+  color: #ceecf7;
+  padding: 9px 12px;
+  border-radius: 9px;
+  margin: 2px;
+  cursor: pointer;
+}
+.cmd-center button:hover,
+.cmd-center button[aria-pressed='true'] {
+  background: #79e5db;
+  color: #08202a;
+}
+.cmd-center button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cmd-center button.panic {
+  color: #ffc6c4;
+  background: #502038;
+}
+.cmd-center .cmd-stats,
+.cmd-grid,
+.cmd-seats {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+}
+.cmd-center .cmd-stats button {
+  text-align: left;
+  color: #afc1d6;
+}
+.cmd-center strong {
+  display: block;
+  font-size: 30px;
+  color: var(--a);
+}
+.cmd-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+.cmd-seats {
+  gap: 3px;
+  max-height: 280px;
+  overflow: auto;
+}
+.cmd-seats button {
+  font-size: 13px;
+  text-align: left;
+}
+.cmd-center i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: #8293a5;
+}
+.cmd-center i.online {
+  background: #44d9ad;
+}
+.cmd-center i.failed {
+  background: #f27983;
+}
+.cmd-center i.working {
+  background: #f7c76d;
+}
+.cmd-center input,
+.cmd-center textarea,
+.cmd-center select,
+.cmd-center pre {
+  width: 100%;
+  background: #071422;
+  border: 1px solid #29465a;
+  padding: 12px;
+  color: #dce5ee;
+  border-radius: 9px;
+  margin-block: 5px;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 380px;
+}
+.cmd-center progress {
+  width: 100%;
+  accent-color: var(--a);
+}
+.cmd-center .cmd-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}

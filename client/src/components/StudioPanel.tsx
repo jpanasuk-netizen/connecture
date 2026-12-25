@@ -1,3 +1,5 @@
+import { ballotPrompt } from '../../../server/src/services/command-prompts';
+import { reviewTargets } from './approval';
 import { useEffect, useState, useRef } from 'react';
 import type { Data } from './Headquarters';
 import type { View } from './MissionControl';
@@ -372,7 +374,7 @@ function Actions({ id, h, run }: Pick<Base, 'h' | 'run'> & { id: string }) {
     </div>
   );
 }
-export function Social({ h, run }: Base) {
+export function Social({ h, run, view }: Base) {
   const [q, set] = useState('');
   const tags = new Map<string, number>();
   for (const p of h.posts)
@@ -410,6 +412,7 @@ export function Social({ h, run }: Base) {
             Number(h.studio.social.find((x) => x.id === a.id)?.pinned ?? false),
         )
         .map((p) => {
+          const poll = h.command?.polls.find((x) => x.post === p.id);
           const profile = h.org.find((x) => x.seat === p.handle);
           if (![p.handle, p.text, profile?.department].join(' ').toLowerCase().includes(q.toLowerCase()))
             return null;
@@ -422,6 +425,54 @@ export function Social({ h, run }: Base) {
               <p>{profile?.role}</p>
               <p>{p.text}</p>
               <Actions {...{ h, run, id: p.id }} />
+              {poll ? (
+                <div>
+                  <b>{poll.question}</b>
+                  <p>Your vote · stored locally</p>
+                  {poll.choices.map((choice, i) => (
+                    <button
+                      key={choice}
+                      className={btn}
+                      onClick={() => run('studio', { command: true, op: 'ballot', id: p.id, choice: i })}
+                    >
+                      {poll.votes.some((x) => x.from === 'Jeremy' && x.choice === i) ? '✓ ' : ''}
+                      {choice} · {poll.votes.filter((x) => x.choice === i).length}
+                    </button>
+                  ))}
+                  <p>{poll.votes.map((v) => v.from + ' · ' + poll.choices[v.choice]).join(' / ')}</p>
+                  <form
+                    onSubmit={(ev) => {
+                      ev.preventDefault();
+                      const agent = String(new FormData(ev.currentTarget).get('agent'));
+                      const text = ballotPrompt(poll.question);
+                      if (reviewTargets([agent], text, 'Only this poll question is sent.'))
+                        run('studio', { command: true, op: 'askVote', agent, id: p.id, confirm: text });
+                    }}
+                  >
+                    <select className={field} name="agent" required>
+                      <option value="">Choose one voter</option>
+                      {view.agents
+                        .filter((x) => x.ready && !poll.votes.some((v) => v.from === x.id))
+                        .map((x) => (
+                          <option key={x.id} value={x.id}>
+                            {x.name}
+                          </option>
+                        ))}
+                    </select>
+                    <button className={btn}>Request one advisory vote</button>
+                  </form>
+                </div>
+              ) : (
+                <button
+                  className={btn}
+                  onClick={() => {
+                    const question = prompt('Decision to record privately');
+                    if (question) run('studio', { command: true, op: 'poll', id: p.id, question });
+                  }}
+                >
+                  Add decision ballot
+                </button>
+              )}
             </details>
           );
         })}
