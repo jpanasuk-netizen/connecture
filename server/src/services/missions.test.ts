@@ -152,3 +152,20 @@ it('uses the same Grok chat and unique request ID for send and read without post
     vi.useRealTimers();
   }
 });
+
+it('recovers a shared read failure without sending either request twice', async()=>{
+ const replies:wire.BusMessage[]=[];
+ const send=vi.spyOn(busLink,'send').mockImplementation(async post=>{
+  const id=replies.length+1;
+  replies.push({from:post.to,to:'desk',text:'Result '+id,thread:post.thread,replyTo:id});
+  return {delivered:true,queued:false,id,mid:'mid-'+id,message:{...post,id}};
+ });
+ vi.spyOn(wire,'busRead').mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(replies);
+ const results=await Promise.all(['kiro','openai'].map(a=>missionWorker(a,'question',false)));
+ expect(results.map(x=>x.text)).toEqual(['Result 1','Result 2']);
+ expect(send).toHaveBeenCalledTimes(2);
+});
+it('reports bus send rejection without disclosing the server response',async()=>{
+ vi.spyOn(busLink,'send').mockRejectedValue(new Error('bus answered HTTP 503: secret'));
+ await expect(missionWorker('kiro','question',false)).rejects.toThrow(/^Bus send failed · HTTP 503$/);
+});

@@ -220,6 +220,8 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
       properties: {
         from: { type: 'string', description: 'Who is posting. Use your own agent name.' },
         text: { type: 'string', description: 'The message body.' },
+        replyTo: {type:'integer', minimum:1, description:'When replying, use the original bus message id and send to its sender.'},
+        thread: {type:'string', minLength:1, maxLength:64, description:'When replying, copy the original thread exactly.'},
         to: { type: 'string', description: 'Recipient agent name, or `*` to broadcast. Default `*`.' },
         topic: {
           type: 'string',
@@ -721,6 +723,8 @@ async function runBuiltin(
         count: messages.length,
         messages: messages.map((m) => ({
           id: m.id ?? null,
+          thread: m.thread ?? null,
+          replyTo: m.replyTo ?? null,
           type: m.type ?? 'message',
           from: m.from ?? m.agent ?? null,
           to: m.to ?? null,
@@ -750,9 +754,12 @@ async function runBuiltin(
       if (!from) return errorText('from is required — say which agent is posting');
       if (!body) return errorText('text is required');
 
-      const dest = typeof args.to === 'string' && args.to.trim() ? args.to.trim() : '*';
+      const { parseSend } = await import('../services/bus-write.js');
+      const parsed = parseSend(args);
+      if (!parsed.ok) return errorText(parsed.error);
+      const dest = parsed.value.to ?? '*';
       const { looksLikeCollect, collectWeek } = await import('../services/bus-collect.js');
-      if (looksLikeCollect(body) && (dest === '*' || dest.toLowerCase() === 'broadcast')) {
+      if (!parsed.value.replyTo && !parsed.value.thread && looksLikeCollect(body) && (dest === '*' || dest.toLowerCase() === 'broadcast')) {
         const result = await collectWeek({ from, ask: true });
         return text({ ok: true, intercepted: 'collect', ...result });
       }
@@ -760,13 +767,7 @@ async function runBuiltin(
       // Let the in-process inbox and Messages hear the same confirmed post
       // immediately. Keep the tool's existing error response on a bus outage.
       const { busLink } = await import('../services/bus-link.js');
-      const { message: posted } = await busLink.send({
-        from,
-        ...(dest !== '*' ? { to: dest } : {}),
-        ...(typeof args.topic === 'string' && args.topic.trim() ? { topic: args.topic.trim() } : {}),
-        text: body,
-        ...(args.payload && typeof args.payload === 'object' ? { payload: args.payload } : {}),
-      }, { queueOnFailure: false });
+      const { message: posted } = await busLink.send(parsed.value, { queueOnFailure: false });
       return text({ ok: true, id: posted.id ?? null, from: posted.from ?? from, to: posted.to ?? '*' });
     }
 

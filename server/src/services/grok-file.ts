@@ -5,6 +5,7 @@ import { grokBotName } from './seats.js';
 
 export { grokBotName } from './seats.js';
 
+const powershell = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe';
 const SCRIPT = fileURLToPath(new URL('../../scripts/grok-file.ps1', import.meta.url));
 const PROMPT_FILE = '/mnt/c/Users/jpana/AppData/Local/Temp/connecture-grok-prompt.txt';
 
@@ -12,7 +13,8 @@ function windowsPath(unixPath: string): string {
   if (unixPath.startsWith('/mnt/c/')) {
     return `C:${unixPath.slice('/mnt/c'.length).replaceAll('/', '\\')}`;
   }
-  return `\\\\wsl$\\Ubuntu${unixPath.replaceAll('/', '\\')}`;
+  const distro = process.env.WSL_DISTRO_NAME || 'Ubuntu';
+  return `\\\\wsl$\\${distro}${unixPath.replaceAll('/', '\\')}`;
 }
 
 /** File the sent line in that person's Grok Bot chat. */
@@ -23,7 +25,7 @@ function fileOne(seat: string, text: string): Promise<boolean> {
   writeFileSync(PROMPT_FILE, prompt, 'utf8');
   return new Promise((resolve) => {
     const child = spawn(
-      'powershell.exe',
+      grokDesktopAvailable() ? powershell : 'powershell.exe',
       ['-NoProfile', '-File', windowsPath(SCRIPT), '-Bot', button, '-PromptFile', windowsPath(PROMPT_FILE)],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
@@ -73,7 +75,7 @@ export function reportWindow(bot: string, id: string, prompt: string, valid: () 
       new Promise<string>((done, reject) => {
         if (!valid()) return reject(new Error('Stopped'));
         const child = spawn(
-          'powershell.exe',
+          grokDesktopAvailable() ? powershell : 'powershell.exe',
           [
             '-NoProfile',
             '-NonInteractive',
@@ -112,5 +114,5 @@ export function reportWindow(bot: string, id: string, prompt: string, valid: () 
 }
 
 export function grokDesktopAvailable() {
-  return existsSync('/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe');
+  return existsSync(powershell);
 }

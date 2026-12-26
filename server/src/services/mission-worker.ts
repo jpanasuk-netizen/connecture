@@ -23,6 +23,23 @@ function readWindow() {
   return windowRead;
 }
 
+// A single failed shared read used to fail every pending seat. Repeat only
+// the read. A failed POST may already have reached the bus.
+function busFailure(stage: 'send' | 'read', error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  const status = message.match(/bus answered HTTP (\d{3})/)?.[1];
+  const detail = message.includes('rejected the stored key')
+    ? 'credentials rejected'
+    : status
+      ? 'HTTP ' + status
+      : message.includes('no bus listening')
+        ? 'connection or timeout'
+        : error instanceof SyntaxError
+          ? 'invalid response'
+          : 'transport error';
+  return new InputError('Bus ' + stage + ' failed · ' + detail);
+}
+
 export function matchingReply(rows: BusMessage[], agent: string, id: number, thread: string, report = false) {
   return rows.find(
     (r) =>
@@ -86,6 +103,7 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
   if (agent.startsWith('local:')) result = await localChat(agent.slice(6), prompt, planSeats, history);
   else if (agent.startsWith('api:')) result = await provider(agent, prompt);
   else {
+    let fallback = '';
     const button = report && grokBotName(agent);
     const sub = button ? delivery.get(agent) : null;
     if (
@@ -121,6 +139,7 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
         const code = error instanceof Error ? error.message : '';
         if (sent || !/^GROK_(NO_WINDOW|NO_BOT|NO_PROMPT|DRAFT|UNCONFIRMED_CHAT|UNAVAILABLE)$/.test(code))
           throw new InputError('Grok Bot delivery or readback unconfirmed');
+        fallback = 'Grok Bot ' + code + ' · ';
         report.status(button + ' · ' + code + ' · using bus');
       }
     }
@@ -134,7 +153,11 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
     const textToSend = report
       ? prompt + '\nReply to desk on this thread with the original message id as replyTo.'
       : prompt;
-    const { id } = await busSend({ from: 'desk', to: agent, text: textToSend, thread, topic: 'talk' });
+    const { id } = await busSend({ from: 'desk', to: agent, text: textToSend, thread, topic: 'talk' }).catch(
+      (error) => {
+        throw new InputError(fallback + busFailure('send', error).message);
+      },
+    );
     requireInput(typeof id === 'number', 'Bus did not acknowledge the prompt');
     if (report) report.status(agent + ' · bus accepted #' + id);
     let tokens: number | undefined;
@@ -156,17 +179,34 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
       await busSend({ from: agent, to: 'desk', thread, topic: 'talk', replyTo: id, text: expected });
     }
     const deadline = Date.now() + 45000;
+    let readFailures = 0;
     let text = '';
     do {
       if (report) requireInput(report.valid(), 'Stopped');
-      const reply = matchingReply(await readWindow(), agent, id, thread, !!report);
+      let rows: BusMessage[];
+      try {
+        rows = await readWindow();
+        readFailures = 0;
+      } catch (error) {
+        const reason = busFailure('read', error);
+        if (
+          ++readFailures >= 3 ||
+          /credentials rejected|HTTP 4/.test(reason.message) ||
+          Date.now() >= deadline
+        )
+          throw new InputError(fallback + 'Bus #' + id + ' · ' + reason.message);
+        report?.status(agent + ' · retrying bus read for #' + id);
+        await delay(500 * readFailures);
+        continue;
+      }
+      const reply = matchingReply(rows, agent, id, thread, !!report);
       if (reply?.text && (!command || reply.text === expected)) {
         text = reply.text;
         break;
       }
       await delay(1500);
     } while (Date.now() < deadline);
-    requireInput(text, 'No correlated desk reply within 45s');
+    requireInput(text, fallback + 'Bus accepted #' + id + ' but no matching reply within 45s');
     result = { text, tokens };
   }
   requireInput(!probe || result.text.trim() === nonce, 'Reply did not match the challenge');
