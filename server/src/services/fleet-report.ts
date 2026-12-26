@@ -37,7 +37,9 @@ export async function fleetReport(
     if (!valid()) throw new InputError('Stopped. No further steps will run.');
     const id = a.id;
     const reason =
-      id.includes(':') || retiredSeat(id) || a.role?.available === false
+      id.includes(':') ||
+      retiredSeat(id) ||
+      (a.role?.available === false && /paused|retired|inactive/i.test(a.role.status))
         ? 'inactive or unsupported'
         : e.busy.has(id)
           ? 'busy'
@@ -50,8 +52,8 @@ export async function fleetReport(
     }
     const stats = e.statsFor(id);
     if (
-      stats.calls >= e.state.limit ||
-      (stats.cap && (stats.reserved ?? 0) + (stats.rate ?? 0) > stats.cap)
+      !e.unlimited &&
+      (stats.calls >= e.state.limit || (stats.cap && (stats.reserved ?? 0) + (stats.rate ?? 0) > stats.cap))
     ) {
       skip.push(id + ' (seat limit)');
       return;

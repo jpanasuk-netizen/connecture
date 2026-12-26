@@ -827,7 +827,7 @@ export function StudioPanel(p: Panel) {
             }}
           >
             <label>
-              Project remote attempts · {pr.remoteUsed ?? 0} used / {pr.remoteLimit ?? 'global limits only'}
+              Project remote attempts · {pr.remoteUsed ?? 0} used / {view.unlimited ? 'unlimited (saved limit inactive)' : pr.remoteLimit ?? 'global limits only'}
               <input
                 className={field}
                 type="number"

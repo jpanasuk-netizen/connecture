@@ -33,6 +33,7 @@ export type HQ = {
   profile?: string;
   desk?: import('./continuity.js').Desk;
   bench?: import('./workbench.js').Bench;
+  unlimited?: boolean;
   dailyRemote?: number;
   meter?: Meter;
   ledger?: Entry[];

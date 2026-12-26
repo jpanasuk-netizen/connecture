@@ -36,12 +36,18 @@ export function houseIntent(text: string, history?: unknown) {
     /\bwhat did (?:all |the |our |my |connected )*(?:bots?|agents?|team|fleet|they|everyone) (?:do|work on|finish)\b/i.test(
       text,
     );
-  const workReport = activity.test(text) || retrospective;
+  const workReport = activity.test(text) || retrospective || /\bup to\b/i.test(text);
+  const currentWork =
+    /\b(?:what (?:are|have|did|has|is)|what.s|how (?:are|is)|what have)\b/i.test(text) &&
+    /\b(doing|working on|worked on|done|progress|accomplished|up to|going on|do|finish|shipped)\b/i.test(
+      text,
+    );
   const ask =
     staff.test(text) &&
-    /\b(re-?ask|ask|poll|query|contact|consult|talk to|reach out to|gather from|collect from|check with|get .*from|have .*report|use (?:all |the |my |our |connected )*(?:bots?|agents?|team|fleet))\b/i.test(
-      text,
-    ) &&
+    (currentWork ||
+      /\b(re-?ask|ask|poll|query|contact|consult|talk to|reach out to|gather from|collect from|check with|get .*from|have .*report|use (?:all |the |my |our |connected )*(?:bots?|agents?|team|fleet))\b/i.test(
+        text,
+      )) &&
     !/\b(don.t|dont|do not|without|never|no)\s+(ask|poll|contact|query|consult|call|send|messag|reach|use|talk|check|bots?)/i.test(
       text,
     );
@@ -54,7 +60,9 @@ export function houseIntent(text: string, history?: unknown) {
         )));
   const roster =
     staff.test(text) &&
-    /\b(connected|available|roster|online|active|who|responsibilities|roles|list|access|owns)\b/i.test(text);
+    /\b(connected|registered|available|roster|online|active|who|responsibilities|roles|list|access|owns)\b/i.test(
+      text,
+    );
   if (
     !report &&
     !roster &&
@@ -77,7 +85,8 @@ export function houseIntent(text: string, history?: unknown) {
   const survey =
     ask &&
     report &&
-    (specific ||
+    (currentWork ||
+      specific ||
       /\b(progress|work history|work reports?|status|activities|activity|updates?|standup|recap|what (?:they|you) did|working on|worked on|accomplish\w*|what .{0,35}done|what did)\b/i.test(
         text,
       ));

@@ -165,6 +165,7 @@ export function headquarters(
       studio: e.studio,
       org: org(),
       meter: e.meter(),
+      unlimited: e.unlimited,
       dailyRemote: h.dailyRemote ?? 25,
       schedule: process.env.CONNECTURE_ALLOW_SCHEDULES === '1' ? schedule : {},
       host,
@@ -280,11 +281,15 @@ export function headquarters(
         );
         m.reason = str(b.reason, 800);
         e.decide(m.id, b.choice);
+      } else if (action === 'unlimited') {
+        requireInput(typeof b.enabled === 'boolean', 'Choose a usage mode');
+        e.setUnlimited(b.enabled);
       } else if (action === 'dailyRemote') {
         requireInput(
           Number.isSafeInteger(b.limit) && b.limit >= 0 && b.limit <= 10000,
           'Choose 0–10000 daily remote calls',
         );
+        e.setUnlimited(false);
         h.dailyRemote = b.limit;
       } else if (action === 'pause') e.pause();
       else if (action === 'resume') h.paused = false;

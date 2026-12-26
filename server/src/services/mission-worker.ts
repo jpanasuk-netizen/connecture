@@ -14,12 +14,36 @@ import { busLink } from './bus-link.js';
 
 // Never replay a timed-out job when a disconnected bus comes back.
 const busSend = (post: BusPost) => busLink.send(post, { queueOnFailure: false });
+// Queue only the short writes, never the reply waits. A fleet burst should
+// not exhaust the loopback listener's connection backlog.
+let writes = Promise.resolve();
+function sendRequest(post: BusPost, valid: () => boolean) {
+  const pending = writes.then(() => {
+    requireInput(valid(), 'Stopped');
+    return busSend(post);
+  });
+  writes = pending.then(
+    () => {},
+    () => {},
+  );
+  return pending;
+}
 let windowRead: Promise<BusMessage[]> | undefined;
 function readWindow() {
   if (!windowRead)
-    windowRead = busRead(200).finally(() => {
-      windowRead = undefined;
-    });
+    windowRead = busRead(200).then(
+      (rows) => {
+        // Share one snapshot across the staggered polls of this burst.
+        setTimeout(() => {
+          windowRead = undefined;
+        }, 250).unref();
+        return rows;
+      },
+      (err) => {
+        windowRead = undefined;
+        throw err;
+      },
+    );
   return windowRead;
 }
 
@@ -145,7 +169,7 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
     }
     if (report) requireInput(report.valid(), 'Stopped');
     // A fresh API session has no memory of a seat’s work. Ask its listener directly.
-    const command = !report && agent === 'commandcode';
+    const command = (!report || report.discussion) && agent === 'commandcode';
     const key = process.env.COMMANDCODE_API_KEY,
       model = process.env.COMMANDCODE_MODEL;
     if (command) requireInput(key && model, 'Set COMMANDCODE_API_KEY and COMMANDCODE_MODEL on the server');
@@ -153,11 +177,12 @@ export const missionWorker: Worker = async (agent, prompt, probe, planSeats, his
     const textToSend = report
       ? prompt + '\nReply to desk on this thread with the original message id as replyTo.'
       : prompt;
-    const { id } = await busSend({ from: 'desk', to: agent, text: textToSend, thread, topic: 'talk' }).catch(
-      (error) => {
-        throw new InputError(fallback + busFailure('send', error).message);
-      },
-    );
+    const { id } = await sendRequest(
+      { from: 'desk', to: agent, text: textToSend, thread, topic: 'talk' },
+      report?.valid ?? (() => true),
+    ).catch((error) => {
+      throw new InputError(fallback + busFailure('send', error).message);
+    });
     requireInput(typeof id === 'number', 'Bus did not acknowledge the prompt');
     if (report) report.status(agent + ' · bus accepted #' + id);
     let tokens: number | undefined;

@@ -39,7 +39,7 @@ try {
     assert.ok(!response.error && !response.result.isError, 'MCP call failed: ' + name);
     return JSON.parse(response.result.content[0].text);
   }
-  const busRead = async () => (await tool('connecture_bus_read', { limit: 50 })).messages;
+  const busRead = async () => (await tool('connecture_bus_read', {})).messages;
   const busSend = async (args) => tool('connecture_bus_send', args);
 
   const { missionWorker } = await import('../dist/services/mission-worker.js');
@@ -52,7 +52,8 @@ try {
   });
   const db = openDatabase(':memory:').db;
   const engine = new Missions(db, missionWorker);
-  const registered = Array.from({ length: 20 }, (_, i) => 'fixture-' + i);
+  engine.setUnlimited(true);
+  const registered = Array.from({ length: 43 }, (_, i) => 'fixture-' + i);
   const answered = new Set();
   const trace = [];
   const task = assist(
@@ -69,7 +70,7 @@ try {
     done = true;
   });
   for (let i = 0; !done && i < 150; i++) {
-    const frames = await busRead(200);
+    const frames = await busRead();
     for (const msg of frames) {
       if (msg.from !== 'desk' || answered.has(msg.id)) continue;
       assert.ok(msg.thread, 'MCP dropped the request thread');
@@ -82,8 +83,8 @@ try {
   }
   const result = await task;
   console.log('Accepted by bus:', answered.size, 'Replies:', result.sources.length);
-  assert.equal(result.sources.length, 20, result.answer.slice(0, 500));
-  assert.equal(answered.size, 20);
+  assert.equal(result.sources.length, registered.length, result.answer.slice(0, 500));
+  assert.equal(answered.size, registered.length);
   assert.ok(!result.answer.includes('Chicago time zone'));
   db.close();
 } finally {

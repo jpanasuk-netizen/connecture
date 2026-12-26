@@ -1,3 +1,4 @@
+import { dialogue, dialogueAddress } from './team-dialogue.js';
 import { fleetReport } from './fleet-report.js';
 import { houseContext, houseIntent, reportRange, type HouseAccess } from './house-context.js';
 import { type Missions, InputError, requireInput } from './missions.js';
@@ -107,6 +108,29 @@ export async function assist(
     );
   const local = body.model ? models.filter((m) => m === body.model) : [...models];
   const online = () => auto && !privateRequest && !e.studio.offline && e.hq.profile !== 'Overnight';
+  const address = dialogueAddress(question);
+  if (address && (address.ids.length || !intent?.ask)) {
+    requireInput(
+      online(),
+      'Team contact requires Auto · Team, Use Brain off and online mode. No bots contacted.',
+    );
+    return dialogue(
+      e,
+      rankTeam(
+        'fleet ' + question,
+        team.filter((a) => !a.id.includes(':')),
+      ),
+      address,
+      status,
+      valid,
+      exhausted,
+    );
+  }
+  if (intent?.ask && (!auto || privateRequest) && !body.oracle) {
+    throw new InputError(
+      'Local mode cannot contact the team. Select Auto · Team and remove private details.',
+    );
+  }
   if (intent?.ask && auto && !privateRequest) {
     if (!online())
       return {
@@ -116,6 +140,30 @@ export async function assist(
         contributors: [],
       };
     return fleetReport(e, team, access, reportRange(intent.days).range, status, valid, exhausted);
+  }
+  if (
+    intent &&
+    !intent.report &&
+    /\b(connected|available|online|registered|active)\b/i.test(question) &&
+    access
+  ) {
+    const registered = access.connected ? access.registered : [];
+    const replied = registered.filter((id) => Date.now() - (e.state.stats[id]?.success ?? 0) < 300000);
+    return {
+      model: 'Connecture bus',
+      contributors: [],
+      sources: [],
+      answer: access.connected
+        ? [
+            registered.length +
+              ' registered · ' +
+              replied.length +
+              ' replied to Mission Control in the last 5 minutes',
+            'Recent replies — ' + (replied.join(', ') || 'none'),
+            'Registered — ' + registered.join(', '),
+          ].join('\n\n')
+        : 'Bus unavailable. No live roster.',
+    };
   }
   let sources: Source[] = [];
   if (intent) status('Checking Brain and local activity');
@@ -165,8 +213,8 @@ export async function assist(
         continue;
       const stats = e.statsFor(a.id);
       if (
-        stats.calls >= e.state.limit ||
-        (stats.cap && (stats.rate || 0) + (stats.reserved || 0) > stats.cap)
+        !e.unlimited &&
+        (stats.calls >= e.state.limit || (stats.cap && (stats.rate || 0) + (stats.reserved || 0) > stats.cap))
       )
         continue;
       tried.add(a.id);

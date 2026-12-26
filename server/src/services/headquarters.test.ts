@@ -908,3 +908,50 @@ it('accounts for 43 registered seats when nobody replies and never asks Loyal to
   expect(e.meter().localCalls).toBe(0);
   expect(new Set(worker.mock.calls.map((x) => x[0]))).toEqual(new Set(registered));
 });
+
+import { writingBudget, configurePool, reserveWriting } from '../messages/watercooler-budget.js';
+it('persists unlimited usage across restart, keeps metering, and restores saved caps',async()=>{
+ const {e,hq,db,worker}=rig();
+ configurePool(db,'100');
+ const {post}=await api(hq.router);
+ e.hq.dailyRemote=1;
+ e.state.limit=1;
+ e.budget('leo',5,5);
+ await e.call('leo','first',false);
+ await post('unlimited',{enabled:true});
+ expect(reserveWriting(db,'over-limit','post',200,Date.now())).toBe(true);
+ const restored=new Missions(db,worker);
+ expect(restored.remaining).toBe(Infinity);
+ await restored.call('leo','second',false);
+ expect(restored.meter().calls).toBe(2);
+ expect(restored.statsFor('leo').calls).toBe(2);
+ restored.studio.offline=true;
+ expect(restored.remaining).toBe(0);
+ restored.studio.offline=false;
+ restored.setUnlimited(false);
+ expect(restored.remaining).toBe(0);
+ expect(writingBudget(db).remaining).toBe(0);
+});
+it('routes natural team status questions to bots with no Loyal substitution',async()=>{
+ const {e,worker}=rig();
+ const result=await assist(e,['loyal'],[{id:'kiro',name:'Kiro'}],{mode:'auto',question:'What are my bots working on?'},vi.fn(),()=>true);
+ expect(worker.mock.calls.map(c=>c[0])).toEqual(['kiro']);
+ expect(result.answer).toContain('Evidence by kiro');
+});
+it('passes an answer between named bots without looping or exposing earlier private turns',async()=>{
+ const {e,worker}=rig();
+ const team=['leo','kiro','openai'].map(id=>({id,name:id}));
+ const result=await assist(e,['loyal'],team,{mode:'auto',question:'Ask Leo and Kiro: review our OpenAI integration',history:[{role:'user',content:'private history'},{role:'assistant',content:'secret'}]},vi.fn(),()=>true);
+ expect(worker.mock.calls.map(c=>c[0])).toEqual(['leo','kiro']);
+ expect(worker.mock.calls[1][1]).toContain('Evidence by leo');
+ expect(worker.mock.calls[1][1]).not.toContain('private history');
+ expect(result.contributors).toEqual(['leo','kiro']);
+ await expect(assist(e,['loyal'],team,{mode:'local',question:'@leo check'},vi.fn(),()=>true)).rejects.toThrow(/Auto/);
+ expect(worker).toHaveBeenCalledTimes(2);
+});
+it('does not fabricate an answer if an addressed bot is absent', async()=>{
+ const {e,worker}=rig();
+ const result=await assist(e,['loyal'],[],{mode:'auto',question:'@kiro what did you do?'},vi.fn(),()=>true);
+ expect(result.answer).toContain('unregistered');
+ expect(worker).not.toHaveBeenCalled();
+});

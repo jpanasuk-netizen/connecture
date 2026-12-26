@@ -258,8 +258,7 @@ export function Intelligence({ view, h, page, project, run, name, items, send, a
           ))}
           <p>
             {remote.length} remote attempts if fully run ·{' '}
-            {seats.filter((a) => a.startsWith('local:')).length} local · {view.remaining} remote calls
-            remaining
+            {seats.filter((a) => a.startsWith('local:')).length} local · {view.remaining === null?'Unlimited remote calls':view.remaining+' remote calls remaining'}
           </p>
           {mode === 'Blind duel' ? (
             <button
@@ -341,8 +340,8 @@ export function Intelligence({ view, h, page, project, run, name, items, send, a
       remote = pending.filter((x) => !x.agent.startsWith('local:'));
     const p = h.projects.find((x) => x.id === project);
     const budget = Math.min(
-      view.remaining,
-      p?.remoteLimit === undefined ? Infinity : p.remoteLimit - (p.remoteUsed ?? 0),
+      view.remaining ?? Infinity,
+      view.unlimited || p?.remoteLimit === undefined ? Infinity : p.remoteLimit - (p.remoteUsed ?? 0),
     );
     return (
       <article>

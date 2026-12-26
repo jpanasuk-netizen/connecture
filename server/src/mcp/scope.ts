@@ -280,7 +280,7 @@ export function publicInstructions(scopes: string[] | null = null, bound = true)
     : '';
   return (
     (publishesWrites(scopes) ? 'Connecture. ' : 'This connection is read-only. ') +
-    (isToolAllowed('connecture_bus_read', 'public', scopes) ? 'Use connecture_bus_read to read recent traffic. ' : '') +
+    (isToolAllowed('connecture_bus_read', 'public', scopes) ? 'Use connecture_bus_read to read recent traffic. When replying to a request, address its sender, set replyTo to its id and copy its thread. Never auto-reply to receipts. ' : '') +
     writeText +
     vault +
     chat +

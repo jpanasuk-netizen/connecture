@@ -33,18 +33,20 @@ export function recordWork(db: Database, id: string, tokens: unknown, now: numbe
 export function writingBudget(db: Database, now = Date.now()) {
   const day = dayOf(now);
   const row = db.prepare(`SELECT
+    (SELECT value FROM meta WHERE key = 'connecture.unlimited') AS unlimited,
     (SELECT value FROM meta WHERE key = ?) AS setting,
     total(CASE WHEN kind = 'work' THEN tokens END) AS observed,
     total(CASE WHEN kind <> 'work' THEN tokens END) AS used
     FROM watercooler_usage WHERE day = ?`).get(POOL_KEY, day) as {
-    setting: string | null; observed: number; used: number;
+    unlimited: string | null; setting: string | null; observed: number; used: number;
   };
   const source = !row.setting || row.setting === 'observed' ? 'observed'
     : row.setting === 'invalid' ? 'invalid' : 'configured';
   const total = source === 'observed' ? row.observed : source === 'configured' ? Number(row.setting) : 0;
   const limit = Number.isSafeInteger(total) && total > 0 ? Math.floor(total / 100) : 0;
   return {
-    percent: 1, source, limit, used: row.used, remaining: Math.max(0, limit - row.used),
+    ...(row.unlimited==='1'?{unlimited:true}:{}),
+    percent: 1, source, limit, used: row.used, remaining: row.unlimited==='1'?Number.MAX_SAFE_INTEGER:Math.max(0, limit - row.used),
     resetsAt: new Date(Date.parse(day) + 86_400_000).toISOString(),
   };
 }

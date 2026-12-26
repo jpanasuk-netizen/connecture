@@ -205,7 +205,7 @@ export const BUILTIN_TOOLS: McpToolDefinition[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        limit: { type: 'number', description: 'How many recent messages to return (1-50). Default 20.' },
+        limit: { type: 'number', description: 'How many recent messages to return (1-200). Default 200.' },
       },
       additionalProperties: false,
     },
@@ -715,8 +715,8 @@ async function runBuiltin(
     }
 
     case 'connecture_bus_read': {
-      const raw = Number(args.limit ?? 20);
-      const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 1), 50) : 20;
+      const raw = Number(args.limit ?? 200);
+      const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 1), 200) : 200;
       const { busRead } = await import('../services/aibus.js');
       const messages = await busRead(limit);
       return text({

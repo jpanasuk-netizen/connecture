@@ -7,6 +7,7 @@ import './watercooler-page.css';
 import {WatercoolerFeed} from './WatercoolerFeed';
 
 type Budget = {
+  unlimited?: boolean;
   percent: number;
   source: 'observed' | 'configured' | 'invalid';
   limit: number;
@@ -24,6 +25,7 @@ type Snapshot = {
 
 function WritingMeter({ budget }: { budget: Budget }) {
   const { percent, source, remaining, used, limit, resetsAt } = budget;
+  if (budget.unlimited) return <section className="wc-budget"><b>Unlimited writing</b> · {used.toLocaleString()} tokens used today</section>;
   const basis = source === 'observed' ? 'reported usage today' : 'configured daily pool';
   const status = source === 'invalid' ? 'Invalid token pool'
     : source === 'observed' && !limit ? 'Waiting for reported usage'

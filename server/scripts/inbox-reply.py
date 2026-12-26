@@ -150,7 +150,7 @@ def main() -> None:
 
     # This generic responder has no access to a seat's own work history.
     # Leave the request for the actual listener without impersonating it.
-    if frm.casefold() == "desk" and text.startswith("Work history request from Jeremy."):
+    if frm.casefold() == "desk" and text.startswith(("Work history request from Jeremy.", "Team discussion requested by Jeremy.")):
         return
 
     system = (

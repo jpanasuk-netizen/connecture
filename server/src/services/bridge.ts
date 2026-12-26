@@ -379,7 +379,7 @@ export function bridge(e: Missions) {
       const p = e.hq.projects.find((x) => x.id === f.project);
       requireInput(
         remote <= e.remaining &&
-          (!p || p.remoteLimit === undefined || (p.remoteUsed ?? 0) + remote <= p.remoteLimit),
+          (e.unlimited || !p || p.remoteLimit === undefined || (p.remoteUsed ?? 0) + remote <= p.remoteLimit),
         'Insufficient remote allowance',
       );
       busy.add(f.id);
