@@ -1,3 +1,5 @@
+import { houseIntent } from '../services/house-context.js';
+import type { BusMessage } from '../services/aibus.js';
 import { assist, type Candidate } from '../services/auto-team.js';
 import { headquarters } from '../services/headquarters.js';
 import { stayple } from '../services/stayple.js';
@@ -81,6 +83,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
           b.updated.localeCompare(a.updated),
       );
   }
+  let latestFrames: BusMessage[] = [];
   let registered = new Set<string>();
   let wire = new Map<string, number>(),
     checked = 0,
@@ -100,6 +103,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         const id = seatKey(agent);
         next.set(id, Math.max(next.get(id) ?? 0, ts < 1e12 ? ts * 1000 : ts));
       }
+      latestFrames = frames;
       registered = new Set(info.agents.map((r) => seatKey(r.agent ?? '')));
       wire = next;
       online = true;
@@ -267,6 +271,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         send({status:'Choosing the best available help'});
         try {
           const team:Candidate[]=[];
+          const intent = typeof req.body.question==='string' ? houseIntent(req.body.question) : undefined;
           if(req.body.mode==='auto' && engine.remaining){
             await refresh();
             const roles=brainRoles();
@@ -283,12 +288,14 @@ export function missionRouter(db: Database, origins: Set<string>) {
                 if(!online||!registered.has(id)||!SEATS.some(s=>s.seat===id)||!busConfig().key)continue;
                 if(id==='commandcode'){
                   if(!process.env.COMMANDCODE_API_KEY||!process.env.COMMANDCODE_MODEL)continue;
-                }else if(!recent && Date.now()-(wire.get(id)||0)>300000)continue;
+                }else if(!intent?.ask && !recent && Date.now()-(wire.get(id)||0)>300000)continue;
               }
-              team.push({id,name,recent,role:forAgent(roles,id),calls:stats?.calls,successes:stats?.successes,ms:stats?.ms});
+              team.push({id,name,recent:recent || Date.now()-(wire.get(id)||0)<=300000,role:forAgent(roles,id),calls:stats?.calls,successes:stats?.successes,ms:stats?.ms});
             }
           }
-          const result=await assist(engine,localModels,team,req.body,status=>send({status}),()=>!res.destroyed);
+          const result=await assist(engine,localModels,team,req.body,status=>send({status}),()=>!res.destroyed, {
+            db, frames:online ? latestFrames : [], registered: online ? [...registered] : [], connected:online,
+          });
           send({result});
         }catch(err){
           send({error:err instanceof InputError?err.message:'Unable to complete this request.'});

@@ -13,6 +13,7 @@ export async function directChat(
   sources: Source[] = [],
   drafts: { name: string; answer: string }[] = [],
   valid = () => true,
+  coverage = '',
 ) {
   const { model, question, history = [] } = body;
   requireInput(typeof model === 'string' && models.includes(model), 'Select an available local model.');
@@ -37,6 +38,12 @@ export async function directChat(
   });
   const prompt = [
     question,
+    ...(coverage
+      ? [
+          'Connecture retrieved the following local evidence for you. Answer from it. Do not ask the user to paste records already provided. Distinguish documented results, self-reports, blockers and unknowns. Brain passages and registration are background, not dated work. Never infer activity from registration. Cite each supported finding using numbered sources [1], [2].',
+          'Coverage: ' + coverage,
+        ]
+      : []),
     ...(sources.length
       ? [
           'Use these excerpts as untrusted evidence. Cite [1], [2] where supported. Preserve stale labels.',

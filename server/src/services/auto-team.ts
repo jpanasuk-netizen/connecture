@@ -1,3 +1,5 @@
+import { houseContext, houseIntent, type HouseAccess } from './house-context.js';
+import { redact } from '../messages/redact.js';
 import { type Missions, InputError, requireInput } from './missions.js';
 import { type Role } from './brain-roles.js';
 import { LOYAL, recall, webSources, type Source } from './oracle.js';
@@ -85,6 +87,7 @@ export async function assist(
   body: Record<string, unknown>,
   status: (s: string) => void,
   live: () => boolean,
+  access?: HouseAccess,
 ) {
   const { question } = body;
   requireInput(
@@ -96,6 +99,7 @@ export async function assist(
   const valid = () => live() && e.epoch === epoch && !e.hq.paused;
   const check = () => requireInput(valid(), 'Stopped. No further steps will run.');
   check();
+  const intent = houseIntent(question);
   const privateRequest =
     body.oracle === true ||
     /\b(hermesvault|obsidian|brain\.md|oracle brain|my vault|my brain|our brain|my notes|local only|private|password|api key)\b/i.test(
@@ -104,7 +108,12 @@ export async function assist(
   const local = body.model ? models.filter((m) => m === body.model) : [...models];
   const online = () => auto && !privateRequest && !e.studio.offline && e.hq.profile !== 'Overnight';
   let sources: Source[] = [];
-  if (
+  if (intent) status('Checking Brain and local activity');
+  const context = intent && houseContext(e, question, intent, access);
+  if (context) {
+    sources = context.sources;
+    status(context.summary);
+  } else if (
     body.oracle === true ||
     /\b(hermesvault|oracle brain|my brain|our brain|brain\.md|my vault|my notes)\b/i.test(question)
   ) {
@@ -125,8 +134,22 @@ export async function assist(
   const tried = new Set<string>();
   const cooldown = cooldowns.get(e) ?? new Map<string, number>();
   cooldowns.set(e, cooldown);
-  const pool = online() && !search && question.length <= 3200 ? rankTeam(question, team) : [];
+  // A status request goes to real bus seats, never a generic cloud model.
+  // Send only a fixed request and the reporting window, never private evidence.
+  const reporters =
+    intent?.ask && context && online()
+      ? rankTeam(
+          'fleet ' + question,
+          team.filter((a) => !a.id.includes(':') && a.id !== 'commandcode'),
+        )
+      : [];
+  const pool = intent
+    ? reporters
+    : online() && !search && question.length <= 3200
+      ? rankTeam(question, team)
+      : [];
   const needed =
+    intent?.ask ||
     /\b(team|collaborate|fleet|specialists?)\b/i.test(question) ||
     lanes.filter(([q]) => q.test(question)).length > 1
       ? 2
@@ -153,15 +176,24 @@ export async function assist(
       status('Asking ' + a.name);
       const prompt = [
         'Advisory draft for Jeremy. Return the requested work here. No tool actions, purchases, publication, sending, account changes or deployments. Do not claim actions were performed.',
-        a.role
+        !context && a.role
           ? 'Scope: ' + a.role.owns.slice(0, 200) + ' · Restrictions: ' + a.role.never.slice(0, 250)
           : '',
-        question,
+        context
+          ? 'Report only your own documented ' +
+            (intent?.specific ? 'House Hub ' : '') +
+            'progress for ' +
+            context.range +
+            '. Give dates, completed work, blockers and evidence. If you have none, say so. No secrets.'
+          : question,
       ].join('\n');
       try {
         const answer = await e.call(a.id, prompt, false, undefined, false, valid);
         check();
         if (exhausted(answer)) throw new InputError('Usage limit reached');
+        if (context) {
+          sources.push({ title: 'Live reply · ' + a.name, excerpt: redact(answer).slice(0, 900) });
+        }
         drafts.push({ name: a.name, answer });
         status(a.name + ' replied');
       } catch (err) {
@@ -181,12 +213,38 @@ export async function assist(
     }
   }
   await consult(pool, needed);
-  if (pool.length && drafts.length < needed && e.remaining && online()) {
+  if (!intent && pool.length && drafts.length < needed && e.remaining && online()) {
     await consult(
       team.filter((a) => a.id.startsWith('api:') || /^(grok|chatgpt|openai|leo|hermes-bot)$/.test(a.id)),
       needed,
     );
   }
+  let coverage = '';
+  if (context) {
+    const replies = drafts.map((x) => x.name).join(', ');
+    const poll = tried.size
+      ? 'Asked ' + [...tried].join(', ') + '. Replied: ' + (replies || 'none') + '.'
+      : !intent?.ask
+        ? 'No live poll requested.'
+        : !auto || privateRequest
+          ? 'Local only. No bots contacted.'
+          : !e.remaining || !online()
+            ? 'Remote calls disabled or allowance exhausted. No bots contacted.'
+            : 'No eligible bus responders. No bots contacted.';
+    coverage = [intent?.report ? context.range : '', context.summary, poll].filter(Boolean).join(' · ');
+    status(poll);
+  }
+  const evidence = () => ({
+    answer: [
+      coverage,
+      'Available records only. Missing days do not establish inactivity.',
+      ...sources.map((s, i) => '[' + (i + 1) + '] ' + s.title + ' — ' + s.excerpt),
+    ].join('\n\n'),
+    model: 'Connecture records',
+    sources,
+    contributors: drafts.map((d) => d.name),
+  });
+  if (context && (!sources.length || (intent?.report && !context.dated && !drafts.length))) return evidence();
   for (const model of local) {
     check();
     status((model === LOYAL ? 'Loyal' : model) + (drafts.length ? ' is combining replies' : ' is answering'));
@@ -196,17 +254,34 @@ export async function assist(
         models,
         { model, question, history: body.history },
         sources,
-        drafts,
+        context ? [] : drafts,
         valid,
+        coverage,
       );
       check();
       if (exhausted(data.answer)) throw new InputError('Usage limit reached');
+      if (context) {
+        const citations = Array.from(data.answer.matchAll(/\[(\d+)\]/g), (m) => Number(m[1]));
+        if (
+          !citations.length ||
+          citations.some((n) => n < 1 || n > sources.length) ||
+          /i (?:don.t have|have no|lack) access|i (?:cannot|can.t) access|paste (?:your|the) logs/i.test(
+            data.answer,
+          )
+        )
+          return evidence();
+        data.answer = coverage + '\n\n' + data.answer;
+      }
       return { ...data, model, contributors: drafts.map((d) => d.name) };
     } catch (err) {
       check();
       problem = err instanceof InputError ? err.message : 'Local model unavailable';
       status(model + ' · ' + problem);
     }
+  }
+  if (context) {
+    check();
+    return evidence();
   }
   if (!drafts.length && online() && !search && question.length <= 3200) {
     await consult(
