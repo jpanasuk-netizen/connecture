@@ -1,3 +1,4 @@
+import { DirectChat } from './DirectChat';
 import { Board, currentGroup, label, link, useRoute } from './Navigation';
 import { FleetChecks } from './FleetChecks';
 import { Forge } from './Forge';
@@ -93,11 +94,15 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
   const [hidden, setHidden] = useState<string[]>(() => JSON.parse(localStorage.getItem('cq-hidden') ?? '[]'));
   const [objective, writeGoal] = useState(''),
     [proposal, offer] = useState<{ title: string; steps: Flow['steps']; project: string; at: number }>();
+  const [expanded, expand] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const bar = useRef<HTMLInputElement>(null);
   useEffect(() => {
     function focus(e: KeyboardEvent) {
+      if ((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k') expand(true);
       if (e.altKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
+        setPlanning(true);
         if (location.hash !== '#missions') location.hash = 'missions';
         requestAnimationFrame(()=>bar.current?.focus());
       }
@@ -240,7 +245,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-widest text-teal-300">LightBringer  /  {group?.title ?? 'Desktop'}</p>
-          <h2 className="text-2xl font-semibold text-white">{tab ? label(route) : 'Mission Control'}</h2>
+          <h2 className="text-2xl font-semibold text-white">{tab ? label(route) : 'Ask Connecture'}</h2>
         </div>
         <div className="flex gap-2">
           <button
@@ -258,7 +263,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           </button>
         </div>
       </div>
-      <p className="my-2 text-xs text-zinc-400">
+      <p hidden={!h.paused&&!h.gaming} className="my-2 text-xs text-zinc-400">
         {h.paused
           ? 'Mission Control paused. Running missions were cancelled. Requests already sent may finish.'
           : 'Pause cancels missions and blocks new Mission Control calls. Other services stay online.'}{' '}
@@ -268,7 +273,13 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         {group.tools.filter(t=> !hidden.includes(t) || route===t).map(t=>
           <a key={t} href={link(t)} aria-current={t===route?'page':undefined}>{label(t)}</a>)}
       </nav>}
-      <form hidden={!!tab}
+      <div className="dc-front" hidden={!!tab}>
+        <div hidden={planning}>
+          <DirectChat view={view} held={h.paused ? 'Mission Control is paused. Choose Resume to chat.' : h.profile==='Gaming' ? 'Gaming mode holds local chat. Switch profiles to continue.' : ''}
+            refresh={async()=>{await Promise.all([load(),refresh()])}}/>
+        </div>
+      </div>
+      <form hidden={!!tab||!planning}
         className="cq-objective"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -281,6 +292,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           const steps = await run('studio', { bridge: true, op: 'propose', goal: objective });
           if (Array.isArray(steps)) {
             offer({ at: Date.now(), title: objective, steps, project });
+            setPlanning(false);
             show('World/Assembly');
           }
         }}
@@ -295,11 +307,19 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           onChange={(e) => writeGoal(e.target.value)}
           maxLength={200}
         />
-        <button disabled={!objective.trim() || busy || h.paused}>Plan with Loyal</button>
+        <button disabled={!objective.trim() || busy || h.paused}>{busy?'Planning…':'Go · Plan with Loyal'}</button>
         <small>
           Alt + J · One local call. Review assignments before dispatch. Ctrl + K opens navigation.
         </small>
       </form>
+      {!tab && <details className="dc-more" open={planning}><summary>Workflows &amp; tools</summary>
+        <nav aria-label="Start here" className="dc-mode">
+          <button aria-pressed={!planning} onClick={()=>setPlanning(false)}>Chat</button>
+          <button aria-pressed={planning} onClick={()=>setPlanning(true)}>Plan a mission</button>
+          <button onClick={()=>show('World/Assembly')}>Saved workflows</button>
+        </nav>
+      </details>}
+      <details key={tab||"home"} open={!!tab||expanded} onToggle={e=>{if(!tab)expand(e.currentTarget.open)}} className="dc-more"><summary>{tab?"Workspace controls":"All workspaces & settings"}</summary>
       <Launcher
         {...{ theme, hidden, tabs, show, run, h, view }}
         setTheme={(v) => {
@@ -320,7 +340,8 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         </nav>
         <Board hidden={hidden}/>
       </>}
-      <details className="mc-meter" key={tab || 'board'} open={!tab}>
+      </details>
+      <details className="mc-meter" key={tab || 'board'}>
         <summary>Usage &amp; limits · {h.meter?.localCalls ?? '—'} local · {h.meter?.calls ?? '—'} remote · ${h.meter?.cost?.toFixed(4) ?? '—'} reported</summary>
         <Spending h={h} run={run} name={name} />
         <Alerts h={h} />
@@ -330,7 +351,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           {error}
         </p>
       )}
-      {busy && <p role="status">Working…</p>}
+      {busy && <p className="dc-busy" role="status">{planning ? "Loyal is preparing your plan…" : "Working…"} </p>}
       {tab === 'Command' && <Command {...{ view, h, name, run, show, busy, error }} />}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
         {tab === 'World' && (
@@ -486,7 +507,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
                     run('start', { goal: plan.goal, agents: plan.agents, tasks: plan.tasks, project })
                   }
                 >
-                  Launch reviewed plan
+                  Go · Launch reviewed plan
                 </button>
               </div>
             )}

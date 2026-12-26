@@ -314,14 +314,14 @@ export default function MissionControl() {
             {view.agents.length} replied in the last 5 minutes
           </p>
         </div>
-        <button className={btn} disabled={pending || !eligible.length} onClick={testAll}>
-          Test all agents ({eligible.length})
-        </button>
       </header>
       <Headquarters view={view} refresh={load} />
       {error && <p role="alert" className="text-amber-300">{error}</p>}
       <details className="mc-classic">
-        <summary>Mission desk · New mission, Oracle, agent settings &amp; history</summary>
+        <summary>Advanced mission desk</summary>
+        <button className={btn} disabled={pending || !eligible.length} onClick={testAll}>
+          Test all agents ({eligible.length})
+        </button>
       {view.ops && (
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">LightBringer · local operations</h3>

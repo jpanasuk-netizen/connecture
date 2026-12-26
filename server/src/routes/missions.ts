@@ -1,3 +1,4 @@
+import { assist, type Candidate } from '../services/auto-team.js';
 import { headquarters } from '../services/headquarters.js';
 import { stayple } from '../services/stayple.js';
 import { managedSeats, registerEngineering } from '../services/engineering-seats.js';
@@ -259,7 +260,43 @@ export function missionRouter(db: Database, origins: Set<string>) {
   router.post('/', async (req, res) => {
     try {
       const { action, id, goal, agents, share, memory, limit } = req.body ?? {};
-      const known = roster(await models());
+      const localModels = await models();
+      if (action === 'chat') {
+        const send = (event:object) => { if(!res.destroyed)res.write(JSON.stringify(event)+'\n'); };
+        res.type('application/x-ndjson').set('X-Accel-Buffering','no');
+        send({status:'Choosing the best available help'});
+        try {
+          const team:Candidate[]=[];
+          if(req.body.mode==='auto' && engine.remaining){
+            await refresh();
+            const roles=brainRoles();
+            for (const [id,name] of roster(localModels)){
+              if(id.startsWith('local:')||engine.busy.has(id))continue;
+              const stats=state.stats[id];
+              const recent=!!stats?.success&&Date.now()-stats.success<300000;
+              if(id.startsWith('api:')){
+                const provider=INFERENCE_PROVIDERS.find(p=>'api:'+p.id===id);
+                if(!provider)continue;
+                const config=resolveConfig(provider);
+                if(!config.key||!config.model)continue;
+              }else{
+                if(!online||!registered.has(id)||!SEATS.some(s=>s.seat===id)||!busConfig().key)continue;
+                if(id==='commandcode'){
+                  if(!process.env.COMMANDCODE_API_KEY||!process.env.COMMANDCODE_MODEL)continue;
+                }else if(!recent && Date.now()-(wire.get(id)||0)>300000)continue;
+              }
+              team.push({id,name,recent,role:forAgent(roles,id),calls:stats?.calls,successes:stats?.successes,ms:stats?.ms});
+            }
+          }
+          const result=await assist(engine,localModels,team,req.body,status=>send({status}),()=>!res.destroyed);
+          send({result});
+        }catch(err){
+          send({error:err instanceof InputError?err.message:'Unable to complete this request.'});
+        }
+        res.end();
+        return;
+      }
+      const known = roster(localModels);
       if (action === 'studio' && req.body.forge === true)
         requireInput(
           !req.get('origin') ||

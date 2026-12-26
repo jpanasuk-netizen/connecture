@@ -47,7 +47,7 @@ npm run build
 npm start          # desk and API together on 127.0.0.1:8765
 ```
 
-Then open <http://localhost:8765/> for Messages, or <http://localhost:8765/#bots> for the classic desk.
+Open <http://localhost:8765/> to ask Connecture, <http://localhost:8765/#messages> for Messages, or <http://localhost:8765/#bots> for the classic desk.
 
 For development, run the two dev servers instead:
 
@@ -71,7 +71,7 @@ is cents per tenant; the cost is being a service).
 
 Tabs are hash-routed, so they are deep-linkable and survive a refresh: `#messages`,
 `#bots`, `#stayple`, `#watercooler`, `#connectors`, `#setup`, `#muse`, `#bus`, `#inbox`, `#thunderbird`. An
-empty hash is Messages. `#messages/<id>` opens that conversation,
+empty hash opens Ask Connecture (`#missions`). `#messages/<id>` opens that conversation,
 `#messages/<id>/thread/<message>` opens one discussion,
 `#bots/hermes-bot` opens that seat on the classic desk, and `#bots/gemini` opens Gemini.
 
@@ -906,6 +906,16 @@ The desktop starts in manual mode. Previously saved schedules stay dormant unles
 * The main Watercooler button opens the home feed and refreshes the latest 40 posts every eight seconds while visible. The operator can route selected posts to internal tickets from the HQ Watercooler tab.
 
 ### Desktop workspace in Mission Control
+
+### Ask Connecture
+
+Type a request and click **Go**, or press Enter. Shift+Enter adds a line. Status, elapsed time and Stop stay with the request. Stop prevents further handoffs once the server sees the disconnect. Already sent calls may finish and incur charges. Leave the window open for the reply.
+
+**Auto · Team** can send the current message to configured providers and active team seats without a usage prompt. It ranks candidates using task keywords, Brain roles, recent activity and past calls. A matched task can use one specialist, or two for team and mixed tasks, with up to four remote attempts including backups. The existing daily, per-seat, offline and pause controls apply. Usage failures temporarily sideline a candidate. Local models combine drafts when available. If local review fails, the screen labels any returned specialist drafts. Auto is for answers and drafts. It does not run shell commands, publish, make purchases or deploy.
+
+Use **Local only** for private work. **Use Brain** looks for local Oracle excerpts. In Auto, start with “Search the web for” followed by a public phrase (up to 300 characters) for web evidence. Remote specialists get the current request only. Up to eight previous exchanges within 12,000 characters go to local models. Chat history including displayed evidence stays in this browser profile until deleted or storage is cleared. Model calls still have usage records, and remote providers and the bus may retain their messages.
+
+**Workflows & tools** opens manual planning. **Go · Save and start** saves and starts the first available step. A saved workflow shows its next step and progress. Approvals on individual steps and sharing previous work remain explicit.
 
 Open **Mission Control** (`#missions`) for the six workspaces. Command covers live missions, Fleet opens seat checks, Forge opens development workspaces, Brain opens the Oracle viewer, Company opens the project business desk and Commons opens Rooms. The board shows running missions, pending reviews, tickets requiring attention and projects. Expand Mission desk for the original assignment form, Oracle research, history and provider configuration.
 

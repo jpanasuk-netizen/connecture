@@ -709,3 +709,47 @@ it('sends a constrained request only for planning and validates the full JSON re
   expect(await e.call(agent, 'Normal chat', false)).toBe('Ordinary reply');
   expect(requests[3]).not.toHaveProperty('response_format');
 });
+
+import { assist, exhausted, rankTeam } from './auto-team.js';
+it('routes code to engineering, rolls over on a usage reply and keeps history local', async () => {
+  const { e, worker } = rig();
+  const team = [{id:'seo-bot',name:'SEO'}, {id:'kiro',name:'Kiro'}, {id:'grok-build',name:'Grok Build'}];
+  expect(rankTeam('write code',team)[0].id).toBe('kiro');
+  expect(exhausted('You have hit your usage limit. Try later')).toBe(true);
+  worker.mockResolvedValueOnce({text:'Usage limit reached'}).mockResolvedValueOnce({text:'Review the types'});
+  const history=[{role:'user',content:'private earlier question'},{role:'assistant',content:'earlier reply'}];
+  const log:string[]=[];
+  const result=await assist(e,['test'],team,{question:'Fix this code',history,mode:'auto'},s=>log.push(s),()=>true);
+  expect(worker.mock.calls.map(c=>c[0])).toEqual(['kiro','grok-build','local:test']);
+  expect(worker.mock.calls[0][1]).not.toContain('private earlier');
+  expect(worker.mock.calls[2][4]).toEqual(history);
+  expect(worker.mock.calls[2][1]).toContain('Review the types');
+  expect(result.answer).toBe('Evidence by local:test');
+  expect(log.join(' ')).toMatch(/usage unavailable/);
+  expect(e.meter().calls).toBe(2);
+});
+it('keeps local-only chat private, tries a second local model and respects pause and stop',async()=>{
+ const {e,worker}=rig();
+ const team=[{id:'kiro',name:'Kiro'}];
+ const request={question:'Build a website',mode:'local'};
+ worker.mockRejectedValueOnce(new Error('down'));
+ const reply=await assist(e,['first','second'],team,request,vi.fn(),()=>true);
+ expect(reply.answer).toBe('Evidence by local:second');
+ expect(e.meter().calls).toBe(0);
+ await expect(assist(e,['first'],team,{...request,mode:'auto'},vi.fn(),()=>false)).rejects.toThrow(/Stopped/);
+ e.hq.paused=true;
+ await expect(assist(e,['first'],team,request,vi.fn(),()=>true)).rejects.toThrow(/Stopped/);
+ expect(worker).toHaveBeenCalledTimes(2);
+});
+it('combines multiple specialties without dispatching a mission and enforces the remote allowance',async()=>{
+ const {e,worker}=rig();
+ const team=[{id:'kiro',name:'Kiro'},{id:'seo-bot',name:'SEO'}];
+ const request={mode:'auto',question:'Build a website and write an SEO strategy'};
+ await assist(e,['loyal'],team,request,vi.fn(),()=>true);
+ expect(worker.mock.calls[2][1]).toContain('Evidence by kiro');
+ expect(worker.mock.calls[2][1]).toContain('Evidence by seo-bot');
+ e.hq.dailyRemote=2;
+ await assist(e,['loyal'],team,request,vi.fn(),()=>true);
+ expect(e.meter().calls).toBe(2);
+ expect(e.state.missions).toHaveLength(0);
+});

@@ -482,7 +482,8 @@ export function bridge(e: Missions) {
     } else throw new InputError('Unknown Bridge operation');
     e.event('Bridge · ' + op);
     e.save();
-    if (op === 'flow' || op === 'fork') return { id: uid };
+    if (op === 'flow') return { id: uid, flow: w.flows.find(f => f.id === uid) };
+    if (op === 'fork') return { id: uid };
   };
 }
 import { stepPrompt } from './step-prompt.js';
