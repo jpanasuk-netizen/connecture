@@ -146,7 +146,7 @@ export function WatercoolerFeed() {
               <button
                 onClick={() => {
                   sessionStorage.setItem('cq-post', p.text);
-                  window.location.hash = 'missions';
+                  window.location.hash = 'missions/Council';
                 }}
               >
                 Draft assignment

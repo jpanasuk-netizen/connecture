@@ -27,7 +27,7 @@ it('opens desks, tools and the Watercooler without dispatching', () => {
     />,
   );
   fireEvent.click(ui.getByText(/Watercooler/));
-  expect(show).toHaveBeenCalledWith('Watercooler');
+  expect(show).toHaveBeenCalledWith('#watercooler');
   fireEvent.click(ui.getByText('Leo'));
   expect((ui.getByLabelText('Recipient') as HTMLSelectElement).value).toBe('leo');
   for (const name of [

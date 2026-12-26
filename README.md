@@ -907,7 +907,10 @@ The desktop starts in manual mode. Previously saved schedules stay dormant unles
 
 ### Desktop workspace in Mission Control
 
-Open the local desktop's Missions tab. Ctrl+K searches across HQ and opens tabs. Use Customize HQ for themes and tab visibility. Map replays a rolling sample of archived traffic. A listed seat or animated line does not verify current availability.
+Open **Mission Control** (`#missions`) for the six workspaces. Command covers live missions, Fleet opens seat checks, Forge opens development workspaces, Brain opens the Oracle viewer, Company opens the project business desk and Commons opens Rooms. The board shows running missions, pending reviews, tickets requiring attention and projects. Expand Mission desk for the original assignment form, Oracle research, history and provider configuration.
+
+Use the pinned Mission Control link or Alt+Shift+M to return from any workspace. Inside HQ, Alt+J focuses the objective and Ctrl+K opens navigation. Deep links such as `#missions/World/Assembly` and `#missions/Desk/Brain` support Back, Forward and reload. Save in-progress edits before leaving a tool. Links identify views and do not store draft content. Watercooler opens the full feed. Commons → Post tools contains internal polls and ticket routing.
+Use Customize HQ for themes and tab visibility. Map replays a rolling sample of archived traffic. A listed seat or animated line does not verify current availability.
 
 - Rooms store messages in the local Mission Control database. Check specific recipients to request up to five advisory replies. A typed mention alone does nothing. Selected recipients receive the message, quoted excerpt and attachment preview. Bus recipients may receive data through shared infrastructure. Keep private vault material local.
 - Memory stores editable notes separately from Obsidian. Keyword search includes room text and indexed documents. Optional local semantic ranking embeds up to 48 candidate snippets from notes, roles, projects, missions, research and Oracle on demand. Ask Loyal sends up to five snippets to the local model. No model download or background indexing is required.

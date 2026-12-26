@@ -23,8 +23,7 @@ const WatercoolerPage = lazy(() => import('./components/WatercoolerPage'));
 const TABS = ['messages', 'bots', 'missions', 'stayple', 'watercooler', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
 
-/** The tabs the house header lists. Messages and the desk have chrome of their own. */
-const HOUSE_TABS = TABS.filter((tab) => tab !== 'messages');
+import { HomeLink, Rail } from './components/Navigation';
 
 function isTab(value: string): value is Tab {
   return (TABS as readonly string[]).includes(value);
@@ -92,13 +91,28 @@ export function App() {
   useEffect(() => {
     const onHashChange = () => {
       const next = routeFromHash(window.location.hash);
+      if (next.tab === "missions") { setDialogFor(null); setAddingOpen(undefined); }
+      if (next.tab !== 'messages' && next.tab !== 'bots') window.scrollTo(0,0);
       setTab(next.tab);
       setBot(next.bot);
       setConversation(next.conversation);
       setThread(next.thread);
     };
+    const home = (event: KeyboardEvent) => {
+      if (event.altKey && event.shiftKey && event.code === 'KeyM') {
+        event.preventDefault();
+        if (document.fullscreenElement) void document.exitFullscreen();
+        document.querySelectorAll('dialog[open]').forEach(d => (d as HTMLDialogElement).close());
+        location.hash = 'missions';
+        window.scrollTo(0,0);
+      }
+    };
+    window.addEventListener('keydown', home);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('keydown', home);
+    };
   }, []);
 
   const selectTab = (next: Tab) => {
@@ -184,78 +198,19 @@ export function App() {
     ? (connectors.find((c) => c.id === dialogFor.id) ?? dialogFor)
     : null;
 
-  if (atCooler) {
-    return <Suspense fallback={<p role="status" className="p-6">Opening Watercooler…</p>}><WatercoolerPage /></Suspense>;
-  }
-
-  if (tab === 'messages') {
-    return (
-      <MessagesApp
-        conversationId={conversation}
-        threadId={thread}
-        onOpen={selectConversation}
-        onOpenTab={(id) => {
-          if (isTab(id)) selectTab(id);
-        }}
-      />
-    );
-  }
-
-  if (tab === 'bots') {
-    return (
-      <BotDesk
-        bot={bot}
-        onSelectBot={selectBot}
-        onOpenTab={(id) => {
-          if (isTab(id)) selectTab(id);
-        }}
-      />
-    );
+  if (atCooler || tab === 'messages' || tab === 'bots') {
+    return <div className="mc-satellite">
+      <div className="mc-return"><HomeLink/><span>Connecture / {tab}</span></div>
+      {atCooler ? <Suspense fallback={<p role="status" className="p-6">Opening Watercooler…</p>}><WatercoolerPage /></Suspense>
+        : tab === 'messages' ? <MessagesApp conversationId={conversation} threadId={thread} onOpen={selectConversation}
+          onOpenTab={id=>{if(isTab(id)) selectTab(id)}}/>
+        : <BotDesk bot={bot} onSelectBot={selectBot} onOpenTab={id=>{if(isTab(id)) selectTab(id)}}/>}
+    </div>;
   }
 
   return (
     <div className="cq-desktop mx-auto flex min-h-full flex-col gap-6 px-5 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
-        <div>
-          <div className="mono text-[10px] uppercase tracking-[0.28em] text-teal-300/80">
-            Connecture Bus · Stayple
-          </div>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-            Connecture
-            {enabled > 0 && (
-              <span className="ml-2 rounded-full bg-teal-400/15 px-2 py-0.5 text-[11px] font-medium text-teal-200 ring-1 ring-teal-400/30">
-                {enabled} connectors enabled
-              </span>
-            )}
-          </h1>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            Desktop workspace
-          </p>
-        </div>
-        <nav className="flex flex-wrap gap-1 rounded-lg border border-zinc-800 bg-black/30 p-1">
-          <button
-            type="button"
-            onClick={() => selectTab('messages')}
-            className="rounded-md px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:text-sky-100"
-          >
-            ‹ Messages
-          </button>
-          {HOUSE_TABS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              aria-current={tab===t?"page":undefined} onClick={() => selectTab(t)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${
-                tab === t
-                  ? 'bg-teal-400/15 text-teal-100 ring-1 ring-teal-400/30'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {t === 'missions' ? 'Mission Control' : t}
-            </button>
-          ))}
-        </nav>
-      </header>
+      <Rail tab={tab} enabled={enabled}/>
 
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">

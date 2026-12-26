@@ -59,7 +59,7 @@ describe('desktop Watercooler', () => {
     expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual(['/api/missions/hq/feed','/api/stayple/muse/board','/api/stayple/watercooler']);
   });
 
-  it('navigates from the main Watercooler button and distinguishes a failed read from an empty board',async()=>{
+  it('navigates from the main Watercooler link and distinguishes a failed read from an empty board',async()=>{
     let online=false;
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
       if(url.endsWith('/feed'))return online?Response.json({posts:[]}):new Response(null,{status:503});
@@ -69,8 +69,8 @@ describe('desktop Watercooler', () => {
     }));
     window.history.replaceState({},'', '/#connectors');
     render(<App/>);
-    fireEvent.click(await screen.findByRole('button',{name:/^watercooler$/i}));
-    expect(window.location.hash).toBe('#watercooler');
+    fireEvent.click(await screen.findByRole('link',{name:/^watercooler$/i}));
+    await waitFor(()=>expect(window.location.hash).toBe('#watercooler'));
     expect(await screen.findByText(/Feed unavailable/)).toBeVisible();
     online=true;
     fireEvent.click(screen.getByText('Refresh posts'));

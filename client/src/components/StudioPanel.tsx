@@ -1,3 +1,4 @@
+import { label, HomeLink } from './Navigation';
 import { ballotPrompt } from '../../../server/src/services/command-prompts';
 import { reviewTargets } from './approval';
 import { useEffect, useState, useRef } from 'react';
@@ -121,7 +122,7 @@ export function Launcher({
                     setHidden(e.target.checked ? hidden.filter((x) => x !== t) : [...hidden, t])
                   }
                 />{' '}
-                {t}
+                {label(t)}
               </label>
             ))}
         </details>
@@ -136,6 +137,7 @@ export function Launcher({
         ref={dialog}
         className="m-auto w-[680px] max-w-[95vw] space-y-3 rounded-xl border border-zinc-700 bg-zinc-950 p-5 text-zinc-200 backdrop:bg-black/70"
       >
+        <div onClick={()=>dialog.current?.close()}><HomeLink/></div>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -157,8 +159,8 @@ export function Launcher({
             Close
           </button>
         </form>
-        {tabs
-          .filter((t) => t.toLowerCase().includes(q.toLowerCase()))
+        {['#watercooler', ...tabs]
+          .filter((t) => label(t).toLowerCase().includes(q.toLowerCase()))
           .map((t) => (
             <button
               key={t}
@@ -168,7 +170,7 @@ export function Launcher({
                 dialog.current?.close();
               }}
             >
-              {t}
+              {label(t)}
             </button>
           ))}
         {q &&
