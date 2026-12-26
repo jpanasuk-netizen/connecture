@@ -16,10 +16,22 @@ async function load(path = '', body) {
 try {
   const before = await load('/hq');
   const probe = process.argv.includes('--probe');
+  const plan = process.argv.includes('--plan');
   const view = await load();
-  if (probe && !view.agents.some((a) => a.id.startsWith('local:Loyal 6GB')))
+  if ((probe || plan) && !view.agents.some((a) => a.id.startsWith('local:Loyal 6GB')))
     throw Error('Start Loyal in OfflineAI-Hub before probing');
   await load('', { action: 'studio', bridge: true, op: 'check', probe });
+  let planVerified = false;
+  if (plan) {
+    try {
+      const { result } = await load('', {
+        action: 'studio', bridge: true, op: 'propose',
+        goal: 'Draft a local checklist for a desktop health review. Use only Loyal. Do not run checks.',
+      });
+      planVerified = Array.isArray(result) && result.length > 0 && result.length <= 8 &&
+        result.every((step) => step.condition === 'approved' && !step.approved && step.agent.startsWith('local:Loyal 6GB'));
+    } catch { /* Keep the remaining diagnostic results on planning failure. */ }
+  }
   const after = await load('/hq');
   const sample = after.world.checks[0];
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
@@ -36,6 +48,7 @@ try {
     retiredAbsent: !view.agents.some((a) =>
       /^(xiaomi)?mimo(desktop)?$/.test(a.id.toLowerCase().replace(/[^a-z]/g, '')),
     ),
+    ...(plan ? { planVerified } : {}),
     ...(probe ? { replyVerified: sample.probe?.ready === true } : {}),
   };
   console.log(
