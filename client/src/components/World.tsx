@@ -1,7 +1,7 @@
 import { usePage } from './Navigation';
 import { readiness } from './FleetChecks';
 import { Intelligence, tools } from './Intelligence';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { Data } from './Headquarters';
 import type { View } from './MissionControl';
 import type { Flow } from '../../../server/src/services/bridge';
@@ -33,6 +33,8 @@ function save(value: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 export function World({ proposal, view, h, run, name, show, project, choose }: Props) {
+  const started = useRef(false);
+  const [starting, setStarting] = useState(false);
   const [light, theme] = useState(false);
   const [page, open] = usePage('World', pages, proposal ? 'Assembly' : 'World'),
     [zoom, size] = useState(100),
@@ -143,6 +145,34 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
       (n.condition !== 'approved' || n.approved)
     );
   };
+  const nextIndex = (plan: Flow) => plan.stages.flat().find(i=>{
+    const node=plan.steps[i];
+    return !node.answer && !node.running && node.needs.every(j=>plan.steps[j].answer);
+  });
+  const next=f && nextIndex(f);
+  async function go(plan?: Flow) {
+    if(started.current)return;
+    started.current=true;setStarting(true);
+    try {
+      if(!plan){
+        const saved=await act('flow',{title:workflow,project,steps});
+        if(!saved?.id)return;
+        pick(saved.id);
+        plan=saved.flow;
+      }
+      if(!plan)return;
+      const index=nextIndex(plan);
+      if(index===undefined)return;
+      const n=plan.steps[index];
+      const prompt=stepPrompt(plan,n);
+      const sign=n.condition==='approved'&&!n.approved;
+      if(sign&&!confirm('Sign off on step '+(index+1)+' for '+name(n.agent)+'?\n\n'+prompt))return;
+      if(n.needs.length && !n.agent.startsWith('local:') &&
+         !confirm('Share prior work with '+name(n.agent)+'?\n\n'+prompt))return;
+      if(sign && !(await act('approveStep',{id:plan.id,index})))return;
+      await act('execute',{id:plan.id,indexes:[index],preview:[{agent:n.agent,prompt}]});
+    } finally {started.current=false;setStarting(false)}
+  }
   function execute(indexes: number[]) {
     if (!f) return;
     const batch = indexes.map((i) => ({ agent: f.steps[i].agent, prompt: stepPrompt(f, f.steps[i]) }));
@@ -443,6 +473,7 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
               <button
                 disabled={!message}
                 onClick={() => {
+                  pick('');
                   setFlow(title);
                   edit([{ ...fresh(agent), task: message.slice(0, 700) }]);
                   open('Assembly');
@@ -456,6 +487,27 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
       )}
       {page === 'Assembly' && (
         <>
+          <select value={flow} aria-label="Saved plan" onChange={(e) => pick(e.target.value)}>
+            <option value="">Choose a saved plan</option>
+            {w.flows
+              .filter((x) => x.project === project)
+              .map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.title} · {when(x.at)}
+                </option>
+              ))}
+          </select>
+          {f && <div className="dc-next">
+            <div><strong>{f.title}</strong>
+            <p>{f.steps.filter(s=>s.answer).length} of {f.steps.length} complete</p>
+            {next!==undefined && <p>Step {next+1} · {name(f.steps[next].agent)} · {f.steps[next].task}</p>}
+            </div>
+            {next!==undefined && <button className="dc-go" disabled={h.paused||starting||f.steps.some(s=>s.running)} onClick={()=>go(f)}>
+              {starting?'Working…':f.steps[next].error?'Go · Retry step '+(next+1):'Go · Run step '+(next+1)}
+            </button>}
+          </div>}
+          <details key={flow} open={!flow}>
+          <summary>{flow?'Create a separate workflow':'Build an assignment'}</summary>
           <article>
             <h3>Build an assignment</h3>
             <p>
@@ -463,7 +515,11 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
               {steps.filter((s) => s.agent && !s.agent.startsWith('local:')).length} remote steps ·{' '}
               {view.remaining} remote calls left
             </p>
-            <p>Review recipients, tasks and dependencies. Saving creates a plan only.</p>
+            <p>Go saves the plan and runs the first available step after any required approvals. Review each result before continuing.</p>
+            <button className="dc-go" disabled={starting||h.paused||!workflow.trim()||steps.some(s=>!s.agent||!s.task.trim())} onClick={()=>go()}>
+              {starting?'Working…':'Go · Save and start'}
+            </button>
+            {(!workflow.trim()||steps.some(s=>!s.agent||!s.task.trim()))&&<p>Enter a title, choose a seat and fill in each instruction to start.</p>}
             <input
               placeholder="Shared goal"
               value={workflow}
@@ -543,16 +599,7 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
               {issue}
             </details>
           </article>
-          <select value={flow} aria-label="Saved plan" onChange={(e) => pick(e.target.value)}>
-            <option value="">Choose a saved plan</option>
-            {w.flows
-              .filter((x) => x.project === project)
-              .map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.title} · {when(x.at)}
-                </option>
-              ))}
-          </select>
+          </details>
           {f && (
             <>
               <nav>

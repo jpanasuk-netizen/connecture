@@ -43,3 +43,8 @@ it('keeps nested tools in sync with deep links and history changes', () => {
     expect(screen.getByRole('heading')).toHaveTextContent(page);
   }
 });
+
+it('opens the assistant by default and preserves explicit conversations', () => {
+  expect(routeFromHash('').tab).toBe('missions');
+  expect(routeFromHash('#messages/abc').conversation).toBe('abc');
+});

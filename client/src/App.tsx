@@ -18,7 +18,7 @@ import { MessagesApp } from './messages/MessagesApp';
 const MissionControl = lazy(() => import('./components/MissionControl'));
 const WatercoolerPage = lazy(() => import('./components/WatercoolerPage'));
 
-// Messages is the front door: every seat, service and tenant is a conversation.
+// Open directly into Ask Connecture. Explicit Messages and Bot links still open their own desks.
 // `bots` is the classic desk it grew out of, and the other tabs are the house.
 const TABS = ['messages', 'bots', 'missions', 'stayple', 'watercooler', 'status', 'connectors', 'setup', 'muse', 'bus', 'inbox', 'thunderbird'] as const;
 type Tab = (typeof TABS)[number];
@@ -32,12 +32,12 @@ function isTab(value: string): value is Tab {
 /**
  * The route lives in the URL hash. `#messages/<id>` opens a conversation,
  * `#messages/<id>/thread/<message>` a reply thread, and
- * `#bots/hermes-bot` is that seat on the classic desk. An empty or unknown
- * hash is Messages.
+ * `#bots/hermes-bot` is that seat on the classic desk. An empty hash opens Ask Connecture.
  */
 export function routeFromHash(hash: string): { tab: Tab; bot: string | null; conversation: string | null; thread?: string } {
   const raw = hash.replace(/^#/, '').trim();
-  if (raw === '' || raw === 'messages' || raw.startsWith('messages/')) {
+  if (!raw) return { tab: 'missions', bot: null, conversation: null };
+  if (raw === 'messages' || raw.startsWith('messages/')) {
     const rest = raw.slice('messages/'.length);
     let conversation: string | null = null;
     if (raw.startsWith('messages/') && rest !== '') {

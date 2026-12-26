@@ -67,12 +67,12 @@ async function provider(agent: string, prompt: string): Promise<Result> {
   };
 }
 
-export const missionWorker: Worker = async (agent, prompt, probe, planSeats) => {
+export const missionWorker: Worker = async (agent, prompt, probe, planSeats, history) => {
   const thread = randomUUID();
   const nonce = thread.slice(0, 8);
   if (probe) prompt = 'Respond with only this code: ' + nonce;
   let result: Result;
-  if(agent.startsWith('local:')) result=await localChat(agent.slice(6),prompt,planSeats);
+  if(agent.startsWith('local:')) result=await localChat(agent.slice(6),prompt,planSeats,history);
   else if (agent.startsWith('api:')) result = await provider(agent, prompt);
   else {
     const command = agent === 'commandcode';

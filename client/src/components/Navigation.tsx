@@ -168,30 +168,41 @@ export function Rail({ tab, enabled }: { tab: string; enabled: number }) {
         Connecture
       </a>
       <HomeLink />
-      <nav aria-label="Workspaces">
-        {groups.map((g) => (
-          <a key={g.title} href={link(g.tools[0])} aria-current={g === group ? 'location' : undefined}>
-            <span style={{ color: g.color }}>
-              <Glyph path={g.icon} />
-            </span>
-            {g.title}
-          </a>
-        ))}
+      <nav aria-label="Conversations">
+        <a href="#messages">Messages</a>
+        <a href="#watercooler">Watercooler</a>
       </nav>
-      <nav aria-label="Quick access">
-        {['messages', 'watercooler', 'bots', 'stayple', 'bus', 'inbox', 'muse', 'thunderbird'].map((x) => (
-          <a key={x} href={'#' + x} aria-current={x === tab ? 'page' : undefined}>
-            {label('#' + x)}
-          </a>
-        ))}
-      </nav>
-      <nav aria-label="System">
-        {['status', 'connectors', 'setup'].map((x) => (
-          <a key={x} href={'#' + x} aria-current={x === tab ? 'page' : undefined}>
-            {label('#' + x)}
-          </a>
-        ))}
-      </nav>
+      <details
+        className="dc-rail-tools"
+        key={tab + String(!!path)}
+        open={tab !== 'missions' || !!path || window.innerWidth <= 960}
+      >
+        <summary>Workspaces</summary>
+        <nav aria-label="Workspaces">
+          {groups.map((g) => (
+            <a key={g.title} href={link(g.tools[0])} aria-current={g === group ? 'location' : undefined}>
+              <span style={{ color: g.color }}>
+                <Glyph path={g.icon} />
+              </span>
+              {g.title}
+            </a>
+          ))}
+        </nav>
+        <nav aria-label="Quick access">
+          {['bots', 'stayple', 'bus', 'inbox', 'muse', 'thunderbird'].map((x) => (
+            <a key={x} href={'#' + x} aria-current={x === tab ? 'page' : undefined}>
+              {label('#' + x)}
+            </a>
+          ))}
+        </nav>
+        <nav aria-label="System">
+          {['status', 'connectors', 'setup'].map((x) => (
+            <a key={x} href={'#' + x} aria-current={x === tab ? 'page' : undefined}>
+              {label('#' + x)}
+            </a>
+          ))}
+        </nav>
+      </details>
       <small>
         {enabled} connector{enabled === 1 ? '' : 's'} enabled
       </small>

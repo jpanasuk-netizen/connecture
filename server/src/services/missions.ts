@@ -14,8 +14,10 @@ export type Usage = {
 };
 export type Result = { usage?: Usage; text: string; tokens?: number; cost?: number };
 export type PlanRequest = { prompt: string; planSeats: string[] };
-type MissionInput = string | (() => Promise<string>) | PlanRequest;
-export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[]) => Promise<Result>;
+export type ChatTurn = { role: 'user' | 'assistant'; content: string };
+type ChatRequest = { prompt: string; history: ChatTurn[] };
+type MissionInput = string | (() => Promise<string>) | PlanRequest | ChatRequest;
+export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[], history?: ChatTurn[]) => Promise<Result>;
 type Stats = {
   certified?: number;
   rate?: number;
@@ -101,6 +103,7 @@ export class Missions {
     this.hq.events.length = Math.min(this.hq.events.length, 500);
   }
   private generation = 0;
+  get epoch() { return this.generation; }
   private localActive = false;
   private waiting: { wake: () => void; background: boolean }[] = [];
   get queued() {
@@ -227,7 +230,7 @@ export class Missions {
     projectId?: string,
   ) {
     const local = agent.startsWith('local:');
-    requireInput(typeof input !== 'object' || (local && !probe), 'Planning requires a local model');
+    requireInput(typeof input !== 'object' || (local && !probe), 'This request requires a local model');
     requireInput(!retiredSeat(agent), 'Retired seat');
     const generation = this.generation;
     const allowed = () =>
@@ -294,7 +297,7 @@ export class Missions {
         ? 'Connection test'
         : typeof input === 'string'
           ? (input.split('\n')[1] || input).slice(0, 120)
-          : typeof input === 'object' ? 'Local mission proposal' : 'Research and retrieval',
+          : typeof input === 'object' ? ('history' in input ? 'Local chat' : 'Local mission proposal') : 'Research and retrieval',
       at: Date.now(),
       status: 'running',
     };
@@ -311,7 +314,9 @@ export class Missions {
       const prompt = typeof input === 'string' ? input : typeof input === 'function' ? await input() : input.prompt;
       requireInput(allowed(), 'Work paused or cancelled');
       const result = typeof input === 'object'
-        ? await this.worker(agent, prompt, false, input.planSeats)
+        ? 'history' in input
+          ? await this.worker(agent, prompt, false, undefined, input.history)
+          : await this.worker(agent, prompt, false, input.planSeats)
         : await this.worker(agent, prompt, probe);
       record?.(result.usage);
       requireInput(result.text.trim(), 'Empty reply');
@@ -336,7 +341,7 @@ export class Missions {
       stats.success = Date.now();
       if (probe) stats.certified = stats.success;
       delete stats.error;
-      if (!probe) stats.lastTask = prompt.split('\n')[1]?.slice(0, 120);
+      if (!probe) stats.lastTask = typeof input === 'object' && 'history' in input ? 'Local chat' : prompt.split('\n')[1]?.slice(0, 120);
       // Slicing structured output can turn a complete JSON document into invalid JSON.
       return typeof input === 'object' ? result.text : result.text.slice(0, 4000);
     } catch (e) {
