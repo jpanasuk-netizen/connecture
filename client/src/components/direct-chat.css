@@ -307,3 +307,8 @@
     white-space: nowrap;
   }
 }
+
+.dc .dc-team { margin: 6px 0 14px; }
+.dc .dc-team button { cursor: pointer; border-color: #326065; background:#0b313b; color:#a0f6ed; }
+.dc .dc-team button:hover { background:#114551; }
+.dc .dc-team small { margin-left:auto; color:#a7c2cc; }

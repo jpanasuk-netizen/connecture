@@ -35,7 +35,7 @@ export function recent(turns: Pair[]) {
   const history = [];
   for (const pair of turns.slice(-8).reverse()) {
     // Keep a long survey's question available for “ask them again”.
-    const answer = pair.model?.includes('Connecture · bot reports') ? pair.answer.slice(0,500) : pair.answer;
+    const answer = pair.model?.includes('Connecture · bot reports') ? pair.answer.slice(0, 500) : pair.answer;
     budget -= pair.question.length + answer.length;
     if (budget < 0) break;
     history.unshift({ role: 'user', content: pair.question }, { role: 'assistant', content: answer });
@@ -62,7 +62,7 @@ export function DirectChat({
   held,
   refresh,
 }: {
-  view: Pick<View, 'local' | 'oracle'>;
+  view: Pick<View, 'local' | 'oracle'> & Partial<Pick<View, 'agents' | 'online' | 'unlimited'>>;
   held: string;
   refresh: () => Promise<void>;
 }) {
@@ -216,6 +216,63 @@ export function DirectChat({
   return (
     <section className="dc" aria-label="Ask Connecture">
       {!turns.length && !pending && <h3>What can I help you with?</h3>}
+      {!pending && (
+        <div className="dc-mode dc-team">
+          {!draft.trim() && (
+            <button
+              type="button"
+              onClick={() => {
+                write('Ask the connected bots what they did over the last 10 days');
+                box.current?.focus();
+              }}
+            >
+              Team work report
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              write((old) => (old.startsWith('Ask the team: ') ? old : 'Ask the team: ' + old));
+              box.current?.focus();
+            }}
+          >
+            Start a discussion
+          </button>
+          {view.agents?.some((a) => a.registered) && (
+            <select
+              aria-label="Address a bot"
+              value=""
+              onChange={(e) => {
+                const id = e.target.value;
+                if (id) write((old) => '@' + id + ' ' + old.replace(/^Ask the team: /, ''));
+                box.current?.focus();
+              }}
+            >
+              <option value="">@ Choose a bot</option>
+              {view.agents
+                .filter((a) => a.registered)
+                .map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                    {a.success && Date.now() - a.success < 300000 ? ' · replied recently' : ''}
+                  </option>
+                ))}
+            </select>
+          )}
+          {view.agents && (
+            <small>
+              {view.online
+                ? view.agents.filter((a) => a.registered).length +
+                  ' registered · ' +
+                  view.agents.filter((a) => a.registered && a.success && Date.now() - a.success < 300000)
+                    .length +
+                  ' recently replied'
+                : 'Bus offline'}
+              {view.unlimited ? ' · Unlimited' : ''}
+            </small>
+          )}
+        </div>
+      )}
       <header>
         <select
           aria-label="Chat model"
@@ -246,7 +303,7 @@ export function DirectChat({
             disabled={!!pending || (!view.oracle && !oracle)}
             onChange={(e) => toggle(e.target.checked)}
           />{' '}
-          Use Brain
+          Use Brain (local only)
         </label>
         <span className="dc-spacer" />
         {!!chats.length && (
@@ -380,7 +437,7 @@ export function DirectChat({
       </form>
       <small>
         {model === 'auto' && !oracle
-          ? 'Auto can share this message with team agents and use paid calls.'
+          ? 'Use @name or ask two bots to work together. Auto can share messages and use paid calls.'
           : 'Local models only.'}{' '}
         Saved in this browser. Enter to send.
       </small>

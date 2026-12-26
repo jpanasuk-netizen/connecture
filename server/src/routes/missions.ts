@@ -1,3 +1,4 @@
+import { dialogueAddress } from '../services/team-dialogue.js';
 import { houseIntent } from '../services/house-context.js';
 import type { BusMessage } from '../services/aibus.js';
 import { assist, type Candidate } from '../services/auto-team.js';
@@ -21,7 +22,7 @@ import { Router } from 'express';
 import type { Database } from '../messages/db.js';
 import { type Usage, Missions, InputError, requireInput } from '../services/missions.js';
 import { missionWorker } from '../services/mission-worker.js';
-import { SEATS, seatKey } from '../services/seats.js';
+import { SEATS, seatKey, retiredSeat } from '../services/seats.js';
 import { busAgents, busConfig, busRead } from '../services/aibus.js';
 import { hiddenAgents } from '../services/bus-summary.js';
 import { seatNames } from '../services/bus-mesh.js';
@@ -255,7 +256,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
       web,
       searchProvider: useSearxng() ? 'SearXNG' : 'Ollama Search',
       research: state.research ?? [],
-      remaining: engine.remaining,
+      unlimited: engine.unlimited,
+      remaining: Number.isFinite(engine.remaining) ? engine.remaining : null,
       limit: state.limit,
       memory: state.memory,
       missions: state.missions.slice(0, 100),
@@ -272,10 +274,22 @@ export function missionRouter(db: Database, origins: Set<string>) {
         try {
           const team:Candidate[]=[];
           const intent = typeof req.body.question==='string' ? houseIntent(req.body.question,req.body.history) : undefined;
-          if(req.body.mode==='auto' && (engine.remaining || intent?.ask)){
+          const teamRequest=intent?.ask || (typeof req.body.question==='string' && !!dialogueAddress(req.body.question));
+          if(req.body.mode==='auto' && (engine.remaining || teamRequest)){
             await refresh();
             const roles=brainRoles();
-            for (const [id,name] of roster(localModels)){
+            const candidates=roster(localModels);
+            // Only the fixed, non-private work questionnaire may go to a
+            // registered bot outside the configured workspace roster.
+            if(intent?.ask && !dialogueAddress(req.body.question)?.ids.length) {
+              const hidden=new Set(hiddenAgents().map(seatKey));
+              for(const id of registered) {
+                if(!/^[a-z0-9][a-z0-9 ._-]{0,63}$/.test(id) || id in Object.prototype ||
+                   hidden.has(id) || retiredSeat(id) || /^(?:desk|loyal|connecture|connect-test-agent)$/.test(id))continue;
+                if(!candidates.has(id))candidates.set(id,id);
+              }
+            }
+            for (const [id,name] of candidates){
               if(id.startsWith('local:')||engine.busy.has(id))continue;
               const stats=state.stats[id];
               const recent=!!stats?.success&&Date.now()-stats.success<300000;
@@ -285,10 +299,10 @@ export function missionRouter(db: Database, origins: Set<string>) {
                 const config=resolveConfig(provider);
                 if(!config.key||!config.model)continue;
               }else{
-                if(!online||!registered.has(id)||(!intent?.ask && !SEATS.some(s=>s.seat===id))||!busConfig().key)continue;
-                if(!intent?.ask && id==='commandcode'){
+                if(!online||!registered.has(id)||(!teamRequest && !SEATS.some(s=>s.seat===id))||!busConfig().key)continue;
+                if(!teamRequest && id==='commandcode'){
                   if(!process.env.COMMANDCODE_API_KEY||!process.env.COMMANDCODE_MODEL)continue;
-                }else if(!intent?.ask && !recent && Date.now()-(wire.get(id)||0)>300000)continue;
+                }else if(!teamRequest && !recent && Date.now()-(wire.get(id)||0)>300000)continue;
               }
               team.push({id,name,recent:recent || Date.now()-(wire.get(id)||0)<=300000,role:forAgent(roles,id),calls:stats?.calls,successes:stats?.successes,ms:stats?.ms});
             }
@@ -482,13 +496,13 @@ export function missionRouter(db: Database, origins: Set<string>) {
         requireInput(known.has(id) && !engine.busy.has(id), 'Unknown or busy agent');
         if (!id.startsWith('local:')) {
           requireInput(engine.remaining > 0, 'Daily remote call limit reached');
-          requireInput((state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
+          requireInput(engine.unlimited || (state.stats[id]?.calls ?? 0) < state.limit, 'Agent call budget exhausted');
         }
         if (action === 'reconnect' && !id.startsWith('api:') && !id.startsWith('local:') && !delivery.get(id))
           delivery.subscribe({ agent: id, broadcasts: false });
         const stats = engine.statsFor(id);
         requireInput(
-          id.startsWith('local:') || !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
+          engine.unlimited || id.startsWith('local:') || !stats.cap || (stats.reserved ?? 0) + (stats.rate ?? 0) <= stats.cap,
           'Estimated budget exhausted',
         );
         checked = 0;

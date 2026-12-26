@@ -17,7 +17,7 @@ export type PlanRequest = { prompt: string; planSeats: string[] };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type ChatRequest = { prompt: string; history: ChatTurn[] };
 type MissionInput = string | (() => Promise<string>) | PlanRequest | ChatRequest;
-export type ReportRequest = {valid:()=>boolean; status:(line:string)=>void};
+export type ReportRequest = {discussion?:boolean;valid:()=>boolean; status:(line:string)=>void};
 export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[], history?: ChatTurn[],report?:ReportRequest) => Promise<Result>;
 type Stats = {
   certified?: number;
@@ -171,8 +171,19 @@ export class Missions {
       };
     return this.hq.meter;
   }
+  get unlimited() {
+    return this.hq.unlimited ?? (process.env.CONNECTURE_UNLIMITED === '1' && this.hq.dailyRemote !== 0);
+  }
+  setUnlimited(enabled: boolean) {
+    this.hq.unlimited = enabled;
+    this.syncWritingPolicy();
+  }
+  private syncWritingPolicy() {
+    this.db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('connecture.unlimited',?)").run(this.unlimited ? '1' : '0');
+  }
   get remaining() {
     if (this.studio.offline || this.hq.profile === 'Overnight') return 0;
+    if (this.unlimited) return Infinity;
     return Math.max(0, (this.hq.dailyRemote ?? 25) - this.meter().calls);
   }
   readonly busy = new Set<string>();
@@ -186,6 +197,7 @@ export class Missions {
     this.state = row
       ? JSON.parse(row.data)
       : { missions: [], stats: {}, memory: '', providers: [], limit: 100 };
+    this.syncWritingPolicy();
     for (const room of this.studio.rooms)
       for (const msg of room.posts)
         if (msg.status === 'sending') {
@@ -277,14 +289,14 @@ export class Missions {
     const meter = this.meter();
     if (!local) {
       requireInput(this.remaining > 0, 'Daily remote call limit reached');
-      requireInput(!stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
-      requireInput(stats.calls < this.state.limit, 'Agent call budget exhausted');
+      requireInput(this.unlimited || !stats.cap || reserve <= stats.cap, 'Estimated budget exhausted');
+      requireInput(this.unlimited || stats.calls < this.state.limit, 'Agent call budget exhausted');
       if (projectId) {
         const project = this.hq.projects.find((p) => p.id === projectId);
         requireInput(project, 'Unknown project');
         const used = project.remoteUsed ?? 0;
         requireInput(
-          project.remoteLimit === undefined || used < project.remoteLimit,
+          this.unlimited || project.remoteLimit === undefined || used < project.remoteLimit,
           'Project remote call budget exhausted',
         );
         project.remoteUsed = used + 1;

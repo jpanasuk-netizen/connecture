@@ -909,6 +909,12 @@ The desktop starts in manual mode. Previously saved schedules stay dormant unles
 
 ### Ask Connecture
 
+In Auto, choose a bot or type `@leo` followed by a question. For a handoff, try “Ask Leo and Kiro: review this plan” or “Ask the team: review this plan”. Connecture passes the first reply to the next bot for one review and shows each answer. The bus is shared. Keep confidential content out of these requests. “What are my bots working on?” requests a work report directly. “Which bots are connected?” shows registration and recent replies separately.
+
+Use **Call history and daily limit → Unlimited for all bots** for uncapped Connecture usage. The LightBringer desktop/loyal.conf drop-in sets CONNECTURE_UNLIMITED=1 for an installation without a saved choice. The setting overrides daily attempts, lifetime seat and project caps, estimated cost caps and the Watercooler pool while retaining the meter and saved limits. **Restore saved limits** or **Local calls only** turns it off. Provider billing, context windows, offline mode, pauses, and explicit action approvals remain in effect. This setting does not start background work.
+
+After building, run `node server/scripts/test-fleet-bus.mjs` to check the 43-seat loopback fixture. Live sessions require separate verification.
+
 Type a request and click **Go**, or press Enter. Shift+Enter adds a line. Status, elapsed time and Stop stay with the request. Stop prevents further handoffs once the server sees the disconnect. Already sent calls may finish and incur charges. Leave the window open for the reply.
 
 **Auto · Team** can send the current message to configured providers and active team seats without a usage prompt. It ranks candidates using task keywords, Brain roles, recent activity and past calls. A matched task can use one specialist, or two for team and mixed tasks, with up to four remote attempts including backups. The existing daily, per-seat, offline and pause controls apply. Usage failures temporarily sideline a candidate. Local models combine drafts when available. If local review fails, the screen labels any returned specialist drafts. Auto is for answers and drafts. It does not run shell commands, publish, make purchases or deploy.

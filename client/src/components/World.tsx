@@ -513,7 +513,7 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
             <p>
               {steps.filter((s) => s.agent.startsWith('local:')).length} local ·{' '}
               {steps.filter((s) => s.agent && !s.agent.startsWith('local:')).length} remote steps ·{' '}
-              {view.remaining} remote calls left
+              {view.remaining===null?'Unlimited remote calls':view.remaining+' remote calls left'}
             </p>
             <p>Go saves the plan and runs the first available step after any required approvals. Review each result before continuing.</p>
             <button className="dc-go" disabled={starting||h.paused||!workflow.trim()||steps.some(s=>!s.agent||!s.task.trim())} onClick={()=>go()}>

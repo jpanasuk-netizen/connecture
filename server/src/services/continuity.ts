@@ -205,7 +205,7 @@ export function continuity(e: Missions) {
         'Confirm recipients and check call limits',
       );
       requireInput(
-        !p || p.remoteLimit === undefined || (p.remoteUsed ?? 0) + remote <= p.remoteLimit,
+        e.unlimited || !p || p.remoteLimit === undefined || (p.remoteUsed ?? 0) + remote <= p.remoteLimit,
         'Insufficient project allowance for both seats',
       );
       const prompt = str(b.text, 1000),

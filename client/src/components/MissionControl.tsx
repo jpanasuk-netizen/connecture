@@ -99,7 +99,8 @@ export type View = OracleState & {
   };
   priority?: { at: number; answer: string };
   online: boolean;
-  remaining: number;
+  unlimited?: boolean;
+  remaining: number | null;
   limit: number;
   memory: string;
   agents: Agent[];
@@ -210,7 +211,7 @@ export default function MissionControl() {
     (a) =>
       a.ready &&
       !a.busy &&
-      (a.id.startsWith('local:') ||
+      (view.unlimited || a.id.startsWith('local:') ||
         ((!a.cap || (a.reserved ?? 0) + (a.rate ?? 0) <= a.cap) && (a.calls ?? 0) < view.limit)),
   );
   const name = (id: string) => view.agents.find((a) => a.id === id)?.name ?? id;
@@ -273,7 +274,7 @@ export default function MissionControl() {
   }
   async function testAll() {
     const remote = eligible.filter((a) => !a.id.startsWith('local:')).length;
-    if (remote > (view?.remaining ?? 0))
+    if (remote > (view?.remaining ?? (view?.unlimited ? Infinity : 0)))
       return setError(
         'Testing every seat would exceed today’s remaining remote calls. Test individual agents below.',
       );
@@ -582,7 +583,7 @@ export default function MissionControl() {
             onChange={(e) => setMemory(e.target.value)}
           />
           <label className="block">
-            Lifetime calls per remote or bus agent{' '}
+            {view.unlimited?'Saved lifetime limit (inactive)':'Lifetime calls per remote or bus agent'}{' '}
             <input
               className={field + ' w-24'}
               type="number"
@@ -754,7 +755,7 @@ export default function MissionControl() {
                       <span>Local · unlimited</span>
                     ) : (
                       <button className={btn} disabled={pending || a.busy} onClick={() => budget(a)}>
-                        {a.cap ? 'Est. ' + (a.reserved ?? 0) + ' / ' + a.cap + '¢' : 'Budget'}
+                        {view.unlimited ? 'Unlimited' : a.cap ? 'Est. ' + (a.reserved ?? 0) + ' / ' + a.cap + '¢' : 'Budget'}
                       </button>
                     )}{' '}
                     <button className={btn} disabled={pending || a.busy} onClick={() => send('test', a.id)}>

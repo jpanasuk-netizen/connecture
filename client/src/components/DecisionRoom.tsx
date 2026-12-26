@@ -20,14 +20,16 @@ export function Spending({ h, run, name }: { h: HQ; run: Run; name: (id: string)
         <div>
           <p className="text-xs uppercase tracking-widest text-amber-200">Cloud + bus · Chicago day</p>
           <b className="text-lg">
-            {m.calls} / {limit} calls
+            {h.unlimited ? m.calls + ' calls · unlimited' : m.calls + ' / ' + limit + ' calls'}
           </b>
-          <div className="my-1 h-1.5 overflow-hidden rounded bg-zinc-800">
-            <div
-              className={m.calls >= limit * 0.8 ? 'h-full bg-amber-400' : 'h-full bg-teal-400'}
-              style={{ width: Math.min(100, limit ? (m.calls * 100) / limit : 100) + '%' }}
-            />
-          </div>
+          {!h.unlimited && (
+            <div className="my-1 h-1.5 overflow-hidden rounded bg-zinc-800">
+              <div
+                className={m.calls >= limit * 0.8 ? 'h-full bg-amber-400' : 'h-full bg-teal-400'}
+                style={{ width: Math.min(100, limit ? (m.calls * 100) / limit : 100) + '%' }}
+              />
+            </div>
+          )}
           <p>
             {m.tokens.toLocaleString()} reported tokens · ${m.cost.toFixed(4)} reported
           </p>
@@ -68,13 +70,21 @@ export function Spending({ h, run, name }: { h: HQ; run: Run; name: (id: string)
             />
           </label>
           <button className={btn}>Save limit</button>
+          <button
+            className={btn}
+            type="button"
+            aria-pressed={!!h.unlimited}
+            onClick={() => run('unlimited', { enabled: !h.unlimited })}
+          >
+            {h.unlimited ? 'Restore saved limits' : 'Unlimited for all bots'}
+          </button>
           <button type="button" className={btn} onClick={() => run('dailyRemote', { limit: 0 })}>
             Local calls only
           </button>
         </form>
         <p className="text-xs text-zinc-400">
-          Includes tests and failed attempts since this update. A call can use many tokens. Provider billing,
-          direct chats, Watercooler and other apps are separate.
+          Unlimited removes Connecture's call, seat, project and Watercooler usage limits. Provider quotas and
+          charges still apply. Saving a daily limit restores saved budgets.
         </p>
         {ledger.map((r, i) => (
           <div key={i} className="my-2 border-t border-zinc-800 pt-2">
