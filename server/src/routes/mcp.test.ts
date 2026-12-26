@@ -121,7 +121,7 @@ describe('MCP bus alerts', () => {
     const rpc = async (method: string, params = {}) =>
       (await http.post('', { jsonrpc: '2.0', id: 1, method, params })).body.result;
     await rpc('initialize');
-    const post = { from: 'leo', to: 'winmuse', text: 'review' };
+    const post = { from: 'leo', to: 'winmuse', text: 'review', thread:'original', replyTo: 35 };
     const send = () => rpc('tools/call', { name: 'connecture_bus_send', arguments: post });
     vi.mocked(busSend).mockResolvedValueOnce({ id: 44 }).mockRejectedValueOnce(new Error('offline'));
     const filed = vi.fn();
