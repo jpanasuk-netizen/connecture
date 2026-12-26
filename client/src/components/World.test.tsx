@@ -30,7 +30,29 @@ it('opens desks, tools and the Watercooler without dispatching', () => {
   expect(show).toHaveBeenCalledWith('Watercooler');
   fireEvent.click(ui.getByText('Leo'));
   expect((ui.getByLabelText('Recipient') as HTMLSelectElement).value).toBe('leo');
-  for (const name of ['Assembly', 'Library', 'Research', 'Lab', 'Bridge'])
+  for (const name of [
+    'Assembly',
+    'Library',
+    'Research',
+    'Lab',
+    'Bridge',
+    'Chief of staff',
+    'Strategy',
+    'Replay',
+    'Universe',
+    'Foundry',
+    'Resources',
+    'Packages',
+  ])
     fireEvent.click(ui.getByRole('button', { name }));
   expect(run).not.toHaveBeenCalled();
+});
+
+import { staticMarkup } from './Intelligence';
+it('allows basic formatting while escaping active document content', () => {
+  const html = staticMarkup(
+    '<h1>Report</h1><script>alert(1)</script><meta http-equiv="refresh"><img src="https://example.org/"><p onclick="bad()">click</p>',
+  );
+  expect(html).toContain('<h1>Report</h1>');
+  expect(html).not.toMatch(/<(script|img|meta|p )/);
 });

@@ -133,3 +133,33 @@
 .cq-desks [data-state='Replied'] small {
   color: #90efc7;
 }
+.cq-world iframe {
+  width: 100%;
+  min-height: 360px;
+  background: white;
+  border: 0;
+  border-radius: 10px;
+}
+.cq-world svg {
+  max-height: 56vh;
+  background: radial-gradient(ellipse at center, #163047, #070f19);
+  border-radius: 18px;
+}
+.cq-world.cq-day .cq-place {
+  background: linear-gradient(120deg, #365872, #265963);
+}
+.cq-world.cq-day .cq-rooms article {
+  background: #223d53;
+  border-top-color: #e9bd7c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cq-desks [data-state='Working'] span {
+    animation: cq-work 1.8s infinite alternate ease-in-out;
+  }
+  @keyframes cq-work {
+    to {
+      transform: translateY(-3px);
+      box-shadow: 0 0 24px #6ae9fe90;
+    }
+  }
+}

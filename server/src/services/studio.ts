@@ -1,3 +1,4 @@
+import { nativeVectors } from './native-core.js';
 import { bridge } from './bridge.js';
 import { command } from './command.js';
 import { continuity } from './continuity.js';
@@ -67,7 +68,8 @@ export async function semantic(query: string, rows: Hit[], model: string, db?: D
   );
   let cursor = 1;
   const complete = vectors.map((v) => v ?? embeddings[cursor++]);
-  const scored = rows.map((row, i) => ({ ...row, score: cosine(embeddings[0], complete[i]) }));
+  const native = await nativeVectors([embeddings[0], ...complete]);
+  const scored = rows.map((row, i) => ({ ...row, score: native?.[i] ?? cosine(embeddings[0], complete[i]) }));
   if (cache && missing.length) {
     const write = cache.prepare('INSERT OR REPLACE INTO hq_embeddings VALUES(?,?)');
     complete.forEach((v, i) => {

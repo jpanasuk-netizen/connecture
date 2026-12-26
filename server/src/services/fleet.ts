@@ -1,3 +1,4 @@
+import { resourcePolicy } from './native-core.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { LOYAL, recall, webSources, useSearxng } from './oracle.js';
@@ -57,16 +58,20 @@ async function windowsProcesses() {
 }
 export async function inspectHost() {
   const [devices, occupancy, processes] = await Promise.all([gpu(), slots(), windowsProcesses()]);
+  const pressure = await Promise.all(
+    devices.map(async (line) => {
+      const [used, total, load] = line.split(',').slice(-3).map(Number);
+      const native = await resourcePolicy('pressure', [used, total, load].join(','));
+      return native === true || total - used < 512 || load >= 95;
+    }),
+  );
   const reason = processes?.wow
     ? 'World of Warcraft running'
     : processes && processes.servers > 1
       ? 'Multiple llama-server processes. Review unused models.'
       : occupancy && occupancy.busy >= occupancy.total
         ? 'Loyal slots occupied'
-        : devices.some((line) => {
-              const [used, total, load] = line.split(',').slice(-3).map(Number);
-              return total - used < 512 || load >= 95;
-            })
+        : pressure.some(Boolean)
           ? 'GPU under pressure. Consider unloading an idle model.'
           : '';
   return { devices, occupancy, processes, reason };

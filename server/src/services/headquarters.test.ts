@@ -562,3 +562,79 @@ it('reuses only document vectors for a matching model digest and allows purging'
   await semantic('four', rows, model, db);
   expect(inputs).toEqual([['one', 'A B'], ['two'], ['three', 'A B'], ['four', 'A B']]);
 });
+
+it('keeps project rules explicit, rejects stale replacements and only calls Loyal by request', async () => {
+  const { worker, hq, e } = rig();
+  const act = (op: string, p: object = {}) => hq.studio({ bridge: true, op, ...p }, new Map());
+  const rule = { title: 'Evidence', text: 'Cite primary sources' };
+  await act('remember', rule);
+  const id = e.hq.world!.rules![0].id;
+  await expect(act('remember', rule)).rejects.toThrow(/existing/);
+  await act('remember', { ...rule, id, text: 'Show line numbers' });
+  await expect(act('revoke', { id })).rejects.toThrow();
+  await act('revoke', { id: e.hq.world!.rules![0].id });
+  expect(e.hq.world!.rules).toEqual([]);
+  await expect(act('advisor', { job: 'publish', text: 'hello' })).rejects.toThrow();
+  expect(worker).not.toHaveBeenCalled();
+  await act('advisor', { job: 'Brief', text: 'Prepare report', oracle: true });
+  expect(worker).toHaveBeenCalledTimes(1);
+  expect(worker.mock.calls[0][0]).toBe('local:' + oracle.LOYAL);
+  expect(e.hq.desk!.sessions[0].text).toContain('Evidence');
+});
+it('forks completed stages without rerunning or carrying forward approvals and records a human decision', async () => {
+  const { worker, hq, e } = rig();
+  const act = (op: string, p: object = {}) =>
+    hq.studio({ bridge: true, op, ...p }, new Map([['leo', 'Leo']]));
+  const first = { task: 'Check', agent: 'leo', needs: [] };
+  await act('flow', { title: 'Audit', steps: [first, { ...first, needs: [0], condition: 'approved' }] });
+  const f = e.hq.world!.flows[0],
+    id = f.id;
+  const execute = (i: number) =>
+    act('execute', {
+      id,
+      approved: true,
+      indexes: [i],
+      preview: [{ agent: 'leo', prompt: stepPrompt(f, f.steps[i]) }],
+    });
+  await expect(act('fork', { id, count: 1 })).rejects.toThrow();
+  await execute(0);
+  await act('approveStep', { id, index: 1 });
+  await act('fork', { id, count: 1 });
+  const branch = e.hq.world!.flows[0];
+  expect(branch.steps[0].answer).toBe(f.steps[0].answer);
+  expect(branch.steps[1].approved).toBeUndefined();
+  expect(worker).toHaveBeenCalledTimes(1);
+  await expect(act('verdict', { id, text: 'OK' })).rejects.toThrow();
+  await execute(1);
+  expect(f.history?.[1].prompt).toContain('Evidence by leo');
+  expect(f.history?.[1].end).toBeDefined();
+  await act('verdict', { id, text: 'OK' });
+  await expect(act('verdict', { id, text: 'Replace' })).rejects.toThrow();
+  expect(branch.verdict).toBeUndefined();
+  expect(branch.steps[1].answer).toBeUndefined();
+});
+it('keeps the activity feed local and excludes messages and prompts', async () => {
+  const { db } = rig();
+  const { base } = await api(missionRouter(db, new Set()));
+  expect((await fetch(base + '/activity')).status).toBe(403);
+  const res = await fetch(base + '/activity', { headers: { 'X-Connecture-Control': '1' } });
+  const reader = res.body!.getReader();
+  const line = await reader.read();
+  await reader.cancel();
+  expect(JSON.parse(new TextDecoder().decode(line.value))).toEqual({ busy: [], queued: 0 });
+});
+it('preserves independent teams through workflow edits and saves without dispatch', async () => {
+  const { hq, worker, e } = rig();
+  const seats = ['leo', 'kiro', 'loyal', 'other'];
+  const act = (op: string, p: object) =>
+    hq.studio({ bridge: true, op, ...p }, new Map(seats.map((a) => [a, a])));
+  const steps = seats.map((agent, i) => ({ agent, task: 'Evidence', needs: i < 2 ? [] : [i - 2] }));
+  const plan = { match: true, title: 'Test teams', steps };
+  await act('flow', plan);
+  const f = e.hq.world!.flows[0];
+  expect(new Set(f.finalists)).toEqual(new Set([2, 3]));
+  await expect(act('replace', { id: f.id, index: 3, agent: 'leo' })).rejects.toThrow();
+  steps[3].needs = [0, 1];
+  await expect(act('flow', plan)).rejects.toThrow();
+  expect(worker).not.toHaveBeenCalled();
+});
