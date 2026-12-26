@@ -17,7 +17,8 @@ export type PlanRequest = { prompt: string; planSeats: string[] };
 export type ChatTurn = { role: 'user' | 'assistant'; content: string };
 type ChatRequest = { prompt: string; history: ChatTurn[] };
 type MissionInput = string | (() => Promise<string>) | PlanRequest | ChatRequest;
-export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[], history?: ChatTurn[]) => Promise<Result>;
+export type ReportRequest = {valid:()=>boolean; status:(line:string)=>void};
+export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[], history?: ChatTurn[],report?:ReportRequest) => Promise<Result>;
 type Stats = {
   certified?: number;
   rate?: number;
@@ -228,6 +229,7 @@ export class Missions {
     background = false,
     valid = () => true,
     projectId?: string,
+    report?: ReportRequest,
   ) {
     const local = agent.startsWith('local:');
     requireInput(typeof input !== 'object' || (local && !probe), 'This request requires a local model');
@@ -254,7 +256,7 @@ export class Missions {
         requireInput(!host.reason, host.reason);
         requireInput(allowed(), 'Work paused or cancelled');
       }
-      return await this.execute(agent, input, probe, record, allowed, projectId);
+      return await this.execute(agent, input, probe, record, allowed, projectId, report && {...report, valid:allowed});
     } finally {
       if (local) this.release();
     }
@@ -266,6 +268,7 @@ export class Missions {
     record: ((usage?: Usage) => void) | undefined,
     allowed: () => boolean,
     projectId?: string,
+    report?: ReportRequest,
   ) {
     requireInput(!this.busy.has(agent), 'Agent busy');
     const stats = this.statsFor(agent);
@@ -317,7 +320,7 @@ export class Missions {
         ? 'history' in input
           ? await this.worker(agent, prompt, false, undefined, input.history)
           : await this.worker(agent, prompt, false, input.planSeats)
-        : await this.worker(agent, prompt, probe);
+        : report ? await this.worker(agent,prompt,probe,undefined,undefined,report) : await this.worker(agent, prompt, probe);
       record?.(result.usage);
       requireInput(result.text.trim(), 'Empty reply');
       if (typeof result.tokens === 'number' && Number.isSafeInteger(result.tokens) && result.tokens >= 0) {

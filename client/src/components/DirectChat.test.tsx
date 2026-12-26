@@ -1,6 +1,6 @@
 import { it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { DirectChat } from './DirectChat';
+import { DirectChat, recent } from './DirectChat';
 afterEach(() => {
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -47,4 +47,11 @@ it('restores a failed prompt for retry and respects the local switch', async () 
     '/api/missions',
     expect.objectContaining({ body: expect.stringContaining('"mode":"local"') }),
   );
+});
+
+it('retains the time window for re-asking after a large team report', () => {
+  const question = 'Ask the bots what they did in the last 10 days';
+  const history = recent([{question, answer: 'x'.repeat(15000), model: 'Leo + Connecture · bot reports', sources: []}]);
+  expect(history[0]).toEqual({role:'user', content:question});
+  expect(history[1].content.length).toBeLessThan(12000);
 });

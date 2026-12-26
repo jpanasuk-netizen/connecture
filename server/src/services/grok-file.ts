@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { grokBotName } from './seats.js';
 
@@ -16,7 +16,7 @@ function windowsPath(unixPath: string): string {
 }
 
 /** File the sent line in that person's Grok Bot chat. */
-export function fileInGrok(seat: string, text: string): Promise<boolean> {
+function fileOne(seat: string, text: string): Promise<boolean> {
   const button = grokBotName(seat);
   const prompt = text.trim();
   if (!button || prompt === '') return Promise.resolve(false);
@@ -50,4 +50,67 @@ export function fileInGrok(seat: string, text: string): Promise<boolean> {
     child.on('error', () => finish(false));
     child.on('close', (code) => finish(code === 0 && out.includes('FILED')));
   });
+}
+
+// The desktop has one composer. Serialize navigation and writes, release it
+// while each bot works, then revisit the same chat for its tagged answer.
+let desktop = Promise.resolve();
+function exclusive<T>(job: () => Promise<T>) {
+  const next = desktop.then(job);
+  desktop = next.then(
+    () => {},
+    () => {},
+  );
+  return next;
+}
+export function fileInGrok(seat: string, text: string) {
+  return exclusive(() => fileOne(seat, text));
+}
+
+export function reportWindow(bot: string, id: string, prompt: string, valid: () => boolean) {
+  return exclusive(
+    () =>
+      new Promise<string>((done, reject) => {
+        if (!valid()) return reject(new Error('Stopped'));
+        const child = spawn(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-File',
+            windowsPath(SCRIPT),
+            '-Bot',
+            bot,
+            '-ReportId',
+            id,
+            ...(prompt ? [] : ['-ReadReport']),
+          ],
+          { stdio: 'pipe' },
+        );
+        let out = '',
+          err = '';
+        const timeout = setTimeout(() => child.kill(), 15000);
+        child.stdout.setEncoding('utf8').on('data', (s) => {
+          out += s;
+        });
+        child.stderr.on('data', (s) => {
+          err += s;
+        });
+        child.stdin.on('error', () => {});
+        child.stdin.end(prompt);
+        child.on('error', () => {
+          clearTimeout(timeout);
+          reject(new Error('GROK_UNAVAILABLE'));
+        });
+        child.on('close', (code) => {
+          clearTimeout(timeout);
+          if (code === 0) return done(out.trim());
+          reject(new Error(err.match(/GROK_[A-Z_]+/)?.[0] ?? 'GROK_UNKNOWN'));
+        });
+      }),
+  );
+}
+
+export function grokDesktopAvailable() {
+  return existsSync('/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe');
 }

@@ -105,3 +105,50 @@ describe('Mission Control', () => {
     await expect(missionWorker('commandcode', '', true)).rejects.toThrow(/COMMANDCODE_API_KEY/);
   });
 });
+
+it('accepts a reply on the unique work thread and rejects ACKs, unrelated prompts and conflicting ids', () => {
+  const base = { from: 'openai', to: 'desk', thread: 'unique', text: 'Tuesday work' };
+  expect(
+    matchingReply(
+      [
+        { ...base, thread: 'time-zone' },
+        { ...base, replyTo: 7 },
+        { ...base, text: 'Automated receipt' },
+        base,
+      ],
+      'openai',
+      4,
+      'unique',
+      true,
+    ),
+  ).toBe(base);
+  expect(matchingReply([base], 'openai', 4, 'unique')).toBeUndefined();
+});
+
+import * as grokWindow from './grok-file.js';
+import { delivery } from './delivery.js';
+it('uses the same Grok chat and unique request ID for send and read without posting a duplicate on the bus', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.spyOn(grokWindow, 'grokDesktopAvailable').mockReturnValue(true);
+    vi.spyOn(delivery, 'get').mockReturnValue(null);
+    const window = vi
+      .spyOn(grokWindow, 'reportWindow')
+      .mockResolvedValueOnce('FILED')
+      .mockResolvedValueOnce('Dec 21 shipped');
+    const send = vi.spyOn(busLink, 'send').mockRejectedValue(new Error('duplicate'));
+    const result = missionWorker('leo', 'Work history request from Jeremy.', false, undefined, undefined, {
+      valid: () => true,
+      status: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(5001);
+    expect((await result).text).toBe('Dec 21 shipped');
+    const [bot, id, prompt] = window.mock.calls[0];
+    expect(bot).toBe('Leo-Bot');
+    expect(prompt).toContain('BEGIN-' + id);
+    expect(window.mock.calls[1].slice(0, 3)).toEqual([bot, id, '']);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

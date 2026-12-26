@@ -1,5 +1,5 @@
-import { houseContext, houseIntent, type HouseAccess } from './house-context.js';
-import { redact } from '../messages/redact.js';
+import { fleetReport } from './fleet-report.js';
+import { houseContext, houseIntent, reportRange, type HouseAccess } from './house-context.js';
 import { type Missions, InputError, requireInput } from './missions.js';
 import { type Role } from './brain-roles.js';
 import { LOYAL, recall, webSources, type Source } from './oracle.js';
@@ -99,7 +99,7 @@ export async function assist(
   const valid = () => live() && e.epoch === epoch && !e.hq.paused;
   const check = () => requireInput(valid(), 'Stopped. No further steps will run.');
   check();
-  const intent = houseIntent(question);
+  const intent = houseIntent(question, body.history);
   const privateRequest =
     body.oracle === true ||
     /\b(hermesvault|obsidian|brain\.md|oracle brain|my vault|my brain|our brain|my notes|local only|private|password|api key)\b/i.test(
@@ -107,6 +107,16 @@ export async function assist(
     );
   const local = body.model ? models.filter((m) => m === body.model) : [...models];
   const online = () => auto && !privateRequest && !e.studio.offline && e.hq.profile !== 'Overnight';
+  if (intent?.ask && auto && !privateRequest) {
+    if (!online())
+      return {
+        model: 'Connecture',
+        answer: 'Bot requests are off in offline or Overnight mode. No bots contacted.',
+        sources: [],
+        contributors: [],
+      };
+    return fleetReport(e, team, access, reportRange(intent.days).range, status, valid, exhausted);
+  }
   let sources: Source[] = [];
   if (intent) status('Checking Brain and local activity');
   const context = intent && houseContext(e, question, intent, access);
@@ -134,20 +144,7 @@ export async function assist(
   const tried = new Set<string>();
   const cooldown = cooldowns.get(e) ?? new Map<string, number>();
   cooldowns.set(e, cooldown);
-  // A status request goes to real bus seats, never a generic cloud model.
-  // Send only a fixed request and the reporting window, never private evidence.
-  const reporters =
-    intent?.ask && context && online()
-      ? rankTeam(
-          'fleet ' + question,
-          team.filter((a) => !a.id.includes(':') && a.id !== 'commandcode'),
-        )
-      : [];
-  const pool = intent
-    ? reporters
-    : online() && !search && question.length <= 3200
-      ? rankTeam(question, team)
-      : [];
+  const pool = !intent && online() && !search && question.length <= 3200 ? rankTeam(question, team) : [];
   const needed =
     intent?.ask ||
     /\b(team|collaborate|fleet|specialists?)\b/i.test(question) ||
@@ -179,21 +176,12 @@ export async function assist(
         !context && a.role
           ? 'Scope: ' + a.role.owns.slice(0, 200) + ' · Restrictions: ' + a.role.never.slice(0, 250)
           : '',
-        context
-          ? 'Report only your own documented ' +
-            (intent?.specific ? 'House Hub ' : '') +
-            'progress for ' +
-            context.range +
-            '. Give dates, completed work, blockers and evidence. If you have none, say so. No secrets.'
-          : question,
+        question,
       ].join('\n');
       try {
         const answer = await e.call(a.id, prompt, false, undefined, false, valid);
         check();
         if (exhausted(answer)) throw new InputError('Usage limit reached');
-        if (context) {
-          sources.push({ title: 'Live reply · ' + a.name, excerpt: redact(answer).slice(0, 900) });
-        }
         drafts.push({ name: a.name, answer });
         status(a.name + ' replied');
       } catch (err) {

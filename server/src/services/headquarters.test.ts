@@ -758,31 +758,18 @@ import { houseContext, houseIntent } from './house-context.js';
 import { archive } from './bus-archive.js';
 
 const progress = 'Ask the connected bots for a House Hub progress report for the last 10 days';
-it('uses the local Brain, records and actual replies without forwarding private context', async () => {
-  const { e, worker, db, dir } = rig();
-  writeFileSync(join(dir, 'CANON.md'), 'House Hub is run by Leo. internal-only');
-  vi.spyOn(archive, 'read').mockReturnValue({ messages: [] } as unknown as ReturnType<typeof archive.read>);
-  const ts = Date.now() - 86400000;
-  const access = {
-    db,
-    frames: [
-      { from: 'leo', to: '*', ts, text: 'HouseHub delivered panels token=secretstuff' },
-      { from: 'leo', to: 'kiro', ts, text: 'House Hub unrelated DM' },
-      { from: 'leo', to: '*', ts, text: 'unrelated shipment' },
-      { from: 'leo', to: '*', ts: ts - 11 * 86400000, text: 'House Hub expired entry' },
-    ],
-    registered: ['leo', 'kiro'],
-    connected: true,
-  };
-  worker.mockImplementation(async (a) => ({
-    text: a.startsWith('local:') ? 'See records [1]' : 'House Hub filed receipts',
+it('asks the whole eligible team across projects and quotes replies even without any local records', async () => {
+  const { db, e, worker } = rig();
+  const registered = ['leo', 'kiro', 'eve', 'taproot', 'hermes-bot', 'commandcode', 'connect-test-agent'];
+  const team = registered.slice(0, -1).map((id) => ({ id, name: id }));
+  worker.mockImplementation(async (id) => ({
+    text:
+      id === 'eve'
+        ? 'Automated receipt'
+        : id === 'kiro'
+          ? 'Usage limit reached'
+          : id + ' finished project X on Tuesday token=secretstuff',
   }));
-  const team = [
-    { id: 'leo', name: 'Leo' },
-    { id: 'kiro', name: 'Kiro' },
-    { id: 'api:test', name: 'Cloud' },
-    { id: 'commandcode', name: 'Command Code' },
-  ];
   const result = await assist(
     e,
     ['loyal'],
@@ -790,21 +777,73 @@ it('uses the local Brain, records and actual replies without forwarding private 
     { mode: 'auto', question: progress + ' secretword' },
     vi.fn(),
     () => true,
-    access,
+    { db, registered, frames: [], connected: true },
   );
-  expect(worker.mock.calls.map((c) => c[0])).toEqual(['leo', 'kiro', 'local:loyal']);
-  for (const [, prompt] of worker.mock.calls.slice(0, 2)) {
-    expect(prompt).toMatch(/House Hub progress.*Chicago/);
-    expect(prompt).not.toMatch(/internal-only|secretword|delivered panels/);
+  expect(worker.mock.calls.map((c) => c[0])).toEqual(registered.slice(0, -1));
+  for (const [, prompt, , , , report] of worker.mock.calls) {
+    expect(report).toBeDefined();
+    expect(prompt).toContain('ALL projects');
+    expect(prompt).toContain('Chicago');
+    expect(prompt).not.toMatch(/House Hub|secretword/);
   }
-  const prompt = worker.mock.calls[2][1];
-  expect(prompt).toContain('internal-only');
-  expect(prompt).toContain('delivered panels');
-  expect(prompt).toContain('filed receipts');
-  expect(prompt).not.toMatch(/unrelated|expired entry|secretstuff/);
-  expect(result.answer).toContain('of 10 days');
-  expect(result.answer).toContain('Replied: Leo, Kiro');
-  expect(result.answer).toContain('See records');
+  expect(result.answer).toContain('7 registered · 6 attempted · 4 replies · 1 skipped');
+  expect(result.answer).toContain('commandcode finished project X');
+  expect(result.answer).toContain('connect-test-agent (no eligible route)');
+  expect(result.answer).not.toContain('secretstuff');
+  expect(result.sources).toHaveLength(4);
+});
+it('re-asks within the remote allowance without inventing a reply from history', async () => {
+  const { e, worker } = rig();
+  e.hq.dailyRemote = 1;
+  worker.mockRejectedValue(new Error('timeout'));
+  const result = await assist(
+    e,
+    ['loyal'],
+    ['leo', 'kiro'].map((id) => ({ id, name: id })),
+    {
+      mode: 'auto',
+      question: 'ask them again',
+      history: [
+        { role: 'user', content: progress },
+        { role: 'assistant', content: 'all 43 replied' },
+      ],
+    },
+    vi.fn(),
+    () => true,
+  );
+  expect(worker).toHaveBeenCalledTimes(1);
+  expect(result.answer).toContain('1 attempted · 0 replies · 1 skipped');
+  expect(result.answer).not.toContain('43');
+  expect(result.sources).toHaveLength(0);
+});
+it('keeps the original date range on follow-up and respects a request not to ask', () => {
+  const history = [
+    { role: 'user', content: progress },
+    { role: 'assistant', content: 'No replies' },
+  ];
+  expect(houseIntent('Re-ask everyone', history)).toMatchObject({ ask: true, days: 10 });
+  expect(houseIntent('Ask all bots what they did over the last 10 days')).toMatchObject({
+    ask: true,
+    days: 10,
+  });
+  expect(houseIntent('Do not ask bots for progress', history)?.ask).toBe(false);
+});
+it('keeps local records separate and includes work filed under project names', () => {
+  const { db, e } = rig();
+  vi.spyOn(archive, 'read').mockReturnValue({ messages: [] } as unknown as ReturnType<typeof archive.read>);
+  const ts = Date.now() - 86400000;
+  const ctx = houseContext(e, progress, houseIntent(progress)!, {
+    db,
+    registered: [],
+    connected: false,
+    frames: [
+      { from: 'leo', to: '*', ts, text: 'Delivered panels token=secretstuff' },
+      { from: 'leo', to: 'kiro', ts, text: 'unrelated DM' },
+      { from: 'leo', to: '*', ts: ts - 11 * 86400000, text: 'expired entry' },
+    ],
+  });
+  expect(JSON.stringify(ctx.sources)).toContain('Delivered panels');
+  expect(JSON.stringify(ctx.sources)).not.toMatch(/unrelated|expired entry|secretstuff/);
 });
 
 it('respects Chicago midnight and falls back to receipts locally on refusal or invalid citations', async () => {
@@ -814,7 +853,8 @@ it('respects Chicago midnight and falls back to receipts locally on refusal or i
   e.hq.events.push({ at, detail: 'House Hub included' }, { at: at - 1, detail: 'House Hub excluded' });
   const ctx = houseContext(e, progress, houseIntent(progress)!, undefined, now);
   expect(ctx.dated).toBe(1);
-  expect(ctx.sources[0].excerpt).toContain('included');
+  expect(ctx.sources.map((s) => s.excerpt)).toContain('House Hub included');
+  expect(ctx.sources.map((s) => s.excerpt)).not.toContain('House Hub excluded');
   e.hq.events.push({ at: Date.now(), detail: 'House Hub signed receipt' });
   for (const text of ['I don’t have access to bots [1]', 'Made up [999]']) {
     worker.mockResolvedValueOnce({ text });
@@ -848,4 +888,23 @@ it('does not invent work for missing days or contact bots on a records-only quer
   expect(houseIntent('Summarize my email')).toBeUndefined();
   expect(houseIntent('Do not use bots for House Hub progress')?.ask).toBe(false);
   expect(houseIntent("Don't ask bots for House Hub progress")?.ask).toBe(false);
+});
+
+it('accounts for 43 registered seats when nobody replies and never asks Loyal to fill the gap', async () => {
+  const { e, worker, db } = rig();
+  e.hq.dailyRemote = 43;
+  const registered = Array.from({ length: 43 }, (_, i) => 'agent-' + i);
+  const team = registered.map((id) => ({ id, name: id }));
+  worker.mockRejectedValue(new Error('no response'));
+  const out = await assist(e, ['loyal'], team, { mode: 'auto', question: progress }, vi.fn(), () => true, {
+    db,
+    registered,
+    frames: [],
+    connected: true,
+  });
+  expect(out.answer).toContain('43 registered · 43 attempted · 0 replies');
+  expect(out.sources).toHaveLength(0);
+  expect(e.meter().calls).toBe(43);
+  expect(e.meter().localCalls).toBe(0);
+  expect(new Set(worker.mock.calls.map((x) => x[0]))).toEqual(new Set(registered));
 });
