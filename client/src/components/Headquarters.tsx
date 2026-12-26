@@ -1,3 +1,4 @@
+import { Board, currentGroup, label, link, useRoute } from './Navigation';
 import { FleetChecks } from './FleetChecks';
 import { Forge } from './Forge';
 import type { Flow } from '../../../server/src/services/bridge';
@@ -76,9 +77,12 @@ function sources(rows: Source[]) {
 }
 export default function Headquarters({ view, refresh }: { view: View; refresh: () => Promise<void> }) {
   const [data, set] = useState<Data>(),
-    [tab, show] = useState(sessionStorage.getItem('cq-post') ? 'Council' : 'Command'),
     [error, fail] = useState(''),
     [busy, wait] = useState(false);
+  const route = useRoute();
+  const group = currentGroup(route);
+  const tab = tabs.includes(route.split('/')[0]) ? route.split('/')[0] : '';
+  const show = (target:string) => { location.hash = link(target); };
   const [selected, select] = useState(''),
     [project, choose] = useState(''),
     [work, pick] = useState(''),
@@ -94,7 +98,8 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
     function focus(e: KeyboardEvent) {
       if (e.altKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
-        bar.current?.focus();
+        if (location.hash !== '#missions') location.hash = 'missions';
+        requestAnimationFrame(()=>bar.current?.focus());
       }
     }
     window.addEventListener('keydown', focus);
@@ -230,12 +235,12 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           { Navy: '#081523', Cyan: '#042328', Gold: '#211b12', Black: '#090909' } as Record<string, string>
         )[theme],
       }}
-      className="wire-panel overflow-hidden rounded-2xl border border-teal-400/20 bg-gradient-to-br from-teal-950/30 via-zinc-950 to-zinc-950 p-5"
+      className="mc-hq wire-panel overflow-hidden rounded-2xl border border-teal-400/20 bg-gradient-to-br from-teal-950/30 via-zinc-950 to-zinc-950 p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs uppercase tracking-widest text-teal-300">LightBringer / Desktop</p>
-          <h2 className="text-2xl font-semibold text-white">Executive HQ</h2>
+          <p className="text-xs uppercase tracking-widest text-teal-300">LightBringer  /  {group?.title ?? 'Desktop'}</p>
+          <h2 className="text-2xl font-semibold text-white">{tab ? label(route) : 'Mission Control'}</h2>
         </div>
         <div className="flex gap-2">
           <button
@@ -259,7 +264,11 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           : 'Pause cancels missions and blocks new Mission Control calls. Other services stay online.'}{' '}
         {h.gaming ? 'Schedules and benchmarks paused.' : ''}
       </p>
-      <form
+      {group && <nav aria-label="Workspace tools" className="mc-tools">
+        {group.tools.filter(t=> !hidden.includes(t) || route===t).map(t=>
+          <a key={t} href={link(t)} aria-current={t===route?'page':undefined}>{label(t)}</a>)}
+      </nav>}
+      <form hidden={!!tab}
         className="cq-objective"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -272,7 +281,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           const steps = await run('studio', { bridge: true, op: 'propose', goal: objective });
           if (Array.isArray(steps)) {
             offer({ at: Date.now(), title: objective, steps, project });
-            show('World');
+            show('World/Assembly');
           }
         }}
       >
@@ -302,26 +311,20 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           localStorage.setItem('cq-hidden', JSON.stringify(v));
         }}
       />
-      <Spending h={h} run={run} name={name} />
-      <Alerts h={h} />
-      <nav className="my-4 flex flex-wrap gap-1 border-b border-zinc-800 pb-3">
-        {tabs
-          .filter((t) => !hidden.includes(t))
-          .map((t) => (
-            <button
-              key={t}
-              onClick={() => show(t)}
-              aria-pressed={t === tab}
-              className={
-                tab === t
-                  ? 'rounded-lg bg-teal-300 px-3 py-2 font-semibold text-zinc-950'
-                  : 'rounded-lg px-3 py-2 hover:bg-white/10'
-              }
-            >
-              {t}
-            </button>
-          ))}
-      </nav>
+      {!tab && <>
+        <nav className="mc-pulse" aria-label="Live mission totals">
+          <a href={link('Command')}><b>{active.length}</b> running</a>
+          <a href={link('Command/Approvals')}><b>{view.missions.filter(m=>m.state==='review').length + h.reviews.filter(r=>r.status==='pending').length}</b> awaiting review</a>
+          <a href={link('Overview')}><b>{blocked.length}</b> tickets need attention</a>
+          <a href={link('Projects')}><b>{h.projects.length}</b> projects</a>
+        </nav>
+        <Board hidden={hidden}/>
+      </>}
+      <details className="mc-meter" key={tab || 'board'} open={!tab}>
+        <summary>Usage &amp; limits · {h.meter?.localCalls ?? '—'} local · {h.meter?.calls ?? '—'} remote · ${h.meter?.cost?.toFixed(4) ?? '—'} reported</summary>
+        <Spending h={h} run={run} name={name} />
+        <Alerts h={h} />
+      </details>
       {error && (
         <p role="alert" className="mb-3 text-amber-300">
           {error}
@@ -581,7 +584,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
                             show('Watercooler');
                           }}
                         >
-                          Open Watercooler
+                          Route a post to this seat
                         </button>
                         {h.traffic
                           .filter((x) => x.from === a.id || x.to === a.id)

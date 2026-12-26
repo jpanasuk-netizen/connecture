@@ -1,3 +1,4 @@
+import { usePage } from './Navigation';
 import { Capture } from './Capture';
 import { useState } from 'react';
 import type { Data } from './Headquarters';
@@ -345,7 +346,7 @@ function Dock({ view, h }: { view: View; h: Data }) {
   );
 }
 export function Continuity({ h, view, run, name, project, choose, show }: Props) {
-  const [page, open] = useState('Sessions'),
+  const [page, open] = usePage('Desk', pages, 'Sessions'),
     [title, label] = useState(''),
     [text, write] = useState(''),
     [id, pick] = useState(''),

@@ -305,10 +305,10 @@ export default function MissionControl() {
     }
   }
   return (
-    <div className="space-y-4 text-sm text-zinc-300">
-      <header className="wire-panel glow-teal flex flex-wrap items-center justify-between gap-4 p-5">
+    <div className="mc-main space-y-4 text-sm text-zinc-300">
+      <header className="mc-status">
         <div>
-          <h2 className="text-xl font-semibold text-white">Mission Control</h2>
+          <span className={view.online ? "mc-online" : "mc-down"} aria-hidden="true"/>
           <p className="mt-1 text-zinc-400">
             Bus {view.online ? 'connected' : 'unavailable'} · {view.agents.filter(fresh).length} of{' '}
             {view.agents.length} replied in the last 5 minutes
@@ -319,6 +319,9 @@ export default function MissionControl() {
         </button>
       </header>
       <Headquarters view={view} refresh={load} />
+      {error && <p role="alert" className="text-amber-300">{error}</p>}
+      <details className="mc-classic">
+        <summary>Mission desk · New mission, Oracle, agent settings &amp; history</summary>
       {view.ops && (
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">LightBringer · local operations</h3>
@@ -409,11 +412,6 @@ export default function MissionControl() {
         </section>
       )}
       <OracleResearch view={view} pending={pending} run={(id, args) => send('research', id, args)} />
-      {error && (
-        <p role="alert" className="text-amber-300">
-          {error}
-        </p>
-      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="wire-panel space-y-3 p-4">
           <h3 className="font-semibold text-white">New mission</h3>
@@ -777,6 +775,7 @@ export default function MissionControl() {
           </tbody>
         </table>
       </section>
+      </details>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { usePage } from './Navigation';
 import { readiness } from './FleetChecks';
 import { Intelligence, tools } from './Intelligence';
 import { useState, useEffect } from 'react';
@@ -33,7 +34,7 @@ function save(value: unknown) {
 }
 export function World({ proposal, view, h, run, name, show, project, choose }: Props) {
   const [light, theme] = useState(false);
-  const [page, open] = useState(proposal ? 'Assembly' : 'World'),
+  const [page, open] = usePage('World', pages, proposal ? 'Assembly' : 'World'),
     [zoom, size] = useState(100),
     [agent, seat] = useState(''),
     [draft, write] = useState(''),
@@ -267,7 +268,7 @@ export function World({ proposal, view, h, run, name, show, project, choose }: P
             <div className="cq-campus">
               <div style={{ zoom: zoom / 100 }}>
                 <nav>
-                  <button onClick={() => show('Watercooler')}>Watercooler · {h.posts.length} recent</button>
+                  <button onClick={() => show('#watercooler')}>Watercooler · {h.posts.length} recent</button>
                   <button onClick={() => show('Map')}>Bus traffic</button>
                   <button onClick={() => open('Library')}>Oracle Library</button>
                   <button onClick={() => show('Command')}>Mission Command</button>

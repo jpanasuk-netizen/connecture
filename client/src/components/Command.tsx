@@ -1,3 +1,4 @@
+import { usePage, HomeLink } from './Navigation';
 import { useState, useEffect, useRef } from 'react';
 import { debatePrompt, drillPrompt } from '../../../server/src/services/command-prompts';
 import type { Data } from './Headquarters';
@@ -17,7 +18,7 @@ const stamp = (n: number) => new Date(n).toLocaleString();
 const tabs = ['Live', 'Discussion', 'Academy', 'Evidence', 'Replay', 'Approvals'];
 export function Command({ h, view, name, run, show, busy, error }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const [page, go] = useState('Live'),
+  const [page, go] = usePage('Command', tabs, 'Live'),
     [seat, pick] = useState(''),
     [team, select] = useState<string[]>([]),
     [goal, write] = useState(''),
@@ -128,6 +129,7 @@ export function Command({ h, view, name, run, show, busy, error }: Props) {
           <small>LIGHTBRINGER / {view.online ? 'BUS ONLINE' : 'BUS UNAVAILABLE'}</small>
           <h2>Mission Command</h2>
         </div>
+        <div className="mc-full-home"><HomeLink/></div>
         {screen}
         <button className="panic" onClick={() => run(h.paused ? 'resume' : 'pause')}>
           {h.paused ? 'Resume' : 'Pause all missions'}
@@ -242,7 +244,7 @@ export function Command({ h, view, name, run, show, busy, error }: Props) {
                   Gaming holds local inference. Balanced checks contention. Research skips that check.
                   Overnight blocks remote model calls. No profile starts new work.
                 </p>
-                <button onClick={() => show('Watercooler')}>Watercooler</button>
+                <button onClick={() => show('#watercooler')}>Watercooler</button>
                 <button onClick={() => show('Map')}>Traffic map</button>
               </article>
             </div>
