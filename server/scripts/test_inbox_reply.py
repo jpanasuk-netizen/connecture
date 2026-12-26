@@ -15,6 +15,13 @@ spec.loader.exec_module(worker)
 
 
 class InboxReplyTests(unittest.TestCase):
+    def test_history_requires_the_actual_seat(self):
+        frame = {"from":"desk", "to":"leo", "id":77, "text":"Work history request from Jeremy. Reply here only."}
+        with patch.object(worker.sys, "stdin", io.StringIO(json.dumps(frame))), patch.object(worker, "ask_model") as ask, patch.object(worker, "bus_post") as post:
+            worker.main()
+            ask.assert_not_called()
+            post.assert_not_called()
+
     def exchange(self, response=None, error=None, usage=None, expected_tokens=None, **env):
         message = {"from": "Leo", "to": "Muse", "id": 47, "mid": "test-frame", "text": "Review this. token=hidden"}
         with tempfile.TemporaryDirectory() as home, \

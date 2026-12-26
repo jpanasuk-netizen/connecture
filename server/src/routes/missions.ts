@@ -271,8 +271,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
         send({status:'Choosing the best available help'});
         try {
           const team:Candidate[]=[];
-          const intent = typeof req.body.question==='string' ? houseIntent(req.body.question) : undefined;
-          if(req.body.mode==='auto' && engine.remaining){
+          const intent = typeof req.body.question==='string' ? houseIntent(req.body.question,req.body.history) : undefined;
+          if(req.body.mode==='auto' && (engine.remaining || intent?.ask)){
             await refresh();
             const roles=brainRoles();
             for (const [id,name] of roster(localModels)){
@@ -285,8 +285,8 @@ export function missionRouter(db: Database, origins: Set<string>) {
                 const config=resolveConfig(provider);
                 if(!config.key||!config.model)continue;
               }else{
-                if(!online||!registered.has(id)||!SEATS.some(s=>s.seat===id)||!busConfig().key)continue;
-                if(id==='commandcode'){
+                if(!online||!registered.has(id)||(!intent?.ask && !SEATS.some(s=>s.seat===id))||!busConfig().key)continue;
+                if(!intent?.ask && id==='commandcode'){
                   if(!process.env.COMMANDCODE_API_KEY||!process.env.COMMANDCODE_MODEL)continue;
                 }else if(!intent?.ask && !recent && Date.now()-(wire.get(id)||0)>300000)continue;
               }

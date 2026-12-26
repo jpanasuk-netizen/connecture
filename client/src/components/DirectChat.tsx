@@ -34,9 +34,11 @@ export function recent(turns: Pair[]) {
   let budget = 12000;
   const history = [];
   for (const pair of turns.slice(-8).reverse()) {
-    budget -= pair.question.length + pair.answer.length;
+    // Keep a long survey's question available for “ask them again”.
+    const answer = pair.model?.includes('Connecture · bot reports') ? pair.answer.slice(0,500) : pair.answer;
+    budget -= pair.question.length + answer.length;
     if (budget < 0) break;
-    history.unshift({ role: 'user', content: pair.question }, { role: 'assistant', content: pair.answer });
+    history.unshift({ role: 'user', content: pair.question }, { role: 'assistant', content: answer });
   }
   return history;
 }

@@ -148,6 +148,11 @@ def main() -> None:
     if isinstance(message_id, bool) or not isinstance(message_id, int) or message_id < 1:
         return
 
+    # This generic responder has no access to a seat's own work history.
+    # Leave the request for the actual listener without impersonating it.
+    if frm.casefold() == "desk" and text.startswith("Work history request from Jeremy."):
+        return
+
     system = (
         f"You are {me}, a badge-holder on the Stayple floor (a company of agent harnesses). "
         f"Reply on the company wire to {frm}. Keep it to two sentences. "

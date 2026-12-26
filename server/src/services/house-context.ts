@@ -10,22 +10,44 @@ import { stayple } from './stayple.js';
 const hub = /\bhouse[\s_-]*hub\b/i;
 const staff = /\b(bots?|agents?|team|fleet|seats?|specialists?)\b/i;
 const activity =
-  /\b(progress|updates?|status|reports?|activity|accomplish\w*|done|doing|working on|worked on|happened|going on|changed|shipped|completed|blockers?|standup|recap|summary|summarize|briefing)\b/i;
+  /\b(progress|what (?:they|you|everyone) did|work history|work on|been working|updates?|status|reports?|activity|accomplish\w*|done|doing|working on|worked on|happened|going on|changed|shipped|completed|blockers?|standup|recap|summary|summarize|briefing)\b/i;
 
-export function houseIntent(text: string) {
+export function houseIntent(text: string, history?: unknown) {
+  const last = Array.isArray(history) ? history.at(-2) : undefined;
+  const previous =
+    last?.role === 'user' &&
+    typeof last.content === 'string' &&
+    staff.test(last.content) &&
+    activity.test(last.content)
+      ? last.content
+      : '';
+  if (
+    previous &&
+    /^(?:please )?(?:re-?ask|ask (?:them|everyone|all)|poll (?:them|everyone|all)|try again$|check again$|retry$)\b/i.test(
+      text.trim(),
+    ) &&
+    !/\b(?:don't|do not|without|never)\b/i.test(text)
+  ) {
+    text = 'Ask the bots for a work report ' + text + ' ' + previous.slice(0, 6000);
+  }
   if (/^(?:please )?(?:search (?:the )?(?:web|internet)|web search|look up online)\b/i.test(text)) return;
   const specific = hub.test(text);
+  const retrospective =
+    /\bwhat did (?:all |the |our |my |connected )*(?:bots?|agents?|team|fleet|they|everyone) (?:do|work on|finish)\b/i.test(
+      text,
+    );
+  const workReport = activity.test(text) || retrospective;
   const ask =
     staff.test(text) &&
-    /\b(ask|poll|query|contact|consult|talk to|reach out to|gather from|collect from|check with|get .*from|have .*report|use (?:all |the |my |our |connected )*(?:bots?|agents?|team|fleet))\b/i.test(
+    /\b(re-?ask|ask|poll|query|contact|consult|talk to|reach out to|gather from|collect from|check with|get .*from|have .*report|use (?:all |the |my |our |connected )*(?:bots?|agents?|team|fleet))\b/i.test(
       text,
     ) &&
     !/\b(don.t|dont|do not|without|never|no)\s+(ask|poll|contact|query|consult|call|send|messag|reach|use|talk|check|bots?)/i.test(
       text,
     );
   const report =
-    (specific && (ask || activity.test(text))) ||
-    (activity.test(text) &&
+    (specific && (ask || workReport)) ||
+    (workReport &&
       (staff.test(text) ||
         /\b(we|our progress|my progress|connecture|stayple|watercooler|missions?|projects?|tickets?|the house|lightbringer|what.s going on)\b/i.test(
           text,
@@ -52,13 +74,25 @@ export function houseIntent(text: string) {
     thirty: 30,
   };
   const days = window ? (names[window] ?? Math.max(1, Number(window))) : /\btoday\b/i.test(text) ? 1 : 7;
-  return { specific, report, ask: ask && report, days };
+  const survey =
+    ask &&
+    report &&
+    (specific ||
+      /\b(progress|work history|work reports?|status|activities|activity|updates?|standup|recap|what (?:they|you) did|working on|worked on|accomplish\w*|what .{0,35}done|what did)\b/i.test(
+        text,
+      ));
+  return { specific, report, ask: survey, days };
 }
 
 export type HouseIntent = NonNullable<ReturnType<typeof houseIntent>>;
 export type HouseAccess = { db: Database; frames: BusMessage[]; registered: string[]; connected: boolean };
 const clean = (s: string) => redact(s).replace(/\s+/g, ' ').trim().slice(0, 420);
 
+export function reportRange(days: number, now = Date.now()) {
+  const until = chicagoYmd(now);
+  const since = new Date(Date.parse(until + 'T00:00:00Z') - (days - 1) * 86400000).toISOString().slice(0, 10);
+  return { since, range: since + ' through ' + until + ' (Chicago)' };
+}
 export function houseContext(
   e: Missions,
   question: string,
@@ -67,19 +101,22 @@ export function houseContext(
   now = Date.now(),
 ) {
   // Subtract calendar dates, not local hours across a DST boundary.
-  const until = chicagoYmd(now);
-  const since = new Date(Date.parse(until + 'T00:00:00Z') - (intent.days - 1) * 86400000)
-    .toISOString()
-    .slice(0, 10);
-  const range = since + ' through ' + until + ' (Chicago)';
+  const { since, range } = reportRange(intent.days, now);
   const sources: Source[] = [];
   const notes: string[] = [];
   const rows: { at: number; title: string; excerpt: string }[] = [];
   const seen = new Set<string>();
   function add(stamp: number | string | undefined, title: string, text: string) {
     const at = typeof stamp === 'string' ? Date.parse(stamp) : stamp && stamp < 1e12 ? stamp * 1000 : stamp;
-    if (!at || !Number.isFinite(at) || at > now || at < Date.parse(since + 'T00:00:00Z') || chicagoYmd(at) < since) return;
-    if (intent.specific && !hub.test(title + ' ' + text)) return;
+    if (
+      !at ||
+      !Number.isFinite(at) ||
+      at > now ||
+      at < Date.parse(since + 'T00:00:00Z') ||
+      chicagoYmd(at) < since
+    )
+      return;
+
     const excerpt = clean(text);
     if (!excerpt || seen.has(excerpt)) return;
     seen.add(excerpt);
@@ -87,10 +124,8 @@ export function houseContext(
   }
   try {
     if (hasOracle()) {
-      const query = intent.specific ? 'House Hub HouseHub house-hub' : question;
-      const hits = recall(query)
-        .filter((s) => !intent.specific || hub.test(s.excerpt))
-        .slice(0, 3);
+      const query = intent.specific ? 'House Hub HouseHub house-hub projects fleet' : question;
+      const hits = recall(query).slice(0, 3);
       for (const s of hits)
         sources.push({ title: 'Brain · ' + s.title, excerpt: redact(s.excerpt).slice(0, 1400) });
       notes.push(hits.length + ' Brain passages');
@@ -104,7 +139,7 @@ export function houseContext(
     if (access.connected)
       sources.push({
         title: 'Bus roster · current registration only',
-        excerpt: clean(names.join(', ')) || 'No seats listed',
+        excerpt: redact(names.join(', ')) || 'No seats listed',
       });
   }
   if (intent.report) {
