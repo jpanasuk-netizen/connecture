@@ -1,6 +1,7 @@
+import { bridge } from './bridge.js';
 import { command } from './command.js';
 import { continuity } from './continuity.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Database } from '../messages/db.js';
 import { Missions, requireInput, InputError, normalize } from './missions.js';
 import { type RoomPost, stages } from './studio-data.js';
@@ -23,36 +24,60 @@ export function cosine(x: number[], y: number[]) {
   requireInput(norm > 0 && Number.isFinite(norm), 'Invalid vector');
   return dot(x, y) / norm;
 }
-export async function semantic(query: string, rows: Hit[], model: string) {
+export async function semantic(query: string, rows: Hit[], model: string, db?: Database) {
   requireInput(
     /^(?:bge-m3|nomic-embed-text):latest$/.test(model),
     'Choose a supported local embedding model',
   );
   const tags = await ollama('tags', { signal: AbortSignal.timeout(4000) });
   const data = (await tags.json()) as {
-    models: { name: string; remote_host?: string; remote_model?: string }[];
+    models: { name: string; digest?: string; remote_host?: string; remote_model?: string }[];
   };
   requireInput(
     tags.ok && data.models.some((m) => m.name === model && !m.remote_host && !m.remote_model),
     'Local embedding model unavailable',
   );
+  const digest = data.models.find((m) => m.name === model && !m.remote_host && !m.remote_model)?.digest;
+  const cache = db && digest ? db : undefined;
+  cache?.exec('CREATE TABLE IF NOT EXISTS hq_embeddings(key TEXT PRIMARY KEY,vector TEXT NOT NULL)');
+  const texts = rows.map((v) => v.title + ' ' + v.text.slice(0, 600));
+  const keys = texts.map((t) =>
+    createHash('sha256')
+      .update(JSON.stringify([digest, model, t]))
+      .digest('hex'),
+  );
+  const read = cache?.prepare('SELECT vector FROM hq_embeddings WHERE key=?');
+  const vectors = keys.map((k) => {
+    const row = read?.get(k) as { vector: string } | undefined;
+    return row ? (JSON.parse(row.vector) as number[]) : undefined;
+  });
+  const missing = texts.filter((_, i) => !vectors[i]);
   const r = await ollama('embed', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(90000),
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model, input: [query, ...rows.map((v) => v.title + ' ' + v.text.slice(0, 600))] }),
+    body: JSON.stringify({ model, input: [query, ...missing] }),
   });
   requireInput(r.ok, 'Local embeddings unavailable. Try keyword search.');
   const { embeddings } = (await r.json()) as { embeddings: number[][] };
   requireInput(
-    Array.isArray(embeddings) && embeddings.length === rows.length + 1 && embeddings.every(Array.isArray),
+    Array.isArray(embeddings) && embeddings.length === missing.length + 1 && embeddings.every(Array.isArray),
     'Incompatible embedding response',
   );
-  return rows
-    .map((row, i) => ({ ...row, score: cosine(embeddings[0], embeddings[i + 1]) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 8);
+  let cursor = 1;
+  const complete = vectors.map((v) => v ?? embeddings[cursor++]);
+  const scored = rows.map((row, i) => ({ ...row, score: cosine(embeddings[0], complete[i]) }));
+  if (cache && missing.length) {
+    const write = cache.prepare('INSERT OR REPLACE INTO hq_embeddings VALUES(?,?)');
+    complete.forEach((v, i) => {
+      if (!vectors[i]) write.run(keys[i], JSON.stringify(v));
+    });
+    cache.exec(
+      'DELETE FROM hq_embeddings WHERE rowid IN (SELECT rowid FROM hq_embeddings ORDER BY rowid DESC LIMIT -1 OFFSET 1000)',
+    );
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, 8);
 }
 
 export function studio(
@@ -63,6 +88,7 @@ export function studio(
   const s = e.studio;
   const desktop = continuity(e);
   const control = command(e, posts);
+  const bridgeAction = bridge(e);
   const local = 'local:' + LOYAL;
   const locked = new Set<string>();
   function history(project: string, text: string) {
@@ -72,6 +98,8 @@ export function studio(
   function corpus(q: string) {
     const out: Hit[] = [];
     const add = (title: string, text: string) => out.push({ title, text: text.slice(0, 2000) });
+    for (const x of e.hq.desk?.sessions ?? []) add(x.title, x.text);
+    for (const f of e.hq.world?.flows ?? []) for (const n of f.steps) if (n.answer) add(f.title, n.answer);
     for (const n of s.notes) add(n.title, n.text);
     for (const p of e.hq.projects) add('Project · ' + p.title, p.notes);
     for (const m of e.state.missions.slice(0, 100))
@@ -83,11 +111,17 @@ export function studio(
   }
   return async function dispatch(b: Record<string, unknown>, known: Map<string, string>): Promise<unknown> {
     const { op, id } = b;
+    if (b.bridge === true) return bridgeAction(b, known);
     if (b.command === true) return control(b, known);
     if (b.desk === true) return desktop(b, known);
     const room = s.rooms.find((r) => r.id === id);
     const project = e.hq.projects.find((p) => p.id === b.project);
     let result: unknown;
+    if (op === 'clearIndex' || op === 'forget' || (op === 'memory' && id)) {
+      requireInput(!locked.has('embed'), 'Wait for the current search to finish');
+      db.exec('DROP TABLE IF EXISTS hq_embeddings');
+      if (op === 'clearIndex') return;
+    }
     if (op === 'offline') {
       s.offline = b.enabled === true;
     } else if (op === 'memory') {
@@ -125,7 +159,7 @@ export function studio(
           const score = (r: Hit) =>
             words.filter((w) => (r.title + ' ' + r.text).toLowerCase().includes(w)).length;
           const sample = rows.sort((a, b) => score(b) - score(a)).slice(0, 48);
-          return await semantic(q, sample, str(b.model, 60));
+          return await semantic(q, sample, str(b.model, 60), db);
         } finally {
           locked.delete('embed');
         }

@@ -1,0 +1,135 @@
+.cq-world {
+  --ice: #7de7f7;
+  --gold: #f4cf8d;
+  background: #09111d;
+  color: #ecf4ff;
+  padding: 18px;
+  border-radius: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cq-world :is(header, nav) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.cq-world header {
+  justify-content: space-between;
+}
+.cq-world :is(h2, h3, p) {
+  margin: 6px 0;
+}
+.cq-world small {
+  color: var(--gold);
+  letter-spacing: 0.07em;
+}
+.cq-world :is(article, .cq-place) {
+  margin: 12px 0;
+  background: #101d2e;
+  border: 1px solid #26394d;
+  border-radius: 14px;
+  padding: 14px;
+  min-width: 0;
+}
+.cq-world :is(button, select, input, textarea) {
+  font: inherit;
+  color: inherit;
+  background: #0c1625;
+  border: 1px solid #38516c;
+  border-radius: 9px;
+  padding: 8px 12px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.cq-world :is(input:not([type]), textarea) {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+}
+.cq-world textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.cq-world :is(button, summary, select) {
+  cursor: pointer;
+}
+.cq-world :is(button:hover:enabled, button[aria-pressed='true']) {
+  background: #133947;
+  color: var(--ice);
+  border-color: #4b9fae;
+}
+.cq-world button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cq-world :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.cq-world :is(pre, .cq-scroll, .cq-campus) {
+  overflow: auto;
+  max-height: 65vh;
+}
+.cq-world pre {
+  white-space: pre-wrap;
+  color: #d0ddea;
+  font-size: 13px;
+}
+.cq-world details {
+  padding: 10px 0;
+  border-top: 1px solid #25394c;
+}
+.cq-world summary,
+.cq-world a {
+  color: var(--ice);
+}
+.cq-world .cq-place {
+  background:
+    radial-gradient(#263c53 1px, transparent 1px) 0 0/18px 18px,
+    #0b1624;
+}
+.cq-rooms,
+.cq-desks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 12px;
+}
+.cq-world .cq-rooms article {
+  margin: 0;
+  border-top: 3px solid #456582;
+}
+.cq-desks {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr));
+  margin-top: 10px;
+}
+.cq-world .cq-desks button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  align-content: start;
+  border-bottom: 4px solid #354c63;
+  font-size: 13px;
+}
+.cq-desks span {
+  display: grid;
+  place-items: center;
+  background: #233951;
+  color: #cce7ff;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-weight: bold;
+}
+.cq-desks [data-state='Working'] span {
+  box-shadow: 0 0 15px #5be4f766;
+  background: var(--ice);
+  color: #071827;
+}
+.cq-desks [data-state='Error'] small {
+  color: #ffafa2;
+}
+.cq-desks [data-state='Replied'] small {
+  color: #90efc7;
+}

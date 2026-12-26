@@ -26,6 +26,7 @@ import {
  */
 
 export const BUILTIN_TOOLS: McpToolDefinition[] = [
+ {name:'connecture_bridge_status',title:'Last Bridge receipt',description:'Read the last manually sampled desktop service indicators. No logs, prompts or control actions.',inputSchema:{type:'object',properties:{},additionalProperties:false}},
   {
     name: 'connecture_list_connectors',
     title: 'List connectors',
@@ -472,6 +473,12 @@ export async function callTool(
   opts: ToolOptions = {},
 ): Promise<McpToolResult> {
   try {
+    if(name==='connecture_bridge_status'){
+      if(opts.scope==='public'&&(!opts.agent||!process.env.CONNECTURE_BRIDGE_AGENT||opts.agent!==process.env.CONNECTURE_BRIDGE_AGENT))return errorText('Bridge access is disabled for this identity.');
+      const {messages}=await import('../messages/runtime.js');
+      const {bridgeStatus}=await import('../services/bridge.js');
+      return text(bridgeStatus(messages().store.db))
+    }
     if (isWatercoolerTool(name)) {
       const { messages } = await import('../messages/runtime.js');
       const agent = opts.museAgent?.();
