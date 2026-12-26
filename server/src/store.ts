@@ -32,6 +32,16 @@ export class Store {
       if (!parsed || typeof parsed !== 'object' || !parsed.connectors) {
         return structuredClone(EMPTY);
       }
+      // Copy once on load. Subsequent writes persist the independent connector.
+      const legacy = parsed.connectors.mimo;
+      if (legacy && !parsed.connectors['connecture_bus']) {
+        parsed.connectors['connecture_bus'] = {
+          ...legacy, credentials: {
+            CONNECTURE_BUS_KEY: legacy.credentials?.MIMO_BUS_KEY ?? '',
+            CONNECTURE_BUS_URL: legacy.credentials?.MIMO_BUS_URL ?? '',
+          },
+        };
+      }
       return parsed;
     } catch {
       // A corrupt store must never take the server down.

@@ -214,11 +214,11 @@ export function App() {
   }
 
   return (
-    <div className="mx-auto flex min-h-full max-w-6xl flex-col gap-6 px-5 py-6">
+    <div className="cq-desktop mx-auto flex min-h-full flex-col gap-6 px-5 py-6">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800/80 pb-4">
         <div>
           <div className="mono text-[10px] uppercase tracking-[0.28em] text-teal-300/80">
-            hermes-aibus · stayple mesh
+            Connecture Bus · Stayple
           </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">
             Connecture
@@ -229,7 +229,7 @@ export function App() {
             )}
           </h1>
           <p className="mt-0.5 text-xs text-zinc-500">
-            FreeBuff · every seat talks. the outbox talks when the bus cannot.
+            Desktop workspace
           </p>
         </div>
         <nav className="flex flex-wrap gap-1 rounded-lg border border-zinc-800 bg-black/30 p-1">
@@ -244,7 +244,7 @@ export function App() {
             <button
               key={t}
               type="button"
-              onClick={() => selectTab(t)}
+              aria-current={tab===t?"page":undefined} onClick={() => selectTab(t)}
               className={`rounded-md px-3 py-1.5 text-xs font-medium capitalize transition ${
                 tab === t
                   ? 'bg-teal-400/15 text-teal-100 ring-1 ring-teal-400/30'

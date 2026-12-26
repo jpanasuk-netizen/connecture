@@ -1,3 +1,4 @@
+import {retiredSeat} from './seats.js';
 import { store } from '../store.js';
 
 /**
@@ -8,7 +9,7 @@ import { store } from '../store.js';
  * not OpenAI-shaped, so it is not an inference provider: it moves *messages*,
  * not tokens.
  *
- * Credentials are the same ones the MiMo connector already stores, so pointing
+ * Credentials are the same ones the Connecture Bus connector already stores, so pointing
  * connecture at the bus and giving an agent bus access are one setup, not two.
  */
 
@@ -22,17 +23,17 @@ export interface BusConfig {
 }
 
 export function busConfig(): BusConfig {
-  const credentials = store.get('mimo').credentials;
+  const credentials = store.get('connecture_bus').credentials;
   return {
-    url: (credentials['MIMO_BUS_URL'] || DEFAULT_URL).replace(/\/+$/, ''),
-    key: credentials['MIMO_BUS_KEY'] ?? '',
+    url: (credentials['CONNECTURE_BUS_URL'] || DEFAULT_URL).replace(/\/+$/, ''),
+    key: credentials['CONNECTURE_BUS_KEY'] ?? '',
   };
 }
 
 /** How to fix a missing key, phrased as the step the user actually takes. */
 const NO_KEY_HINT =
-  'no bus key stored. Open Connections, find "MiMo (aibus)", and configure it — ' +
-  'or drop the bundle at D:\\Freebuff\\copypaste\\mimokeys.txt and use Import.';
+  'no bus key stored. Open Connections, find "Connecture Bus", and configure it — ' +
+  'or drop the bundle at D:\\Freebuff\\copypaste\\connecture-bus.txt and use Import.';
 
 export interface BusMessage {
   id?: number;
@@ -97,7 +98,7 @@ async function call<T>(
   if (res.status === 401 || res.status === 403) {
     throw new Error(
       `the bus at ${url} rejected the stored key. Re-copy the current key from the ` +
-        'bus (its bus_keys.json) into the MiMo (aibus) connector.',
+        'bus (its bus_keys.json) into the Connecture Bus connector.',
     );
   }
   if (!res.ok) {
@@ -231,6 +232,7 @@ export interface BusPost {
 
 /** Post one message. `to: '*'` is a broadcast, which is the usual intent. */
 export async function busSend(post: BusPost): Promise<BusMessage> {
+  if(retiredSeat(post.from)||retiredSeat(post.to??''))throw new Error('Retired seat');
   const result = await call<{ ok?: boolean; id?: number; echo?: BusMessage }>('/v1/messages', {
     method: 'POST',
     body: {
@@ -255,6 +257,7 @@ export async function busRegister(input: {
   model?: string;
   note?: string;
 }): Promise<{ agent: string; endpoint: string | null }> {
+  if(retiredSeat(input.name))throw new Error('Retired seat');
   const result = await call<{ ok?: boolean; agent?: string; endpoint?: string }>('/v1/register', {
     method: 'POST',
     body: {

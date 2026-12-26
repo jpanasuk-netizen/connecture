@@ -30,6 +30,7 @@ function profile(r: Role) {
   );
 }
 type Agent = {
+  certified?:number; registered?:boolean|null;
   tickets?: { title: string; status: string; gate: string }[];
   role?: Role;
   rate?: number;
@@ -72,6 +73,7 @@ type Mission = {
   error?: string;
 };
 export type View = OracleState & {
+  busPort?:string;
   ops?: {
     nightly: boolean;
     listener: boolean;

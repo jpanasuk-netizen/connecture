@@ -1,3 +1,6 @@
+import { FleetChecks } from './FleetChecks';
+import { Forge } from './Forge';
+import type { Flow } from '../../../server/src/services/bridge';
 import { World } from './World';
 import { Command } from './Command';
 import { Continuity } from './Continuity';
@@ -35,6 +38,8 @@ export type Data = HQ & {
 const tabs = [
   'Command',
   'World',
+  'Forge',
+  'Fleet checks',
   'Overview',
   'Desk',
   ...operationTabs,
@@ -82,6 +87,19 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
     [owner, assign] = useState('leo');
   const [theme, themeSet] = useState(() => localStorage.getItem('cq-theme') ?? 'Navy');
   const [hidden, setHidden] = useState<string[]>(() => JSON.parse(localStorage.getItem('cq-hidden') ?? '[]'));
+  const [objective, writeGoal] = useState(''),
+    [proposal, offer] = useState<{ title: string; steps: Flow['steps']; project: string; at: number }>();
+  const bar = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    function focus(e: KeyboardEvent) {
+      if (e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        bar.current?.focus();
+      }
+    }
+    window.addEventListener('keydown', focus);
+    return () => window.removeEventListener('keydown', focus);
+  }, []);
   const seq = useRef(0);
   async function load() {
     const n = ++seq.current;
@@ -96,9 +114,9 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
   }
   useEffect(() => {
     void load();
-    const timer = setInterval(load, 10000);
+    const timer = setInterval(load, tab === 'Forge' ? 2000 : 10000);
     return () => clearInterval(timer);
-  }, []);
+  }, [tab]);
   async function run(action: string, params: object = {}, file?: File) {
     const plan = params as {
       tasks?: string[];
@@ -241,6 +259,38 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           : 'Pause cancels missions and blocks new Mission Control calls. Other services stay online.'}{' '}
         {h.gaming ? 'Schedules and benchmarks paused.' : ''}
       </p>
+      <form
+        className="cq-objective"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!objective.trim() || busy || h.paused) return;
+          if (
+            tab === 'World' &&
+            !confirm('Replace the current World editor with a proposed plan? Save unsent drafts first.')
+          )
+            return;
+          const steps = await run('studio', { bridge: true, op: 'propose', goal: objective });
+          if (Array.isArray(steps)) {
+            offer({ at: Date.now(), title: objective, steps, project });
+            show('World');
+          }
+        }}
+      >
+        <label htmlFor="cq-goal">Mission objective</label>
+        <input
+          id="cq-goal"
+          ref={bar}
+          placeholder="What should the fleet deliver?"
+          value={objective}
+          disabled={busy}
+          onChange={(e) => writeGoal(e.target.value)}
+          maxLength={200}
+        />
+        <button disabled={!objective.trim() || busy || h.paused}>Plan with Loyal</button>
+        <small>
+          Alt + J · One local call. Review assignments before dispatch. Ctrl + K opens navigation.
+        </small>
+      </form>
       <Launcher
         {...{ theme, hidden, tabs, show, run, h, view }}
         setTheme={(v) => {
@@ -280,7 +330,15 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       {busy && <p role="status">Working…</p>}
       {tab === 'Command' && <Command {...{ view, h, name, run, show, busy, error }} />}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
-        {tab === 'World' && <World {...{ view, h, name, run, show, project, choose }} />}
+        {tab === 'World' && (
+          <World
+            key={proposal?.at}
+            proposal={proposal?.project === project ? proposal : undefined}
+            {...{ view, h, name, run, show, project, choose }}
+          />
+        )}
+        {tab === 'Forge' && <Forge {...{ view, h, name, run, project, choose }} />}
+        {tab === 'Fleet checks' && <FleetChecks {...{ view, h, run }} />}
         {tab === 'Desk' && <Continuity {...{ h, view, run, name, project, choose, show }} />}
         {operationTabs.includes(tab) && (
           <Operations {...{ h, view, show, run, name, tab, project, choose }} />

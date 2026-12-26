@@ -1,3 +1,4 @@
+import {retiredSeat} from './seats.js';
 import type { BusPost } from './aibus.js';
 
 /**
@@ -57,6 +58,7 @@ export function parseSend(body: Record<string, unknown>): Parsed<SendInput> {
   if (!text.ok) return text;
   const to = readString(body, 'to', MAX_NAME, false);
   if (!to.ok) return to;
+  if(retiredSeat(from.value!)||retiredSeat(to.value??''))return {ok:false,error:'Retired seat'};
   const topic = readString(body, 'topic', MAX_TOPIC, false);
   if (!topic.ok) return topic;
   const mid = readString(body, 'mid', 80, false);
@@ -126,6 +128,7 @@ export interface RegisterInput {
 export function parseRegister(body: Record<string, unknown>): Parsed<RegisterInput> {
   const name = readString(body, 'name', MAX_NAME, true);
   if (!name.ok) return name;
+  if(retiredSeat(name.value!))return {ok:false,error:'Retired seat'};
   const role = readString(body, 'role', 32, false);
   if (!role.ok) return role;
   const model = readString(body, 'model', MAX_NAME, false);

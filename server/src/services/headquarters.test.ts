@@ -638,3 +638,28 @@ it('preserves independent teams through workflow edits and saves without dispatc
   await expect(act('flow', plan)).rejects.toThrow();
   expect(worker).not.toHaveBeenCalled();
 });
+
+it('uses the worker challenge verdict rather than comparing a randomized reply with READY', async () => {
+  const { hq, e, worker } = rig();
+  vi.spyOn(transport, 'ollama').mockResolvedValue(Response.json({ status: 'ok' }));
+  vi.spyOn(fleet, 'inspectHost').mockResolvedValue({
+    devices: [],
+    occupancy: null,
+    processes: null,
+    windows: null,
+    reason: '',
+  });
+  const sample = () => hq.studio({ op: 'check', bridge: true, probe: true }, new Map());
+  worker.mockResolvedValueOnce({ text: '5face084' });
+  await sample();
+  expect(worker).toHaveBeenCalledWith('local:' + oracle.LOYAL, '', true);
+  expect(e.hq.world!.checks[0].probe?.ready).toBe(true);
+  expect(e.hq.events.some((x) => x.detail === 'Probe passed')).toBe(true);
+  worker.mockRejectedValueOnce(new Error('mismatch'));
+  await sample();
+  expect(e.hq.world!.checks[0].probe?.ready).toBe(false);
+});
+it('recognizes PoE Steam and preserves WoW detection', () => {
+  expect(fleet.gameFlags(['PathOfExileSteam.exe', 'Wow.exe'])).toEqual({ poe: true, wow: true });
+  expect(fleet.gameFlags(['notwow.exe'])).toEqual({ poe: false, wow: false });
+});

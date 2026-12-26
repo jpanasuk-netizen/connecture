@@ -118,7 +118,7 @@ export async function composeReply(seat: string, text: string, deps: TalkDeps): 
     }
     if (isMimo(seat)) {
       deps.trace?.journal.model(seat, 'mimo', text, deps.trace.messageId)('unavailable');
-      return 'MiMo is down right now. The message landed here, and that lane will answer when it is back.';
+      return 'This lane is permanently shut down. Historical messages remain available.';
     }
     if (isGemini(seat)) {
       const spark = deps.sparkSay ? await deps.sparkSay(text) : null;

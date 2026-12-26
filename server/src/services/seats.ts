@@ -9,6 +9,9 @@ export interface SeatSpec {
   grokButton?: string;
 }
 
+export function retiredSeat(value:string){
+ return ['mimo','mimodesktop','xiaomimimo','xiaiomimimo'].includes(value.toLowerCase().replace(/[^a-z0-9]/g,''));
+}
 export const SEATS: SeatSpec[] = [
   { seat: 'grok', label: 'Grok', aliases: ['grok'] },
   { seat: 'openai', label: 'OpenAI', aliases: ['openai','open ai'] },
@@ -20,7 +23,6 @@ export const SEATS: SeatSpec[] = [
   ...MUSE_SEATS,
   { seat: 'gemini', label: 'Gemini', aliases: ['gemini spark', 'geminispark', 'gemini'] },
   { seat: 'cursor', label: 'Cursor', aliases: ['cursor'] },
-  { seat: 'mimo', label: 'Xiaomi MiMo', aliases: ['xiaomi mimo', 'xiaomimimo', 'mimo'] },
   { seat: 'hermes-bot', label: 'Hermes', aliases: ['hermes bot', 'hermes-bot', 'hermes'], grokButton: 'Hermes Bot' },
   { seat: 'freebuff', label: 'Freebuff', aliases: ['free buff', 'freebuff'], grokButton: 'FreeBuff' },
   { seat: 'gaddesk', label: 'GadDesk', aliases: ['gad desk', 'gaddesk'], grokButton: 'GadDesk' },

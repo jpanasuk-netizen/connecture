@@ -135,7 +135,7 @@ describe('paste importers', () => {
     // The route filters too, but a parser emitting a field the form cannot show
     // would silently drop the user's credential.
     const samples: Record<string, string> = {
-      mimo: 'Bus key aibus_abc123\nEndpoint http://127.0.0.1:8787',
+      'connecture_bus': 'Bus key aibus_abc123\nEndpoint http://127.0.0.1:8787',
       darkbloom: 'sk-db-abc123 https://api.darkbloom.dev/v1',
       cloudflare: 'Account ID 55ea94c97776ee32025441aadbe89322\ntoken cfat_abc123',
     };
@@ -149,7 +149,7 @@ describe('paste importers', () => {
 
   it('parses a real key out of every sample bundle', () => {
     const samples: Record<string, string> = {
-      mimo: 'Bus key aibus_abc123\nEndpoint http://127.0.0.1:8787',
+      'connecture_bus': 'Bus key aibus_abc123\nEndpoint http://127.0.0.1:8787',
       darkbloom: 'sk-db-abc123 https://api.darkbloom.dev/v1',
       cloudflare: 'Account ID 55ea94c97776ee32025441aadbe89322\ntoken cfat_abc123',
     };

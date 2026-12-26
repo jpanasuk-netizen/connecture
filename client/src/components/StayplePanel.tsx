@@ -12,7 +12,7 @@ import type { StaypleEmployee, StaypleTicket, StaypleView } from '../types';
  * a ticket already in progress cannot be taken by a second one.
  */
 
-const HARNESSES = ['hermes', 'openclaw', 'claude-code', 'commandcode', 'codex', 'grok', 'muse', 'devin', 'mimo', 'local', 'custom'] as const;
+const HARNESSES = ['hermes', 'openclaw', 'claude-code', 'commandcode', 'codex', 'grok', 'muse', 'devin', 'local', 'custom'] as const;
 
 function Badge({ tone, children }: { tone: string; children: ReactNode }) {
   return (

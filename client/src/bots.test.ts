@@ -200,7 +200,6 @@ describe('systemRail', () => {
       'Muse for Windows',
       'Muse CLI',
       'Muse.ai web',
-      'Xiaomi MiMo',
     ]);
     const leo = rail.find((header) => header.id === 'leo');
     expect(leo?.children.map((child) => child.name)).toEqual(
@@ -215,7 +214,7 @@ describe('systemRail', () => {
       'webmuse',
     );
     expect(rail.find((header) => header.id === 'muse-web')?.busName).toBe('webmuse');
-    expect(rail.find((header) => header.id === 'mimo')?.busName).toBe('mimo');
+    expect(rail.find((header) => header.id === 'mimo')).toBeUndefined();
     expect(rail.find((header) => header.id === 'freebuff')?.children.map((child) => child.name)).toEqual([]);
     expect(leo?.children.map((child) => child.name)).toContain('GadDesk');
     expect(rail.find((header) => header.id === 'cursor')?.busName).toBe('cursor');
@@ -370,9 +369,7 @@ describe('foldRoster', () => {
     const rail = systemRail(foldRoster(house, roster));
     expect(rail.find((header) => header.id === 'leo')?.children.map((child) => child.busName)).not.toContain('Leo-Bot');
     expect(rail.find((header) => header.id === 'grok-build')?.children.map((child) => child.busName)).toEqual(['grok']);
-    expect(rail.find((header) => header.id === 'mimo')?.children.map((child) => child.busName)).toEqual([
-      'MiMo-Desktop',
-    ]);
+    expect(rail.flatMap(h=>h.children).some(c=>c.busName==='MiMo-Desktop')).toBe(false);
     expect(rail.some((header) => header.children.some((child) => child.busName === 'devin'))).toBe(false);
   });
 });

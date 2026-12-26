@@ -42,7 +42,7 @@ const PORT = Number(process.env.PORT ?? 8765);
 export const setupRouter: Router = Router();
 
 /** The bus connector, named where the rest of the hub names it. */
-const BUS_CONNECTOR_ID = 'mimo';
+const BUS_CONNECTOR_ID = 'connecture_bus';
 
 export interface SetupStep {
   title: string;
@@ -347,7 +347,7 @@ setupRouter.get('/', async (_req, res) => {
     },
     bus: {
       connectorId: BUS_CONNECTOR_ID,
-      connectorName: busConnector?.name ?? 'MiMo (aibus)',
+      connectorName: busConnector?.name ?? 'Connecture Bus',
       enabled: store.get(BUS_CONNECTOR_ID).enabled,
       keyPresent: cfg.key !== '',
       url: cfg.url,

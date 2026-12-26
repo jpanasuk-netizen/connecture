@@ -539,11 +539,11 @@ export async function testConnector(id: string): Promise<ProbeResult> {
       }
     }
 
-    case 'mimo': {
-      const creds = store.get('mimo').credentials;
-      const key = creds['MIMO_BUS_KEY'] ?? '';
-      if (!key) return { ok: false, message: 'missing MIMO_BUS_KEY' };
-      const base = (creds['MIMO_BUS_URL'] || 'http://127.0.0.1:8787').replace(/\/+$/, '');
+    case 'connecture_bus': {
+      const creds = store.get('connecture_bus').credentials;
+      const key = creds['CONNECTURE_BUS_KEY'] ?? '';
+      if (!key) return { ok: false, message: 'missing CONNECTURE_BUS_KEY' };
+      const base = (creds['CONNECTURE_BUS_URL'] || 'http://127.0.0.1:8787').replace(/\/+$/, '');
 
       // /health is unauthenticated, so it separates "bus is down" from
       // "bus is up but the key is wrong" — otherwise both look like one failure.

@@ -1,4 +1,4 @@
-param([string]$TrayBinary = '')
+param([string]$TrayBinary = '', [string]$DesktopBinary = '')
 $ErrorActionPreference = 'Stop'
 $repoCmd = Join-Path $PSScriptRoot 'Connecture.cmd'
 if (-not (Test-Path -LiteralPath $repoCmd)) {
@@ -8,6 +8,10 @@ $local = Join-Path $env:LOCALAPPDATA 'Connecture\Launcher'
 New-Item -ItemType Directory -Force -Path $local | Out-Null
 Copy-Item -LiteralPath $repoCmd -Destination $local -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-search.ps1') -Destination $local -Force
+if (!$DesktopBinary) {
+  $DesktopBinary = @((Join-Path $PSScriptRoot 'native\target\release\connecture-desktop.exe'), 'D:\connecture-tauri-build\target\release\connecture-desktop.exe') | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf} | Select-Object -First 1
+}
+if ($DesktopBinary) { Copy-Item -LiteralPath $DesktopBinary -Destination (Join-Path $local 'connecture-desktop.exe') -Force }
 $repoCmd = Join-Path $local 'Connecture.cmd'
 $desktop = [Environment]::GetFolderPath('Desktop')
 $lnkPath = Join-Path $desktop 'Connecture.lnk'

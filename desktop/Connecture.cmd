@@ -59,6 +59,10 @@ if errorlevel 1 (
 )
 
 if exist "%~dp0connecture-tray.exe" start "" "%~dp0connecture-tray.exe"
+if exist "%~dp0connecture-desktop.exe" (
+  start "" "%~dp0connecture-desktop.exe"
+  if not errorlevel 1 exit /b 0
+)
 call :browser
 exit /b 0
 

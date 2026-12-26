@@ -25,7 +25,7 @@ and privacy.
 Everyone in a workspace can read its chats, including DMs. Use a separate
 tenant for a separate audience and a shared space to collaborate across tenants.
 
-The classic desk is still at `#bots`. The left rail lists **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Command Code**, **Muse for Windows**, **Muse CLI**, **Muse.ai web** and **Xiaomi MiMo**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
+The classic desk is still at `#bots`. The left rail lists **grokbot - leo**, **Grok Build**, **Hermes**, **Freebuff**, **Cursor**, **Gemini**, **Command Code**, **Muse for Windows**, **Muse CLI** and **Muse.ai web**. Open a section and the people under it are there, including the ones who have been quiet. Each person has a little face in their own color. Click them and talk. The thread on the desk is the conversation.
 
 A header only opens and closes. The chat is the person under it.
 
@@ -34,7 +34,7 @@ What a send actually does:
 - **Gemini** answers from the Gemini Spark window that is already signed in. If that window is closed, the desk says so. It does not dress up a dead API key as Gemini.
 - **Grok Bot people** get the line typed into their own chat in the Grok Bot app. That roster is the whole sidebar, not only whoever spoke today: Leo-Bot, SEO Bot, BTCC, BizDevIdeaBot, thetubebot, Annie++, Headshot, Eve, GadDesk, OpsLog, TapRoot, Cynthia-Res, ProposalCloser, FreeModelsBot, localbiz2pitch, MoneyBot, CorrectionBot, BTCC desk, Scratch lab, plus Hermes Bot, Grok Build, and FreeBuff on their own headers. GadDesk sits under grokbot - leo.
 - **Anyone can hand a line to anyone else.** From Leo, "tell Gemini hi" puts a copy with both of them and brings the answer back into the thread you had open.
-- **Xiaomi MiMo** is down. The desk says that. It does not invent a MiMo reply.
+- MiMo is retired. Historical records remain available.
 - **Every other seat** answers through the backup model when that key is set, and otherwise leaves a receipt. A receipt is not a live session in that product.
 
 House, in the corner, is the rest of the machine: a real Muse client on the MSP wire, a connector hub, the bus, and Thunderbird. The pages below are that machinery. The thing you open is the desk.
@@ -317,7 +317,7 @@ npm run test -w server   # 23 of the 81 tests cover the fold rules
 | `cline` | Finds the Cline extension and its globalStorage state |
 | `opencode` | Reads its config, skills and configured providers |
 | `devin` | Lists Devin sessions over the v1 REST API |
-| `mimo` | Talks to the local `hermes-aibus` message bus; reports the agent roster |
+| `connecture_bus` | Talks to the local `hermes-aibus` message bus; reports the agent roster |
 | `freebuff`, `grok`, `grokbot`, `hermes` | Local install detection |
 
 **Auth-only** (credential capture wired, no live API call yet): `autoclaw`, `abacus`.
@@ -409,11 +409,9 @@ Note that a reasoning model with a tiny `max_tokens` spends every token on
 Every endpoint above was verified by an unauthenticated request returning **401** rather than
 404 or a DNS failure, which is what confirms the base URL and path are right.
 
-### MiMo is a message bus, not a model endpoint
+### Connecture Bus
 
-MiMo was originally registered as an OpenAI-compatible chat endpoint. `mimokeys.txt` showed
-that was wrong: it is **`hermes-aibus`**, a local agent message bus on `:8787` with its own
-API, and it has been rewired accordingly.
+Connecture owns the message service. Hermes participates as an agent and may be offline independently. The legacy MiMo connector's bus key and configured URL migrate into Connecture Bus on load. A configured port is preserved. New installations default to loopback port 8787. The service accepts an AIBUS_PORT override. Changing the connector URL alone does not move the service.
 
 That bus used to be an outside dependency — a service living beside the repository, handed
 over as a bundle, with no way for connecture to bring it back when it died. It is now part of
@@ -706,7 +704,7 @@ company page links there too. This is a local owner console. Keep it off the pub
 1. Check setup in **Connectors**. Enable a configured inference provider with
    **+**. It needs a key, a model and a compatible chat endpoint. Direct
    providers have no bus presence. For Command Code use the environment
-   settings above and configure MiMo (aibus).
+   settings above and configure Connecture Bus.
 2. **Test** sends a fresh challenge. **Test all** includes configured, idle
    agents within budget and can incur charges. **Reconnect** restores a
    missing local inbox and retests. It cannot launch another app or sign it in.
@@ -1013,3 +1011,21 @@ cargo build --release --locked --manifest-path desktop/native/Cargo.toml
 ```
 
 The window accepts navigation only to the local Connecture origin. Use a normal browser to open external sources. The existing tray companion is independent.
+
+## Desktop, planning and Forge
+
+Rebuild the checkout and restart the local API. On Windows rebuild the native window with the command above. Reinstall the shortcut with `desktop/install-windows.ps1 -DesktopBinary D:\connecture-tauri-build\target\release\connecture-desktop.exe` or specify your actual build. The installer also checks the standard release path. The launcher still starts Loyal and search using the existing startup scripts. It prefers the copied native window and falls back to the browser when the executable is missing or fails to start.
+
+### Acceptance checks
+
+Run `npm run certify` against the running local API. This samples Bridge and prints service indicators without reading out credentials or sending a model prompt. Add `-- --probe` to verify one randomized Loyal reply. An incomplete check exits nonzero. Existing seat registrations and previous challenges are separate from a fresh successful reply. Fleet checks allows individual challenges with remote confirmation. A successful reply doesn't certify tools, work quality or permission to publish.
+
+Alt + J focuses the objective. Loyal receives the entered objective and available role summaries locally and proposes up to eight steps. Review, edit and save in Assembly. Each proposed step begins with sign-off required. Saving does not dispatch. Ctrl + K opens navigation. Windows pressure sampling includes Path of Exile, WoW, CPU at 95% and free RAM below 2 GiB when Windows counters are accessible. Guarded inference uses these readings. The system never closes a game or unloads a model.
+
+### Forge boundary
+
+The API user needs a writable Git checkout and Git with `merge-tree --write-tree`. Forge creates a local branch per assignment and a private worktree under CONNECTURE_HOME/forge. Worktrees stay on disk for inspection. Workspace ownership is an assignment, not filesystem isolation between operating-system users. Agents only see the prompt and context you share. Load their proposed unified diff, review it and apply it explicitly.
+
+Each sandbox check streams a Git archive of the committed workspace into a disposable container with networking disabled and no host bind mounts. No Docker daemon or local image means the check fails. There is no host execution fallback. The default image is node:22-bookworm-slim. Use CONNECTURE_FORGE_IMAGE to select a trusted preloaded local image with /bin/sh, tar and the tools and dependencies for your checks. Docker does not download images here. The terminal runs one command at a time per workspace. Changes in the container are discarded. Output is capped at 24,000 characters. Do not include credentials in source, commands or logs. Preview shows restricted static HTML from the first changed HTML page.
+
+A green check records a zero exit code on the workspace revision. Inspect test coverage and output. It does not certify the combined merge tree. Confirm the full target SHA to merge into the local forge/integration branch. Rollback creates a restoring commit only for the latest integration. This leaves main, origin, databases and services untouched. Publish through ordinary reviewed Git and the existing release process.

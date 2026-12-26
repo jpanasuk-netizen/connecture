@@ -1,3 +1,4 @@
+import { readiness } from './FleetChecks';
 import { Intelligence, tools } from './Intelligence';
 import { useState, useEffect } from 'react';
 import type { Data } from './Headquarters';
@@ -8,6 +9,7 @@ import { reviewTargets } from './approval';
 import './world.css';
 
 type Props = {
+  proposal?: { title: string; steps: Flow['steps'] };
   view: View;
   h: Data;
   run: (action: string, p: object) => Promise<any>;
@@ -29,16 +31,16 @@ function save(value: unknown) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
-export function World({ view, h, run, name, show, project, choose }: Props) {
+export function World({ proposal, view, h, run, name, show, project, choose }: Props) {
   const [light, theme] = useState(false);
-  const [page, open] = useState('World'),
+  const [page, open] = useState(proposal ? 'Assembly' : 'World'),
     [zoom, size] = useState(100),
     [agent, seat] = useState(''),
     [draft, write] = useState(''),
     [title, label] = useState(''),
     [context, include] = useState<string[]>([]),
-    [workflow, setFlow] = useState(''),
-    [steps, edit] = useState<Step[]>([fresh()]),
+    [workflow, setFlow] = useState(proposal?.title ?? ''),
+    [steps, edit] = useState<Step[]>(proposal?.steps ?? [fresh()]),
     [flow, pick] = useState(''),
     [query, ask] = useState(''),
     [term, find] = useState(''),
@@ -276,15 +278,7 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
                       <small>{dept}</small>
                       <div className="cq-desks">
                         {agents.map((a) => {
-                          const status = working(a)
-                            ? 'Working'
-                            : a.error
-                              ? 'Error'
-                              : a.success && Date.now() - a.success < 300000
-                                ? 'Replied'
-                                : a.ready
-                                  ? 'Configured'
-                                  : 'Unavailable';
+                          const status = readiness({ ...a, busy: working(a) }, view.online);
                           return (
                             <button
                               key={a.id}
@@ -463,6 +457,12 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
         <>
           <article>
             <h3>Build an assignment</h3>
+            <p>
+              {steps.filter((s) => s.agent.startsWith('local:')).length} local ·{' '}
+              {steps.filter((s) => s.agent && !s.agent.startsWith('local:')).length} remote steps ·{' '}
+              {view.remaining} remote calls left
+            </p>
+            <p>Review recipients, tasks and dependencies. Saving creates a plan only.</p>
             <input
               placeholder="Shared goal"
               value={workflow}
@@ -519,7 +519,12 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
               <button disabled={steps.length < 2} onClick={() => edit(steps.slice(0, -1))}>
                 Remove last
               </button>
-              <button onClick={() => act('flow', { title: workflow, project, steps })}>
+              <button
+                onClick={async () => {
+                  const saved = await act('flow', { title: workflow, project, steps });
+                  if (saved?.id) pick(saved.id);
+                }}
+              >
                 Save plan without running
               </button>
               <button onClick={() => save({ format: 'connecture.workflow.v1', title: workflow, steps })}>
@@ -771,14 +776,15 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
           <article>
             <h3>LightBringer · local diagnostics</h3>
             <p>
-              Sampling checks ports and services. The optional READY test also sends one local prompt to
+              Sampling checks ports and services. The optional challenge test also sends one local prompt to
               Loyal.
             </p>
             <button onClick={() => act('check')}>Sample services</button>
             <button onClick={() => act('check', { probe: true })}>Test Loyal reply locally</button>
             {latest?.probe && (
               <p>
-                Loyal reply · {latest.probe.ready ? 'READY' : 'Unexpected response'} in {latest.probe.ms} ms
+                Loyal reply · {latest.probe.ready ? 'Challenge verified' : 'Challenge failed or blocked'} in{' '}
+                {latest.probe.ms} ms
               </p>
             )}
             {latest && (

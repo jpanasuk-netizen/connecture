@@ -1,3 +1,4 @@
+import {retiredSeat} from './seats.js';
 import type { BusAgent, BusMessage } from './aibus.js';
 import type { Retirement } from './roster.js';
 import { SEATS, seatKey, seatSpec } from './seats.js';
@@ -55,7 +56,7 @@ function collapseLatest(agents: readonly BusAgent[], hidden: ReadonlySet<string>
   const byName = new Map<string, BusAgent>();
   for (const agent of agents) {
     const name = typeof agent.agent === 'string' ? agent.agent : '';
-    if (name === '') continue;
+    if (!name || retiredSeat(name)) continue;
     if (hidden.has(name.toLowerCase())) continue;
     const previous = byName.get(name);
     // Later registrations win; a missing timestamp loses to a present one.
@@ -253,7 +254,7 @@ export function rosterView(
   const done = new Set<string>();
   for (const agent of [...registrations, ...(opts.knownSeats ? SEATS.map(spec => ({ agent: spec.seat })) : [])]) {
     const name = typeof agent.agent === 'string' ? agent.agent.trim() : '';
-    if (name === '') continue;
+    if (!name || retiredSeat(name)) continue;
     const key = keyFor(name);
     if (!hidden.has(key) || done.has(key)) continue;
     done.add(key);

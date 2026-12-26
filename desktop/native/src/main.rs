@@ -2,7 +2,7 @@
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
-            let url = "http://127.0.0.1:8765/".parse()?;
+            let url = "http://127.0.0.1:8765/#missions".parse()?;
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::External(url))
                 .title("Connecture • LightBringer")
                 .inner_size(1440.0, 940.0)

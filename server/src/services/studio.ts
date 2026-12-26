@@ -1,3 +1,4 @@
+import { forge } from './forge.js';
 import { nativeVectors } from './native-core.js';
 import { bridge } from './bridge.js';
 import { command } from './command.js';
@@ -91,6 +92,7 @@ export function studio(
   const desktop = continuity(e);
   const control = command(e, posts);
   const bridgeAction = bridge(e);
+  const forgeAction = forge(e);
   const local = 'local:' + LOYAL;
   const locked = new Set<string>();
   function history(project: string, text: string) {
@@ -113,6 +115,7 @@ export function studio(
   }
   return async function dispatch(b: Record<string, unknown>, known: Map<string, string>): Promise<unknown> {
     const { op, id } = b;
+    if (b.forge === true) return forgeAction(b, known);
     if (b.bridge === true) return bridgeAction(b, known);
     if (b.command === true) return control(b, known);
     if (b.desk === true) return desktop(b, known);

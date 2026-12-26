@@ -1,3 +1,4 @@
+import { retiredSeat } from '../services/seats.js';
 import { resourcePolicy } from './native-core.js';
 import { emptyStudio, type Studio } from './studio-data.js';
 import { emptyHQ, type Entry, type HQ } from './hq-data.js';
@@ -14,6 +15,7 @@ export type Usage = {
 export type Result = { usage?: Usage; text: string; tokens?: number; cost?: number };
 export type Worker = (agent: string, prompt: string, probe: boolean) => Promise<Result>;
 type Stats = {
+  certified?: number;
   rate?: number;
   cap?: number;
   reserved?: number;
@@ -223,6 +225,7 @@ export class Missions {
     projectId?: string,
   ) {
     const local = agent.startsWith('local:');
+    requireInput(!retiredSeat(agent), 'Retired seat');
     const generation = this.generation;
     const allowed = () =>
       generation === this.generation &&
@@ -326,6 +329,7 @@ export class Missions {
       }
       stats.successes++;
       stats.success = Date.now();
+      if (probe) stats.certified = stats.success;
       delete stats.error;
       if (!probe) stats.lastTask = prompt.split('\n')[1]?.slice(0, 120);
       return result.text.slice(0, 4000);

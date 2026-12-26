@@ -202,6 +202,7 @@ export function missionRouter(db: Database, origins: Set<string>) {
         tickets: tickets.filter((t) => t.owner === (id === 'local:' + LOYAL ? 'loyal' : id)),
         direct,
         ready,
+        registered: direct || !online ? null : registered.has(id),
         seen: wire.get(id === 'local:' + LOYAL ? 'loyal' : id),
         post: board.get(id === 'local:' + LOYAL ? 'loyal' : id),
         busy: engine.busy.has(id),
@@ -212,6 +213,14 @@ export function missionRouter(db: Database, origins: Set<string>) {
     const seats = managedSeats().map(seatKey);
     const pending = delivery.pending();
     res.json({
+      busPort: (() => {
+        try {
+          const u = new URL(busConfig().url);
+          return u.port || (u.protocol === 'https:' ? '443' : '80');
+        } catch {
+          return 'invalid';
+        }
+      })(),
       ops:
         process.env.CONNECTURE_LOYAL === '1'
           ? {
@@ -251,6 +260,12 @@ export function missionRouter(db: Database, origins: Set<string>) {
     try {
       const { action, id, goal, agents, share, memory, limit } = req.body ?? {};
       const known = roster(await models());
+      if (action === 'studio' && req.body.forge === true)
+        requireInput(
+          !req.get('origin') ||
+            /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$/i.test(req.get('origin')!),
+          'Forge is local only',
+        );
       if (action === 'studio') return res.json({ ok: true, result: await hq.studio(req.body, known) });
       const targets =
         action === 'start' && Array.isArray(agents)

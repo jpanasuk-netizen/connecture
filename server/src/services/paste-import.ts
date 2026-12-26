@@ -34,24 +34,24 @@ export function parseDarkbloomBundle(text: string): Record<string, string> {
   return out;
 }
 
-export const MIMO_PASTE_PATH =
-  process.env.CONNECTURE_MIMO_PASTE ?? '/mnt/d/Freebuff/copypaste/mimokeys.txt';
+export const BUS_PASTE_PATH =
+  process.env.CONNECTURE_BUS_PASTE ?? '/mnt/d/Freebuff/copypaste/connecture-bus.txt';
 
 /**
- * The MiMo bundle is prose with an endpoint table and a key. It lists both a
+ * The bus bundle is prose with an endpoint table and a key. It lists both a
  * loopback and a LAN endpoint; prefer loopback so a connector on this box does
  * not depend on the LAN address still being current.
  */
-export function parseMimoBundle(text: string): Record<string, string> {
+export function parseBusBundle(text: string): Record<string, string> {
   const out: Record<string, string> = {};
 
   const key = text.match(/aibus_[A-Za-z0-9_-]+/);
-  if (key) out.MIMO_BUS_KEY = key[0];
+  if (key) out.CONNECTURE_BUS_KEY = key[0];
 
   const loopback = text.match(/http:\/\/(?:127\.0\.0\.1|localhost):\d+/);
   const anyUrl = text.match(/https?:\/\/[^\s"'|]+/);
   const url = loopback?.[0] ?? anyUrl?.[0];
-  if (url) out.MIMO_BUS_URL = url.replace(/\/+$/, '');
+  if (url) out.CONNECTURE_BUS_URL = url.replace(/\/+$/, '');
 
   return out;
 }
@@ -68,9 +68,9 @@ export const PASTE_IMPORTERS: Record<string, PasteImporter> = {
     label: 'Darkbloom',
     parse: parseDarkbloomBundle,
   },
-  mimo: {
-    path: MIMO_PASTE_PATH,
-    label: 'MiMo aibus',
-    parse: parseMimoBundle,
+  'connecture_bus': {
+    path: BUS_PASTE_PATH,
+    label: 'Connecture Bus',
+    parse: parseBusBundle,
   },
 };

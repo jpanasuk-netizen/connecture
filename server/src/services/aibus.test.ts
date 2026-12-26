@@ -29,7 +29,7 @@ const jsonOk = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
 
 beforeEach(() => {
-  state.credentials = { MIMO_BUS_URL: 'http://bus.test:9999', MIMO_BUS_KEY: KEY };
+  state.credentials = { CONNECTURE_BUS_URL: 'http://bus.test:9999', CONNECTURE_BUS_KEY: KEY };
 });
 
 afterEach(() => {
@@ -37,26 +37,26 @@ afterEach(() => {
 });
 
 describe('busConfig', () => {
-  it('reads the URL and key the MiMo connector stores', () => {
+  it('reads the URL and key the Connecture Bus connector stores', () => {
     expect(busConfig()).toEqual({ url: 'http://bus.test:9999', key: KEY });
   });
 
   it('falls back to the documented local endpoint', () => {
-    state.credentials = { MIMO_BUS_KEY: KEY };
+    state.credentials = { CONNECTURE_BUS_KEY: KEY };
     expect(busConfig().url).toBe('http://127.0.0.1:8787');
   });
 
   it('strips a trailing slash so paths never double up', () => {
-    state.credentials = { MIMO_BUS_URL: 'http://bus.test:9999/', MIMO_BUS_KEY: KEY };
+    state.credentials = { CONNECTURE_BUS_URL: 'http://bus.test:9999/', CONNECTURE_BUS_KEY: KEY };
     expect(busConfig().url).toBe('http://bus.test:9999');
   });
 });
 
 describe('missing credentials', () => {
   it('explains how to set the key rather than sending an unauthenticated request', async () => {
-    state.credentials = { MIMO_BUS_URL: 'http://bus.test:9999' };
+    state.credentials = { CONNECTURE_BUS_URL: 'http://bus.test:9999' };
     const calls = stubFetch(() => jsonOk({}));
-    await expect(busAgents()).rejects.toThrow(/no bus key stored.*MiMo \(aibus\)/s);
+    await expect(busAgents()).rejects.toThrow(/no bus key stored.*Connecture Bus/s);
     expect(calls).toHaveLength(0);
   });
 });
