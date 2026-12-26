@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { Intelligence, tools } from './Intelligence';
+import { useState, useEffect } from 'react';
 import type { Data } from './Headquarters';
 import type { View } from './MissionControl';
 import type { Flow } from '../../../server/src/services/bridge';
@@ -18,7 +19,7 @@ type Props = {
 const when = (x: number) => new Date(x).toLocaleString();
 type Step = Pick<Flow['steps'][number], 'agent' | 'task' | 'needs' | 'condition'>;
 const fresh = (agent = ''): Step => ({ agent, task: '', needs: [], condition: 'always' });
-const pages = ['World', 'Switchboard', 'Assembly', 'Library', 'Research', 'Lab', 'Bridge'];
+const pages = ['World', 'Switchboard', 'Assembly', 'Library', 'Research', 'Lab', 'Bridge', ...tools];
 function save(value: unknown) {
   const text = JSON.stringify(value, null, 2);
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -29,6 +30,7 @@ function save(value: unknown) {
   setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 export function World({ view, h, run, name, show, project, choose }: Props) {
+  const [light, theme] = useState(false);
   const [page, open] = useState('World'),
     [zoom, size] = useState(100),
     [agent, seat] = useState(''),
@@ -46,6 +48,40 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
     [model, embed] = useState(''),
     [manifest, preview] = useState(''),
     [issue, fail] = useState('');
+  const [live, signal] = useState<{ busy: string[]; queued: number }>();
+  useEffect(() => {
+    if (page !== 'World' || typeof window.fetch !== 'function') return;
+    const stop = new AbortController();
+    async function listen() {
+      try {
+        const response = await window.fetch('/api/missions/activity', {
+          headers: { 'X-Connecture-Control': '1' },
+          signal: stop.signal,
+        });
+        if (!response.ok || !response.body) return;
+        const stream = response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = '';
+        while (!stop.signal.aborted) {
+          const x = await stream.read();
+          if (x.done) break;
+          buf += x.value;
+          const rows = buf.split('\n');
+          buf = rows.pop()!;
+          for (const row of rows) if (row && !stop.signal.aborted) signal(JSON.parse(row));
+        }
+      } catch {
+        /* Fall back to ordinary snapshots. */
+      } finally {
+        if (!stop.signal.aborted) signal(undefined);
+      }
+    }
+    void listen();
+    return () => {
+      stop.abort();
+      signal(undefined);
+    };
+  }, [page]);
+  const working = (a: View['agents'][number]) => (live ? live.busy.includes(a.id) : a.busy);
   const w = h.world;
   if (!w) return <p>Update the server to load World.</p>;
   const act = (op: string, p: object = {}) => run('studio', { bridge: true, op, ...p });
@@ -163,7 +199,7 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
   ];
   const latest = w.checks[0];
   return (
-    <section className="cq-world">
+    <section className={light ? 'cq-world cq-day' : 'cq-world'}>
       <header>
         <div>
           <small>CONNECTURE / {view.online ? 'BUS ONLINE' : 'BUS UNAVAILABLE'}</small>
@@ -185,15 +221,33 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
           </button>
         ))}
       </nav>
+      {tools.includes(page) && (
+        <Intelligence
+          key={project}
+          {...{ h, view, run, name, page, project, items, save }}
+          send={(s) => {
+            if (draft && !confirm('Replace the current draft?')) return;
+            write(s);
+            include([]);
+            open('Switchboard');
+          }}
+          assembly={(id) => {
+            pick(id ?? '');
+            open('Assembly');
+          }}
+        />
+      )}
       {page === 'World' && (
         <>
           <div className="cq-place">
             <header>
               <div>
                 <h3>LightBringer headquarters</h3>
+                <button onClick={() => theme(!light)}>{light ? 'Night' : 'Day'} lighting</button>
                 <p>
-                  {view.agents.length} seats · {view.agents.filter((a) => a.busy).length} working ·{' '}
-                  {h.traffic.length} archived frames
+                  {view.agents.length} seats · {view.agents.filter(working).length} working ·{' '}
+                  {live?.queued ?? h.queued ?? 0} queued · {live ? 'Live' : 'Snapshot'} · {h.traffic.length}{' '}
+                  archived frames
                 </p>
               </div>
               <label>
@@ -222,7 +276,7 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
                       <small>{dept}</small>
                       <div className="cq-desks">
                         {agents.map((a) => {
-                          const status = a.busy
+                          const status = working(a)
                             ? 'Working'
                             : a.error
                               ? 'Error'
@@ -251,6 +305,18 @@ export function World({ view, h, run, name, show, project, choose }: Props) {
                     </article>
                   ))}
                 </div>
+                <details>
+                  <summary>Recent bus activity</summary>
+                  {h.traffic
+                    .slice()
+                    .sort((a, b) => b.at - a.at)
+                    .slice(0, 12)
+                    .map((m) => (
+                      <p key={m.seq}>
+                        {when(m.at)} · {name(m.from)} → {name(m.to)}
+                      </p>
+                    ))}
+                </details>
                 <h3>Project spaces</h3>
                 <nav>
                   {h.projects.map((p) => (

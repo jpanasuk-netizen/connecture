@@ -60,6 +60,30 @@ fn schedule(raw: &str) -> Result<Vec<Vec<usize>>, ()> {
 fn main() {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
+        Some("dispatch") => match dispatch(&args.next().unwrap_or_default()) {
+            Some(i) => println!("{i}"),
+            None => std::process::exit(2),
+        },
+        Some("pressure") => match pressure(&args.next().unwrap_or_default()) {
+            Some(v) => println!("{v}"),
+            None => std::process::exit(2),
+        },
+        Some("vectors") => {
+            use std::io::Read;
+            let mut data = String::new();
+            if std::io::stdin()
+                .take(16000001)
+                .read_to_string(&mut data)
+                .is_ok()
+                && data.len() <= 16000000
+            {
+                if let Some(scores) = similarities(&data) {
+                    println!("{scores:?}");
+                    return;
+                }
+            }
+            std::process::exit(2)
+        }
         Some("plan") => match schedule(&args.next().unwrap_or_default()) {
             Ok(s) => println!("{s:?}"),
             Err(_) => std::process::exit(2),
@@ -106,4 +130,68 @@ fn branches() {
 fn telemetry() {
     assert_eq!(memory("MemTotal: 200 kB\nMemAvailable: 50 kB"), Some(75));
     assert_eq!(memory(""), None)
+}
+
+fn similarities(input: &str) -> Option<Vec<f64>> {
+    let mut rows = input.lines().map(|s| {
+        let mut x = s
+            .split_whitespace()
+            .map(str::parse::<f64>)
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        let norm = x.iter().map(|n| n * n).sum::<f64>().sqrt();
+        if !norm.is_finite() || norm == 0.0 || x.len() > 8192 {
+            return None;
+        }
+        for v in &mut x {
+            *v /= norm
+        }
+        Some(x)
+    });
+    let query = rows.next()??;
+    rows.map(|row| {
+        let row = row?;
+        if row.len() != query.len() {
+            return None;
+        }
+        Some(query.iter().zip(row).map(|(a, b)| a * b).sum())
+    })
+    .collect()
+}
+#[test]
+fn vectors() {
+    assert_eq!(similarities("2 0\n1 0\n0 1\n-1 0"), Some(vec![1., 0., -1.]));
+    for bad in ["", "0 0", "1 2\n3", "NaN", "1\ninf"] {
+        assert!(similarities(bad).is_none())
+    }
+}
+
+// Only coarse queue classes and numeric counters enter the scheduler.
+fn dispatch(queue: &str) -> Option<usize> {
+    if queue.is_empty() || queue.len() > 8 || !queue.bytes().all(|b| b == b'f' || b == b'b') {
+        return None;
+    }
+    Some(queue.find('f').unwrap_or(0))
+}
+fn pressure(sample: &str) -> Option<bool> {
+    let values = sample
+        .split(',')
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    match values.as_slice() {
+        [used, total, load] if used <= total && *total > 0 && *load <= 100 => {
+            Some(total - used < 512 || *load >= 95)
+        }
+        _ => None,
+    }
+}
+#[test]
+fn resource_policy() {
+    assert_eq!(dispatch("bbff"), Some(2));
+    assert_eq!(dispatch("bb"), Some(0));
+    assert_eq!(dispatch("x"), None);
+    assert_eq!(pressure("100,612,94"), Some(false));
+    assert_eq!(pressure("100,612,95"), Some(true));
+    assert_eq!(pressure("120,110,3"), None)
 }

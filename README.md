@@ -990,3 +990,26 @@ Restart the user API service after updating. TypeScript handles scheduling when 
 For subsequent updates use `bash desktop/bridge-release.sh deploy FULL_SHA` on clean main. The script requires the fetched main tip, explicit local confirmation, a temporary test checkout, Python 3 for SQLite backup and user systemd. Keep CONNECTURE_HOME aligned with the service. It archives the standard database if present and API drop-ins under a private receipt directory. Check the result and logs there. For code rollback use `bash desktop/bridge-release.sh rollback PREVIOUS_FULL_SHA`. This moves main back to the saved ancestor. It does not restore data or undo migrations. Release failures require local inspection.
 
 The read-only MCP tool `connecture_bridge_status` returns the last stored summary and sample time. It never runs diagnostics, issues shell commands or deploys. Public use requires adding the name to the existing CONNECTURE_PUBLIC_TOOLS allowlist and setting CONNECTURE_BRIDGE_AGENT to the authorized token's bound agent. Keep public access disabled unless intentionally configured. No prompt, note, raw GPU text or log is included in this summary.
+
+## Mission intelligence
+
+Open Headquarters → World. Each panel uses the existing local control API. Selecting a desk, opening a panel, importing a template, saving a plan and forking a checkpoint require no model calls.
+
+- **Chief of staff** stores approved guidance in the local Connecture database by project. Unassigned is a separate scope. Copy guidance into a draft explicitly. Revocation leaves existing drafts and receipts intact. A one-shot Loyal review uses the material in the editor and optionally local Oracle passages. It saves a session and never edits the vault.
+- **Strategy** creates Court, Meeting and War Games plans for Assembly. War Games has two independent pairs. Each reviewer receives their teammate's draft. Vote on the randomized finals back in Strategy. Names are hidden in the comparison view only. Blind duels use the existing category Elo ratings.
+- **Replay** displays available mission outputs and new Assembly attempts, including reviewed prompts and reported usage. Treat the local database and backups as private. Simulation counts pending calls and estimates current input length at four characters per token. A fork copies earlier completed stages, resets later approvals and does not reverse past actions.
+- **Universe** displays up to 240 records in a rotatable projection. Load the local Oracle references explicitly. Highlighted warning terms are leads for review.
+- **Foundry** previews text and a restricted subset of HTML formatting. Active content is escaped. **Packages** accepts declarative specialist JSON only. Inspect instructions before including them in a prompt.
+- **Resources** reads measured usage, queue state and manually sampled GPU history. Day lighting and activity animation live on the office floor. The local activity stream carries busy seat IDs and queue depth only. If the stream fails, World uses the ordinary snapshots.
+- Rebuild core after updating to enable Rust vector scoring, interactive queue priority and GPU pressure checks. The application keeps TypeScript fallbacks and existing remote spending limits.
+
+### Optional native Windows window
+
+First start Connecture using the existing Windows launcher and verify the local service on port 8765. The Tauri window uses this existing service. It does not start WSL, load models or install services. With Rust, Visual Studio C++ build tools and WebView2 installed on Windows, run from the checkout in PowerShell.
+
+```powershell
+cargo build --release --locked --manifest-path desktop/native/Cargo.toml
+.\desktop\native\target\release\connecture-desktop.exe
+```
+
+The window accepts navigation only to the local Connecture origin. Use a normal browser to open external sources. The existing tray companion is independent.

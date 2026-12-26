@@ -117,6 +117,21 @@ export function missionRouter(db: Database, origins: Set<string>) {
     res.set('Cache-Control', 'no-store');
     next();
   });
+  router.get('/activity', (_req, res) => {
+    if (engine.observers.size >= 12) return res.sendStatus(429);
+    res.type('application/x-ndjson').set('X-Accel-Buffering', 'no');
+    const update = () => {
+      if (!res.destroyed && !res.writableNeedDrain)
+        res.write(JSON.stringify({ busy: [...engine.busy], queued: engine.queued }) + '\n');
+    };
+    engine.observers.add(update);
+    const beat = setInterval(update, 15000);
+    res.on('close', () => {
+      clearInterval(beat);
+      engine.observers.delete(update);
+    });
+    update();
+  });
   router.use('/hq', hq.router);
   let sample = '';
   router.get('/tray', (_req, res) => {

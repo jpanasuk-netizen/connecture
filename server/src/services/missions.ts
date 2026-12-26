@@ -1,3 +1,4 @@
+import { resourcePolicy } from './native-core.js';
 import { emptyStudio, type Studio } from './studio-data.js';
 import { emptyHQ, type Entry, type HQ } from './hq-data.js';
 import type { Source } from './oracle.js';
@@ -107,11 +108,33 @@ export class Missions {
       return;
     }
     requireInput(this.waiting.length < 8, 'Local queue full');
-    await new Promise<void>((wake) => this.waiting.push({ wake, background }));
+    await new Promise<void>((wake) => {
+      this.waiting.push({ wake, background });
+      this.signal();
+    });
   }
-  private release() {
+  readonly observers = new Set<() => void>();
+  private signal() {
+    for (const fn of this.observers) fn();
+  }
+  private async release() {
+    if (!this.waiting.length) {
+      this.localActive = false;
+      return;
+    }
+    const policy = await resourcePolicy(
+      'dispatch',
+      this.waiting.map((x) => (x.background ? 'b' : 'f')).join(''),
+    );
     const priority = this.waiting.findIndex((x) => !x.background);
-    const next = this.waiting.splice(Math.max(priority, 0), 1)[0];
+    const selected =
+      typeof policy === 'number' &&
+      policy < this.waiting.length &&
+      (!this.waiting[policy].background || priority < 0)
+        ? policy
+        : Math.max(priority, 0);
+    const next = this.waiting.splice(selected, 1)[0];
+    this.signal();
     if (next) next.wake();
     else this.localActive = false;
   }
@@ -276,6 +299,7 @@ export class Missions {
     stats.unpriced++;
     this.save();
     this.busy.add(agent);
+    this.signal();
     const start = Date.now();
     try {
       const prompt = typeof input === 'string' ? input : await input();
@@ -317,6 +341,7 @@ export class Missions {
       stats.ms = stats.checked - start;
       this.event(stats.error ?? (probe ? 'Probe passed' : 'Reply received'), agent, stats.ms, !stats.error);
       this.busy.delete(agent);
+      this.signal();
       this.save();
     }
   }
