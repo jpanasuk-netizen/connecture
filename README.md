@@ -964,3 +964,29 @@ unset secret
 ```
 
 Backup uses SQLite VACUUM INTO, scrypt and AES-256-GCM. Verification authenticates and checks SQLite integrity. Restore creates a new file and refuses to overwrite. Plaintext temporary snapshots live in a private temporary directory during processing. Use encrypted local storage and allow free RAM and disk for the database. Validate the restored copy before any manual service cutover.
+
+## Headquarters → World
+
+Open a desk to choose its recipient in Switchboard. Only checked excerpts and your draft go into the handoff. Review the text before sending. A configured seat can still be offline.
+
+- **Assembly** saves plans of up to 12 steps. Mark dependencies and optional sign-offs, then explicitly run up to five ready steps on distinct seats. Local inference queues through the existing GPU guard when enabled. Inspect receipts before retrying interrupted work. Reassignment clears sign-off. JSON templates load into an editor with sign-offs required. They cannot install code.
+- **Library** compares and exports project outputs. Cross-project search can rerank up to 48 candidates using a supported local Ollama embedding model. SQLite caches up to 1,000 document vectors by model digest and text. Clear cached vectors after removing private material. Exports can contain private text.
+- **Research** shares results across projects. Up to three public queries go through SearXNG to external engines. Loyal can summarize the returned snippets on request. Check citations against original pages.
+- **Lab** stores versions of specialist instructions. Restoring a version preserves the previous instructions.
+- **Bridge** keeps the last 30 manual samples. Test Loyal separately to measure a real local reply. A listening port alone establishes no inference capability.
+
+### WSL setup and release
+
+Run the normal npm install and build after updating the checkout. To enable native checks and dependency planning, run these commands at the repo root with Cargo installed.
+
+```bash
+cargo test --locked --manifest-path core/Cargo.toml
+cargo build --release --locked --manifest-path core/Cargo.toml
+core/target/release/connecture-core status
+```
+
+Restart the user API service after updating. TypeScript handles scheduling when the optional binary is unavailable. Rust reports WSL memory and loopback listeners. Windows GPU readings and Loyal checks still use the existing host transports.
+
+For subsequent updates use `bash desktop/bridge-release.sh deploy FULL_SHA` on clean main. The script requires the fetched main tip, explicit local confirmation, a temporary test checkout, Python 3 for SQLite backup and user systemd. Keep CONNECTURE_HOME aligned with the service. It archives the standard database if present and API drop-ins under a private receipt directory. Check the result and logs there. For code rollback use `bash desktop/bridge-release.sh rollback PREVIOUS_FULL_SHA`. This moves main back to the saved ancestor. It does not restore data or undo migrations. Release failures require local inspection.
+
+The read-only MCP tool `connecture_bridge_status` returns the last stored summary and sample time. It never runs diagnostics, issues shell commands or deploys. Public use requires adding the name to the existing CONNECTURE_PUBLIC_TOOLS allowlist and setting CONNECTURE_BRIDGE_AGENT to the authorized token's bound agent. Keep public access disabled unless intentionally configured. No prompt, note, raw GPU text or log is included in this summary.

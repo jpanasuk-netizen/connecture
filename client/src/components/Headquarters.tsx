@@ -1,3 +1,4 @@
+import { World } from './World';
 import { Command } from './Command';
 import { Continuity } from './Continuity';
 import { Operations, Alerts, operationTabs } from './Operations';
@@ -33,6 +34,7 @@ export type Data = HQ & {
 };
 const tabs = [
   'Command',
+  'World',
   'Overview',
   'Desk',
   ...operationTabs,
@@ -278,6 +280,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
       {busy && <p role="status">Working…</p>}
       {tab === 'Command' && <Command {...{ view, h, name, run, show, busy, error }} />}
       <fieldset disabled={busy} className="min-w-0 space-y-4 break-words">
+        {tab === 'World' && <World {...{ view, h, name, run, show, project, choose }} />}
         {tab === 'Desk' && <Continuity {...{ h, view, run, name, project, choose, show }} />}
         {operationTabs.includes(tab) && (
           <Operations {...{ h, view, show, run, name, tab, project, choose }} />

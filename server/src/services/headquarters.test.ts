@@ -481,3 +481,84 @@ it('stores human grades once and never starts another exercise on scoring', asyn
   expect(row.grade).toBe(85);
   expect(worker).toHaveBeenCalledTimes(1);
 });
+
+import { bridgeStatus } from './bridge.js';
+import { stepPrompt } from './step-prompt.js';
+it('saves dependency plans and requires current review for each dispatch', async () => {
+  const { hq, e, worker } = rig();
+  const act = (op: string, v: object = {}) =>
+    hq.studio(
+      { bridge: true, op, ...v },
+      new Map([
+        ['leo', 'Leo'],
+        ['kiro', 'Kiro'],
+      ]),
+    );
+  const a = { agent: 'leo', needs: [], task: 'Draft' };
+  await expect(act('flow', { title: 'cycle', steps: [{ ...a, needs: [0] }] })).rejects.toThrow(/cycle/);
+  await act('flow', {
+    title: 'Check',
+    steps: [a, { ...a, agent: 'kiro', needs: [0], condition: 'approved' }],
+  });
+  const f = e.hq.world!.flows[0],
+    id = f.id;
+  expect(f.stages).toEqual([[0], [1]]);
+  const execute = (i: number) =>
+    act('execute', {
+      id,
+      approved: true,
+      indexes: [i],
+      preview: [{ agent: f.steps[i].agent, prompt: stepPrompt(f, f.steps[i]) }],
+    });
+  await expect(execute(1)).rejects.toThrow();
+  await expect(act('execute', { id, approved: true, indexes: [0], preview: [] })).rejects.toThrow(/review/);
+  expect(worker).not.toHaveBeenCalled();
+  await execute(0);
+  expect(f.steps[0].answer).toContain('leo');
+  await act('approveStep', { id, index: 1 });
+  await act('replace', { id, index: 1, agent: 'leo' });
+  await expect(execute(1)).rejects.toThrow();
+  await act('approveStep', { id, index: 1 });
+  await execute(1);
+  await expect(execute(0)).rejects.toThrow();
+  expect(worker).toHaveBeenCalledTimes(2);
+});
+it('returns only summarized bridge measurements', () => {
+  const { db, e } = rig();
+  expect(bridgeStatus(db)).toEqual({ sampled: false });
+  e.hq.world!.checks.push({
+    at: 10,
+    gpu: ['private'],
+    pressure: 'private',
+    active: 2,
+    pending: 1,
+    search: false,
+    oracle: true,
+    loyal: false,
+  });
+  e.save();
+  expect(bridgeStatus(db)).toMatchObject({ sampled: true, pressure: true, active: 2 });
+  expect(JSON.stringify(bridgeStatus(db))).not.toContain('private');
+});
+import * as transport from './ollama-transport.js';
+import { semantic } from './studio.js';
+it('reuses only document vectors for a matching model digest and allows purging', async () => {
+  const { hq, db } = rig();
+  const model = 'bge-m3:latest',
+    rows = [{ title: 'A', text: 'B' }],
+    inputs: string[][] = [];
+  let digest = 'first';
+  vi.spyOn(transport, 'ollama').mockImplementation(async (op, options) => {
+    if (op === 'tags') return Response.json({ models: [{ name: model, digest }] });
+    const { input } = JSON.parse(String(options?.body));
+    inputs.push(input);
+    return Response.json({ embeddings: input.map(() => [1, 2]) });
+  });
+  await semantic('one', rows, model, db);
+  await semantic('two', rows, model, db);
+  digest = 'second';
+  await semantic('three', rows, model, db);
+  await hq.studio({ op: 'clearIndex' }, new Map());
+  await semantic('four', rows, model, db);
+  expect(inputs).toEqual([['one', 'A B'], ['two'], ['three', 'A B'], ['four', 'A B']]);
+});

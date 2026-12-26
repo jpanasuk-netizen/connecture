@@ -27,6 +27,7 @@ export type Meter = {
   unpriced: number;
 };
 export type HQ = {
+  world?: import('./bridge.js').World;
   command?: import('./command.js').CommandState;
   profile?: string;
   desk?: import('./continuity.js').Desk;
