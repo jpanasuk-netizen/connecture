@@ -13,7 +13,9 @@ export type Usage = {
   finishReason?: string;
 };
 export type Result = { usage?: Usage; text: string; tokens?: number; cost?: number };
-export type Worker = (agent: string, prompt: string, probe: boolean) => Promise<Result>;
+export type PlanRequest = { prompt: string; planSeats: string[] };
+type MissionInput = string | (() => Promise<string>) | PlanRequest;
+export type Worker = (agent: string, prompt: string, probe: boolean, planSeats?: string[]) => Promise<Result>;
 type Stats = {
   certified?: number;
   rate?: number;
@@ -217,7 +219,7 @@ export class Missions {
   // Charge attempts before dispatch. A restart must never refund an uncertain call.
   async call(
     agent: string,
-    input: string | (() => Promise<string>),
+    input: MissionInput,
     probe: boolean,
     record?: (usage?: Usage) => void,
     background = false,
@@ -225,6 +227,7 @@ export class Missions {
     projectId?: string,
   ) {
     const local = agent.startsWith('local:');
+    requireInput(typeof input !== 'object' || (local && !probe), 'Planning requires a local model');
     requireInput(!retiredSeat(agent), 'Retired seat');
     const generation = this.generation;
     const allowed = () =>
@@ -255,7 +258,7 @@ export class Missions {
   }
   private async execute(
     agent: string,
-    input: string | (() => Promise<string>),
+    input: MissionInput,
     probe: boolean,
     record: ((usage?: Usage) => void) | undefined,
     allowed: () => boolean,
@@ -291,7 +294,7 @@ export class Missions {
         ? 'Connection test'
         : typeof input === 'string'
           ? (input.split('\n')[1] || input).slice(0, 120)
-          : 'Research and retrieval',
+          : typeof input === 'object' ? 'Local mission proposal' : 'Research and retrieval',
       at: Date.now(),
       status: 'running',
     };
@@ -305,9 +308,11 @@ export class Missions {
     this.signal();
     const start = Date.now();
     try {
-      const prompt = typeof input === 'string' ? input : await input();
+      const prompt = typeof input === 'string' ? input : typeof input === 'function' ? await input() : input.prompt;
       requireInput(allowed(), 'Work paused or cancelled');
-      const result = await this.worker(agent, prompt, probe);
+      const result = typeof input === 'object'
+        ? await this.worker(agent, prompt, false, input.planSeats)
+        : await this.worker(agent, prompt, probe);
       record?.(result.usage);
       requireInput(result.text.trim(), 'Empty reply');
       if (typeof result.tokens === 'number' && Number.isSafeInteger(result.tokens) && result.tokens >= 0) {
@@ -332,7 +337,8 @@ export class Missions {
       if (probe) stats.certified = stats.success;
       delete stats.error;
       if (!probe) stats.lastTask = prompt.split('\n')[1]?.slice(0, 120);
-      return result.text.slice(0, 4000);
+      // Slicing structured output can turn a complete JSON document into invalid JSON.
+      return typeof input === 'object' ? result.text : result.text.slice(0, 4000);
     } catch (e) {
       stats.error =
         e instanceof InputError ? e.message : 'Connection failed. Check the bus and provider configuration.';

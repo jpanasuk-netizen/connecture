@@ -663,3 +663,49 @@ it('recognizes PoE Steam and preserves WoW detection', () => {
   expect(fleet.gameFlags(['PathOfExileSteam.exe', 'Wow.exe'])).toEqual({ poe: true, wow: true });
   expect(fleet.gameFlags(['notwow.exe'])).toEqual({ poe: false, wow: false });
 });
+
+import { missionWorker } from './mission-worker.js';
+import { propose } from './desktop-plan.js';
+
+it('sends a constrained request only for planning and validates the full JSON reply before dispatch', async () => {
+  const { db } = rig();
+  vi.stubEnv('CONNECTURE_LOYAL', '1');
+  const e = new Missions(db, missionWorker);
+  const agent = 'local:' + oracle.LOYAL;
+  const known = new Map([[agent, 'Loyal']]);
+  const step = { agent, task: 'Review the evidence', needs: [] };
+  // A verbose JSON serialization can exceed the ordinary chat display limit.
+  let reply = JSON.stringify([step]).replace('[{', '[' + ' '.repeat(4050) + '{');
+  const requests: any[] = [];
+  vi.spyOn(transport, 'ollama').mockImplementation(async (op, init) => {
+    if (op === 'health') return Response.json({ status: 'ok' });
+    if (op !== 'completion') throw Error('Unexpected request');
+    requests.push(JSON.parse(String(init.body)));
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: reply } }],
+      usage: { total_tokens: 123 },
+    });
+  });
+  expect(await propose(e, known, 'Check desktop')).toEqual([{ ...step, condition: 'approved' }]);
+  expect(requests[0]).toMatchObject({
+    temperature: 0, chat_template_kwargs: { enable_thinking: false },
+    response_format: { type: 'json_schema', json_schema: {
+      strict: true, schema: { type: 'array', minItems: 1, maxItems: 8, items: {
+        required: ['agent', 'task', 'needs'], additionalProperties: false,
+        properties: { agent: { enum: [agent] } },
+      } },
+    } },
+  });
+  expect(requests[0].messages[0].content).not.toContain('Cite numbered sources');
+  expect(e.meter().localTokens).toBe(123);
+  reply = JSON.stringify([{ ...step, needs: [0] }]);
+  await expect(propose(e, known, 'Check desktop')).rejects.toThrow(/dependency/);
+  reply = 'not a plan';
+  await expect(propose(e, known, 'Check desktop')).rejects.toThrow(/invalid plan/);
+  expect(requests).toHaveLength(3);
+  expect(e.meter().calls).toBe(0);
+  expect(e.state.missions).toHaveLength(0);
+  reply = 'Ordinary reply';
+  expect(await e.call(agent, 'Normal chat', false)).toBe('Ordinary reply');
+  expect(requests[3]).not.toHaveProperty('response_format');
+});

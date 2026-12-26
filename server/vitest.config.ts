@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    // Bound simultaneous SQLite and HTTP fixtures on busy WSL desktops.
+    maxWorkers: 2,
     // `scripts/` is included because the operational scripts have logic worth
     // testing too — the hermes hook decides who may wake an agent, which is a
     // rule that should fail loudly rather than in production.

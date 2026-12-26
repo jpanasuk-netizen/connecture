@@ -1020,6 +1020,8 @@ Rebuild the checkout and restart the local API. On Windows rebuild the native wi
 
 Run `npm run certify` against the running local API. This samples Bridge and prints service indicators without reading out credentials or sending a model prompt. Add `-- --probe` to verify one randomized Loyal reply. An incomplete check exits nonzero. Existing seat registrations and previous challenges are separate from a fresh successful reply. Fleet checks allows individual challenges with remote confirmation. A successful reply doesn't certify tools, work quality or permission to publish.
 
+Run `npm run certify -- --probe --plan` for both a randomized reply and a local draft. The additional call asks Loyal to propose a checklist assigned only to itself. The check requires a valid draft with sign-off pending. It saves no plan and dispatches no work.
+
 Alt + J focuses the objective. Loyal receives the entered objective and available role summaries locally and proposes up to eight steps. Review, edit and save in Assembly. Each proposed step begins with sign-off required. Saving does not dispatch. Ctrl + K opens navigation. Windows pressure sampling includes Path of Exile, WoW, CPU at 95% and free RAM below 2 GiB when Windows counters are accessible. Guarded inference uses these readings. The system never closes a game or unloads a model.
 
 ### Forge boundary
