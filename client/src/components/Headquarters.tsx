@@ -319,7 +319,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
           <button onClick={()=>show('World/Assembly')}>Saved workflows</button>
         </nav>
       </details>}
-      <details key={tab||"home"} open={!!tab||expanded} onToggle={e=>{if(!tab)expand(e.currentTarget.open)}} className="dc-more"><summary>{tab?"Workspace controls":"All workspaces & settings"}</summary>
+      <details key={`controls-${tab}`} open={!!tab||expanded} onToggle={e=>{if(!tab)expand(e.currentTarget.open)}} className="dc-more"><summary>{tab?"Workspace controls":"All workspaces & settings"}</summary>
       <Launcher
         {...{ theme, hidden, tabs, show, run, h, view }}
         setTheme={(v) => {
@@ -341,7 +341,7 @@ export default function Headquarters({ view, refresh }: { view: View; refresh: (
         <Board hidden={hidden}/>
       </>}
       </details>
-      <details className="mc-meter" key={tab || 'board'}>
+      <details className="mc-meter" key={`usage-${tab}`}>
         <summary>Usage &amp; limits · {h.meter?.localCalls ?? '—'} local · {h.meter?.calls ?? '—'} remote · ${h.meter?.cost?.toFixed(4) ?? '—'} reported</summary>
         <Spending h={h} run={run} name={name} />
         <Alerts h={h} />
