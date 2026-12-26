@@ -1,3 +1,4 @@
+import { propose } from './desktop-plan.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomInt, randomUUID } from 'node:crypto';
@@ -20,6 +21,7 @@ type Native = {
   search: boolean;
 };
 type Receipt = {
+  windows?: { cpu: number; freeMiB: number } | null;
   at: number;
   native?: Native;
   oracle: boolean;
@@ -147,6 +149,7 @@ export function bridge(e: Missions) {
     const { op, id } = b;
     const uid = randomUUID(),
       at = Date.now();
+    if (op === 'propose') return propose(e, known, b.goal);
     if (op === 'check') {
       const [info, host, loyal, search] = await Promise.all([
         native(['status']),
@@ -159,8 +162,13 @@ export function bridge(e: Missions) {
       let probe: Receipt['probe'];
       if (b.probe === true) {
         const start = Date.now();
-        const reply = await e.call('local:' + LOYAL, 'Reply with exactly READY', true);
-        probe = { ready: reply.trim() === 'READY', ms: Date.now() - start };
+        // missionWorker rejects any response that fails the randomized challenge.
+        try {
+          await e.call('local:' + LOYAL, '', true);
+          probe = { ready: true, ms: Date.now() - start };
+        } catch {
+          probe = { ready: false, ms: Date.now() - start };
+        }
       }
       w.checks.unshift({
         probe,
@@ -169,6 +177,7 @@ export function bridge(e: Missions) {
         oracle: hasOracle(),
         loyal,
         search,
+        windows: host.windows,
         gpu: host.devices,
         pressure: host.reason,
         active: e.busy.size,

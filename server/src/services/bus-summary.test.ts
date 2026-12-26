@@ -19,7 +19,7 @@ describe('latestAgents', () => {
       { agent: 'Muse', role: 'agent', model: 'mimo', ts: 300 },
       { agent: 'MiMo-Desktop', role: 'agent', model: 'mimo', ts: 200 },
     ]);
-    expect(result.map((a) => a.agent)).toEqual(['MiMo-Desktop', 'Muse']);
+    expect(result.map((a) => a.agent)).toEqual(['Muse']);
     expect(result.find((a) => a.agent === 'Muse')?.ts).toBe(300);
   });
 

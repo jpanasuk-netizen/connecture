@@ -43,7 +43,7 @@ beforeEach(async () => {
       { agent: 'leo', role: 'agent', ts: 800 },
     ],
   });
-  state.credentials = { MIMO_BUS_URL: bus.url, MIMO_BUS_KEY: bus.key };
+  state.credentials = { CONNECTURE_BUS_URL: bus.url, CONNECTURE_BUS_KEY: bus.key };
   const { busRouter } = await import('./bus.js');
   h = await mount('/api/bus', busRouter);
 });
@@ -216,7 +216,7 @@ describe('GET /api/bus/messages', () => {
 describe('when the bus is unreachable', () => {
   it('falls back instead of 502 — history and the outbox stay readable', async () => {
     const dead = await startMockBus();
-    state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
+    state.credentials = { CONNECTURE_BUS_URL: dead.url, CONNECTURE_BUS_KEY: dead.key };
     await dead.close();
 
     const { status, body } = await h.get('/agents');
@@ -230,7 +230,7 @@ describe('when the bus is unreachable', () => {
 
   it('accepts a send into the outbox so a DM is not lost', async () => {
     const dead = await startMockBus();
-    state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
+    state.credentials = { CONNECTURE_BUS_URL: dead.url, CONNECTURE_BUS_KEY: dead.key };
     await dead.close();
 
     const posted = await h.post('/messages', { from: 'leo', to: 'muse', text: 'still talking' });

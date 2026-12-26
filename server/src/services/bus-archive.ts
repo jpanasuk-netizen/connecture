@@ -209,6 +209,7 @@ export class BusArchive {
   start(intervalMs: number): void {
     if (this.timer || intervalMs <= 0) return;
     this.intervalMs = intervalMs;
+    let nextWarning=0;
     this.timer = setInterval(() => {
       void this.capture().then(
         (report) => {
@@ -220,6 +221,8 @@ export class BusArchive {
         },
         (err) => {
           // A capture must never take the process down on a timer callback.
+          if(Date.now()<nextWarning)return;
+          nextWarning=Date.now()+60000;
           console.error(`[archive] capture failed: ${err instanceof Error ? err.message : String(err)}`);
         },
       );

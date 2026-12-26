@@ -1,3 +1,4 @@
+import {retiredSeat} from '../services/seats.js';
 import { createHash } from 'node:crypto';
 import { museSeat } from '../services/muse-seats.js';
 import { SEATS, type SeatSpec } from '../services/seats.js';
@@ -224,7 +225,7 @@ export async function syncRoster(store: MessageStore, sources: DirectorySources,
   const created: MemberRow[] = [];
   for (const row of await sources.roster()) {
     const name = (row.agent ?? '').trim();
-    if (name === '' || name.includes('/') || compactName(name) === DESK_HANDLE) continue;
+    if (retiredSeat(name) || name === '' || name.includes('/') || compactName(name) === DESK_HANDLE) continue;
     const seenMs = typeof row.ts === 'number' && Number.isFinite(row.ts) ? row.ts * 1000 : null;
     let member = store.findByBusName(home.id, name);
     if (!member) {

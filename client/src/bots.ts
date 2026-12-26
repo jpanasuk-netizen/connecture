@@ -1,3 +1,4 @@
+import {retiredSeat} from '../../server/src/services/seats';
 import { busNameKey, MUSE_SEATS, museSeat } from '../../server/src/services/muse-seats';
 import { stampToMs } from './format';
 import type { BusMessage, BusRoster, MeshView, StaypleView } from './types';
@@ -267,7 +268,6 @@ const SYSTEM_SPECS: { id: string; label: string; keys: string[] }[] = [
   { id: 'muse-windows', label: 'Muse for Windows', keys: ['winmuse'] },
   { id: 'muse', label: 'Muse CLI', keys: ['muse'] },
   { id: 'muse-web', label: 'Muse.ai web', keys: ['webmuse'] },
-  { id: 'mimo', label: 'Xiaomi MiMo', keys: ['mimo', 'xiaomimimo', 'xiaiomimimo'] },
 ];
 
 function compactName(value: string): string {
@@ -291,7 +291,6 @@ function harnessBucket(bot: DeskBot): string {
   if (blob.includes('commandcode') || blob.includes('command code')) return 'commandcode';
   if (blob.includes('webmuse') || blob.includes('muse.ai') || blob.includes('museai')) return 'muse-web';
   if (bot.harness === 'muse') return 'muse';
-  if (bot.harness === 'mimo' || blob.includes('mimo') || blob.includes('xiaomi')) return 'mimo';
   if (bot.harness === 'grok') return 'grok-build';
   if (bot.harness === 'local') return 'freebuff';
   if (bot.harness === 'hermes') return 'hermes';
@@ -399,7 +398,7 @@ export function deskBots(stayple: StaypleView | null, mesh: MeshView | null): De
       listening: seat.subscribed,
     }));
   }
-  return [...bots].sort((a, b) => Number(b.pulse === 'live') - Number(a.pulse === 'live'));
+  return bots.filter(b=>!retiredSeat(b.busName)).sort((a, b) => Number(b.pulse === 'live') - Number(a.pulse === 'live'));
 }
 
 function inferHarness(name: string, role: string): string {
@@ -408,7 +407,6 @@ function inferHarness(name: string, role: string): string {
   if (blob.includes('cursor')) return 'claude-code';
   if (blob.includes('gemini')) return 'codex';
   if (blob.includes('muse')) return 'muse';
-  if (blob.includes('mimo') || blob.includes('xiaomi')) return 'mimo';
   if (blob.includes('grok')) return 'grok';
   if (blob.includes('freebuff')) return 'local';
   if (blob.includes('hermes')) return 'hermes';
@@ -561,7 +559,7 @@ export function foldRoster(bots: DeskBot[], roster: BusRoster | null): DeskBot[]
   for (const agent of roster.agents) {
     const busName = (agent.agent ?? '').trim();
     const key = busName.toLowerCase();
-    if (key === '' || key === DESK_NAME || byKey.has(key)) continue;
+    if (retiredSeat(busName)||key === '' || key === DESK_NAME || byKey.has(key)) continue;
     if (next.some((bot) => sameSeat(bot, busName))) continue;
     const role = (agent.role ?? '').trim() || 'On the bus';
     const seat: DeskBot = {

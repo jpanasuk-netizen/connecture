@@ -1,3 +1,4 @@
+import {retiredSeat} from '../services/seats.js';
 ﻿import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -221,7 +222,7 @@ function seedHouse(): StaypleState {
   hire('Annie++', 'hermes', 'ML/AI ramp', 'Lab', 'annie++');
   hire('FreeBuff', 'local', 'Desk UI / Kalshi', 'Ops', 'freebuff');
   for (const m of MUSE_SEATS) hire(m.label, 'muse', m.role, 'Growth', m.seat);
-  hire('MiMo', 'mimo', 'Render lane', 'Growth', 'mimo');
+
   hire('MoneyBot', 'hermes', 'Cash flow', 'Finance', 'moneybot');
   hire('ProposalCloser', 'hermes', 'CONNECT closer', 'Growth', 'proposalcloser');
   hire('GadDesk', 'hermes', 'Windows / desktop', 'Ops', 'gaddesk');
@@ -314,6 +315,11 @@ function normalize(raw: unknown): { state: StaypleState; changed: boolean } {
   if (original) {
     original.name = 'Muse CLI';
     changed = true;
+  }
+  for(const badge of s.employees){
+    if((badge.harness==='mimo'||retiredSeat(badge.busName??badge.name))&&badge.status!=='parked'){
+      badge.status='parked'; changed=true;
+    }
   }
   if (addMissingSeats(s.employees)) changed = true;
   for (const emp of s.employees) {
@@ -454,6 +460,7 @@ export const stayple = {
   }): Employee {
     const s = load();
     const name = (input.name ?? '').trim();
+    if(input.harness==='mimo'||retiredSeat(input.busName??name))throw new StaypleError('Retired seat');
     if (!name) throw new StaypleError('an employee needs a name');
     const id = randomUUID();
     let reportsTo: string | null = null;
@@ -495,6 +502,7 @@ export const stayple = {
         throw new StaypleError('reportsTo must be another employee');
       }
     }
+    if((emp.harness==='mimo'||retiredSeat(patch.busName??emp.busName??emp.name))&&(patch.status??emp.status)==='active')throw new StaypleError('Retired seat');
     Object.assign(emp, patch);
     log(s, 'updated', `${emp.name}: ${JSON.stringify(patch)}`);
     save(s);

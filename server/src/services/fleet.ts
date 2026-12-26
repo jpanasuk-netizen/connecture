@@ -39,6 +39,32 @@ async function slots() {
   }
   return null;
 }
+export function gameFlags(names: string[]) {
+  return {
+    poe: names.some((n) => /^pathofexile(?:2)?(?:steam|_x64(?:steam)?)?\.exe$/i.test(n)),
+    wow: names.some((n) => /^wow(?:classic|t)?(?:-64)?\.exe$/i.test(n)),
+  };
+}
+async function windowsLoad() {
+  if (process.env.CONNECTURE_WINDOWS_OLLAMA !== '1') return null;
+  try {
+    const { stdout } = await promisify(execFile)(
+      '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        '$os=Get-CimInstance Win32_OperatingSystem; $cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average; if($null -ne $cpu -and $os){[int]$cpu; [int]($os.FreePhysicalMemory/1024)}',
+      ],
+      { timeout: 4500, maxBuffer: 2048 },
+    );
+    const [cpu, freeMiB] = stdout.trim().split(/\s+/).map(Number);
+    if (cpu >= 0 && cpu <= 100 && freeMiB >= 0) return { cpu, freeMiB };
+  } catch {
+    /* Windows counters are optional. */
+  }
+  return null;
+}
 async function windowsProcesses() {
   if (process.env.CONNECTURE_WINDOWS_OLLAMA !== '1') return null;
   try {
@@ -49,7 +75,7 @@ async function windowsProcesses() {
     );
     const names = stdout.split(/\r?\n/).map((line) => line.split('"')[1]?.toLowerCase() ?? '');
     return {
-      wow: names.some((n) => /^wow(?:classic|t)?(?:-64)?\.exe$/.test(n)),
+      ...gameFlags(names),
       servers: names.filter((n) => n === 'llama-server.exe').length,
     };
   } catch {
@@ -57,7 +83,12 @@ async function windowsProcesses() {
   }
 }
 export async function inspectHost() {
-  const [devices, occupancy, processes] = await Promise.all([gpu(), slots(), windowsProcesses()]);
+  const [devices, occupancy, processes, windows] = await Promise.all([
+    gpu(),
+    slots(),
+    windowsProcesses(),
+    windowsLoad(),
+  ]);
   const pressure = await Promise.all(
     devices.map(async (line) => {
       const [used, total, load] = line.split(',').slice(-3).map(Number);
@@ -67,14 +98,24 @@ export async function inspectHost() {
   );
   const reason = processes?.wow
     ? 'World of Warcraft running'
-    : processes && processes.servers > 1
-      ? 'Multiple llama-server processes. Review unused models.'
-      : occupancy && occupancy.busy >= occupancy.total
-        ? 'Loyal slots occupied'
-        : pressure.some(Boolean)
-          ? 'GPU under pressure. Consider unloading an idle model.'
-          : '';
-  return { devices, occupancy, processes, reason };
+    : processes?.poe
+      ? 'Path of Exile running'
+      : windows && (windows.cpu >= 95 || windows.freeMiB < 2048)
+        ? 'Windows CPU or memory pressure'
+        : processes && processes.servers > 1
+          ? 'Multiple llama-server processes. Review unused models.'
+          : occupancy && occupancy.busy >= occupancy.total
+            ? 'Loyal slots occupied'
+            : pressure.some(Boolean)
+              ? 'GPU under pressure. Consider unloading an idle model.'
+              : '';
+  return { devices, occupancy, processes, reason, windows } as {
+    devices: string[];
+    occupancy: typeof occupancy;
+    processes: typeof processes;
+    reason: string;
+    windows?: typeof windows;
+  };
 }
 
 export const topic = 'current developments in local AI inference for an RTX 4070 12GB';

@@ -487,6 +487,7 @@ export class Delivery {
   start(intervalMs: number): void {
     if (this.timer || intervalMs <= 0) return;
     this.intervalMs = intervalMs;
+    let nextWarning=0;
     this.timer = setInterval(() => {
       void this.tick().then(
         (report) => {
@@ -496,11 +497,19 @@ export class Delivery {
               `[delivery] +${report.added} filed, ${report.pushed} pushed, ${report.failed} failed`,
             );
           }
-          for (const note of report.notes) console.log(`[delivery] ${note}`);
+          for (const note of report.notes) {
+            if(note.startsWith('bus unreadable:')){
+              if(Date.now()<nextWarning)continue;
+              nextWarning=Date.now()+60000;
+            }
+            console.log(`[delivery] ${note}`);
+          }
         },
         (err) => {
           // tick is not supposed to throw; if it does, say so and keep the loop
           // alive rather than taking the process down on a timer callback.
+          if(Date.now()<nextWarning)return;
+          nextWarning=Date.now()+60000;
           console.error(`[delivery] tick failed: ${err instanceof Error ? err.message : String(err)}`);
         },
       );

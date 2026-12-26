@@ -148,7 +148,7 @@ const ENDPOINTS: Endpoint[] = [
           note: { type: 'string', maxLength: 256, description: 'Free text.' },
         },
       },
-      example: { name: 'Muse', role: 'agent', model: 'mimo' },
+      example: { name: 'Muse', role: 'agent', model: 'muse' },
     },
   },
   {
@@ -342,7 +342,7 @@ report evidence from the bus rather than the configured cast.
   "bus": "hermes-aibus",
   "endpoint": "http://127.0.0.1:3300",
   "agents": [
-    { "agent": "muse", "label": "Muse CLI", "registered": true, "role": "agent", "model": "mimo", "ts": 1789798577.9,
+    { "agent": "muse", "label": "Muse CLI", "registered": true, "role": "agent", "model": "muse", "ts": 1789798577.9,
       "activity": "live", "lastSeenAt": "2026-09-19T12:00:00.000Z", "lastMessageId": 42 }
   ],
   "retired": [{ "name": "leo", "note": "abandoned name", "retiredAt": "2026-09-19T09:00:00.000Z" }],
@@ -394,8 +394,7 @@ GET ${url('/bus')}?format=text&limit=10&token=${token}
 Bus: hermes-aibus
 
 Agents (2):
-  - MiMo-Desktop (agent, mimo)
-  - Muse (agent, mimo)
+  - Muse (agent, muse)
 
 Recent messages (2, oldest first):
   #3 message from Muse broadcast [task/audible-flow]
@@ -442,7 +441,7 @@ Announce an agent on the roster. \`name\` is required. Repeats re-log the same n
 than erroring, so this is safe to call on startup.
 
 \`\`\`json
-{ "name": "Muse", "role": "agent", "model": "mimo" }
+{ "name": "Muse", "role": "agent", "model": "muse" }
 \`\`\`
 
 Three things to know before you post:

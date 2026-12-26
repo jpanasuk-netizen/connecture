@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseDarkbloomBundle, parseMimoBundle } from './paste-import.js';
+import { parseDarkbloomBundle, parseBusBundle } from './paste-import.js';
 import { parseCloudflareBundle } from './cloudflare-import.js';
 
-describe('parseMimoBundle', () => {
+describe('parseBusBundle', () => {
   const bundle = [
     'MiMo / hermes-aibus — bus credentials',
     '',
@@ -14,21 +14,21 @@ describe('parseMimoBundle', () => {
   ].join('\n');
 
   it('extracts the bus key', () => {
-    expect(parseMimoBundle(bundle).MIMO_BUS_KEY).toBe('aibus_2f1c9d4e7b6a8c3f5d2e1a0b');
+    expect(parseBusBundle(bundle).CONNECTURE_BUS_KEY).toBe('aibus_2f1c9d4e7b6a8c3f5d2e1a0b');
   });
 
   it('prefers the loopback endpoint over the LAN address', () => {
     // The LAN address goes stale when DHCP moves; loopback always means "here".
-    expect(parseMimoBundle(bundle).MIMO_BUS_URL).toBe('http://127.0.0.1:8787');
+    expect(parseBusBundle(bundle).CONNECTURE_BUS_URL).toBe('http://127.0.0.1:8787');
   });
 
   it('falls back to any URL when no loopback endpoint is listed', () => {
     const lanOnly = 'Bus key aibus_abc123\nEndpoint http://10.0.0.5:8787';
-    expect(parseMimoBundle(lanOnly).MIMO_BUS_URL).toBe('http://10.0.0.5:8787');
+    expect(parseBusBundle(lanOnly).CONNECTURE_BUS_URL).toBe('http://10.0.0.5:8787');
   });
 
   it('returns nothing rather than guessing when the file is unrelated', () => {
-    expect(parseMimoBundle('no credentials in here')).toEqual({});
+    expect(parseBusBundle('no credentials in here')).toEqual({});
   });
 });
 

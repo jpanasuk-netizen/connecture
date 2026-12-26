@@ -27,6 +27,7 @@ export type Meter = {
   unpriced: number;
 };
 export type HQ = {
+  forge?: import("./forge.js").Forge;
   world?: import('./bridge.js').World;
   command?: import('./command.js').CommandState;
   profile?: string;

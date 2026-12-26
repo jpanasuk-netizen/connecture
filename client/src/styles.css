@@ -846,3 +846,25 @@ body:has(.desk) {
     animation: none;
   }
 }
+
+/* Desktop navigation remains visible while the mission pane scrolls. */
+.cq-desktop{width:100%; min-width:0}
+.cq-desktop > * {min-width:0}
+.cq-objective{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;padding:1.25rem;margin-block:1rem;background:linear-gradient(110deg,#0b2939,#111b30);border:1px solid #26576b;border-radius:16px}
+.cq-objective label,.cq-objective small{grid-column:1/-1;color:#abc6d6}
+.cq-objective label{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#8ae9da}
+.cq-objective input{background:#091827;color:white;border-radius:10px;border:1px solid #406176;padding:14px;min-width:0;font-size:16px}
+.cq-objective button{border-radius:10px;padding:10px 18px;background:#86eed9;color:#072830;font-weight:650}
+.cq-objective button:disabled{opacity:.5}
+@media(min-width:1100px){
+.cq-desktop{--rail:clamp(205px,15vw,280px);padding:24px clamp(20px,2.3vw,64px) 48px calc(var(--rail) + 30px)}
+.cq-desktop > header{position:fixed;inset:0 auto 0 0;width:var(--rail);background:linear-gradient(180deg,#101e2d,#080d17);border-right:1px solid #233349;z-index:15;display:block;padding:24px 14px;overflow-y:auto}
+.cq-desktop > header h1{display:grid;gap:8px;margin:10px 0}
+.cq-desktop > header h1 span{width:fit-content;margin:0}
+.cq-desktop > header nav{display:grid;gap:5px;margin-top:22px;background:none;border:0}
+.cq-desktop > header nav button{display:block;padding:11px 15px;text-align:left;font-size:14px;border-left:3px solid transparent}
+.cq-desktop > header nav button[aria-current=page]{color:#91f6e2;border-left-color:#5ce7cf;background:#15313a}
+.cq-desktop .wire-panel{min-width:0}
+.cq-desktop .cq-world{font-size:15px}
+.cq-desktop .cq-world>nav:first-of-type{padding-bottom:10px;border-bottom:1px solid #243749}
+}

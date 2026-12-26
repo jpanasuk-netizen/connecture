@@ -132,19 +132,19 @@ export const CONNECTORS: ConnectorDef[] = [
     },
   },
   {
-    id: 'mimo',
-    name: 'MiMo (aibus)',
+    id: 'connecture_bus',
+    name: 'Connecture Bus',
     category: 'agent',
     description:
-      'Xiaomi MiMo over the local hermes-aibus agent message bus — register agents, post messages, and read the bus history.',
+      'Independent local agent message bus — register agents, post messages, and read the bus history.',
     discovery: 'remote',
     capabilities: ['agent bus', 'register', 'messages', 'health'],
     auth: {
       kind: 'apiKey',
-      pasteImportPath: '/mnt/d/Freebuff/copypaste/mimokeys.txt',
+      pasteImportPath: '/mnt/d/Freebuff/copypaste/connecture-bus.txt',
       fields: [
         {
-          key: 'MIMO_BUS_KEY',
+          key: 'CONNECTURE_BUS_KEY',
           label: 'Bus key',
           kind: 'password',
           required: true,
@@ -152,7 +152,7 @@ export const CONNECTORS: ConnectorDef[] = [
           help: 'Send as either Authorization: Bearer or X-API-Key — the bus accepts both.',
         },
         {
-          key: 'MIMO_BUS_URL',
+          key: 'CONNECTURE_BUS_URL',
           label: 'Bus URL',
           kind: 'url',
           required: false,
@@ -461,5 +461,5 @@ export const IMPLEMENTED: ReadonlySet<string> = new Set([
   'cloudflare',
   'darkbloom',
   'thunderbird',
-  'mimo',
+  'connecture_bus',
 ]);

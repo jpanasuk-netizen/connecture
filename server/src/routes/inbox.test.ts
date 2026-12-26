@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.resetModules();
   rmSync(join(home, 'delivery.json'), { force: true });
   bus = await startMockBus();
-  state.credentials = { MIMO_BUS_URL: bus.url, MIMO_BUS_KEY: bus.key };
+  state.credentials = { CONNECTURE_BUS_URL: bus.url, CONNECTURE_BUS_KEY: bus.key };
   // Imported after the reset, so this is the same singleton the router holds.
   const { inboxRouter } = await import('./inbox.js');
   h = await mount('/api/inbox', inboxRouter);
@@ -93,7 +93,7 @@ describe('POST /api/inbox/subscribe', () => {
 
   it('can subscribe while the bus is down, leaving priming to the tick', async () => {
     const dead = await startMockBus();
-    state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
+    state.credentials = { CONNECTURE_BUS_URL: dead.url, CONNECTURE_BUS_KEY: dead.key };
     await dead.close();
 
     const created = await h.post('/subscribe', { agent: 'hermes' });
@@ -212,7 +212,7 @@ describe('POST /api/inbox/tick', () => {
   it('reports an unreadable bus instead of failing the request', async () => {
     await h.post('/subscribe', { agent: 'hermes' });
     const dead = await startMockBus();
-    state.credentials = { MIMO_BUS_URL: dead.url, MIMO_BUS_KEY: dead.key };
+    state.credentials = { CONNECTURE_BUS_URL: dead.url, CONNECTURE_BUS_KEY: dead.key };
     await dead.close();
 
     const { status, body } = await h.post('/tick');
