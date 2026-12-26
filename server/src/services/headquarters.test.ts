@@ -753,3 +753,99 @@ it('combines multiple specialties without dispatching a mission and enforces the
  expect(e.meter().calls).toBe(2);
  expect(e.state.missions).toHaveLength(0);
 });
+
+import { houseContext, houseIntent } from './house-context.js';
+import { archive } from './bus-archive.js';
+
+const progress = 'Ask the connected bots for a House Hub progress report for the last 10 days';
+it('uses the local Brain, records and actual replies without forwarding private context', async () => {
+  const { e, worker, db, dir } = rig();
+  writeFileSync(join(dir, 'CANON.md'), 'House Hub is run by Leo. internal-only');
+  vi.spyOn(archive, 'read').mockReturnValue({ messages: [] } as unknown as ReturnType<typeof archive.read>);
+  const ts = Date.now() - 86400000;
+  const access = {
+    db,
+    frames: [
+      { from: 'leo', to: '*', ts, text: 'HouseHub delivered panels token=secretstuff' },
+      { from: 'leo', to: 'kiro', ts, text: 'House Hub unrelated DM' },
+      { from: 'leo', to: '*', ts, text: 'unrelated shipment' },
+      { from: 'leo', to: '*', ts: ts - 11 * 86400000, text: 'House Hub expired entry' },
+    ],
+    registered: ['leo', 'kiro'],
+    connected: true,
+  };
+  worker.mockImplementation(async (a) => ({
+    text: a.startsWith('local:') ? 'See records [1]' : 'House Hub filed receipts',
+  }));
+  const team = [
+    { id: 'leo', name: 'Leo' },
+    { id: 'kiro', name: 'Kiro' },
+    { id: 'api:test', name: 'Cloud' },
+    { id: 'commandcode', name: 'Command Code' },
+  ];
+  const result = await assist(
+    e,
+    ['loyal'],
+    team,
+    { mode: 'auto', question: progress + ' secretword' },
+    vi.fn(),
+    () => true,
+    access,
+  );
+  expect(worker.mock.calls.map((c) => c[0])).toEqual(['leo', 'kiro', 'local:loyal']);
+  for (const [, prompt] of worker.mock.calls.slice(0, 2)) {
+    expect(prompt).toMatch(/House Hub progress.*Chicago/);
+    expect(prompt).not.toMatch(/internal-only|secretword|delivered panels/);
+  }
+  const prompt = worker.mock.calls[2][1];
+  expect(prompt).toContain('internal-only');
+  expect(prompt).toContain('delivered panels');
+  expect(prompt).toContain('filed receipts');
+  expect(prompt).not.toMatch(/unrelated|expired entry|secretstuff/);
+  expect(result.answer).toContain('of 10 days');
+  expect(result.answer).toContain('Replied: Leo, Kiro');
+  expect(result.answer).toContain('See records');
+});
+
+it('respects Chicago midnight and falls back to receipts locally on refusal or invalid citations', async () => {
+  const { e, worker } = rig();
+  const now = Date.parse('2026-12-26T18:00:00Z');
+  const at = Date.parse('2026-12-17T06:00:00Z');
+  e.hq.events.push({ at, detail: 'House Hub included' }, { at: at - 1, detail: 'House Hub excluded' });
+  const ctx = houseContext(e, progress, houseIntent(progress)!, undefined, now);
+  expect(ctx.dated).toBe(1);
+  expect(ctx.sources[0].excerpt).toContain('included');
+  e.hq.events.push({ at: Date.now(), detail: 'House Hub signed receipt' });
+  for (const text of ['I don’t have access to bots [1]', 'Made up [999]']) {
+    worker.mockResolvedValueOnce({ text });
+    const reply = await assist(
+      e,
+      ['loyal'],
+      [{ id: 'leo', name: 'Leo' }],
+      { mode: 'auto', oracle: true, question: progress },
+      vi.fn(),
+      () => true,
+    );
+    expect(reply.answer).toContain('signed receipt');
+    expect(reply.answer).not.toContain(text);
+  }
+  expect(worker.mock.calls.map((c) => c[0])).toEqual(['local:loyal', 'local:loyal']);
+});
+
+it('does not invent work for missing days or contact bots on a records-only query', async () => {
+  const { e, worker } = rig();
+  const reply = await assist(
+    e,
+    ['loyal'],
+    [{ id: 'leo', name: 'Leo' }],
+    { mode: 'auto', question: 'House Hub progress last ten days' },
+    vi.fn(),
+    () => true,
+  );
+  expect(reply.answer).toContain('0 dated records from 0 of 10 days');
+  expect(worker).not.toHaveBeenCalled();
+  expect(houseIntent('Build a House Hub app')).toBeUndefined();
+  expect(houseIntent('Summarize my email')).toBeUndefined();
+  expect(houseIntent('Do not use bots for House Hub progress')?.ask).toBe(false);
+  expect(houseIntent("Don't ask bots for House Hub progress")?.ask).toBe(false);
+});

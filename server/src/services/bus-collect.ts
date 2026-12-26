@@ -48,7 +48,7 @@ export interface CollectResult {
   markdown: string;
 }
 
-function chicagoYmd(ms: number): string {
+export function chicagoYmd(ms: number): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/Chicago',
     year: 'numeric',
